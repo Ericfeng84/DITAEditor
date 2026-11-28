@@ -12,9 +12,9 @@
     "semantic_hash": ""
   },
   "apps/api/src/index.ts": {
-    "mtime": 1795874016.049149,
-    "seen": 1795874918.534739,
-    "ast_hash": "f39fd471ec4ca0ccc9ce011e35cfaf63",
+    "mtime": 1795906551.2208889,
+    "seen": 1795906704.989333,
+    "ast_hash": "ae7dcbf546401e0940f556d41b357d4f",
     "semantic_hash": ""
   },
   "apps/api/tsconfig.json": {
@@ -408,9 +408,9 @@
     "semantic_hash": ""
   },
   "apps/api/src/modules/files/workspace-fs.ts": {
-    "mtime": 1795763883.8541105,
-    "seen": 1795764482.422291,
-    "ast_hash": "4f27900ea2625e9683fbef968e129c57",
+    "mtime": 1795905059.62578,
+    "seen": 1795905581.404392,
+    "ast_hash": "1a4acebbbbbdd90836771bc189fc1fc8",
     "semantic_hash": ""
   },
   "apps/api/test/workspace-api.test.ts": {
@@ -534,14 +534,14 @@
     "semantic_hash": ""
   },
   "samples/demo-dita-project/images/architecture.svg": {
-    "mtime": 1795818746.2102385,
-    "seen": 1795819188.1196392,
+    "mtime": 1795905067.6540983,
+    "seen": 1795906704.989871,
     "ast_hash": "4c8532c216db566eeb58bd5a6ed7dda7",
     "semantic_hash": ""
   },
   "samples/demo-dita-project/images/workflow.svg": {
-    "mtime": 1795818746.2102463,
-    "seen": 1795819188.11964,
+    "mtime": 1795905067.654599,
+    "seen": 1795906704.9898722,
     "ast_hash": "6ee3f90e6abdaf5fb508c8476a1201e0",
     "semantic_hash": ""
   },
@@ -636,9 +636,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1795878484.2576168,
-    "seen": 1795878743.905851,
-    "ast_hash": "11a0a9865f2465fcb931c86bb0cfe2a7",
+    "mtime": 1795905250.4906826,
+    "seen": 1795905581.404823,
+    "ast_hash": "2ac6b0d2bcdbd5ad00d304ffc91dccb1",
     "semantic_hash": ""
   },
   "apps/web/src/components/ConrefReusePanel.tsx": {
@@ -666,21 +666,21 @@
     "semantic_hash": ""
   },
   "CHANGELOG.md": {
-    "mtime": 1795878542.6198812,
-    "seen": 1795878743.905848,
-    "ast_hash": "d20431744d4508d82f24de8413290d75",
+    "mtime": 1795906688.151028,
+    "seen": 1795906704.989766,
+    "ast_hash": "c60d8c7cf017749ad67bf4321af75497",
     "semantic_hash": ""
   },
   "README.en.md": {
-    "mtime": 1795878507.4048572,
-    "seen": 1795878743.905851,
-    "ast_hash": "7f43f662a66c559668514b692cac827f",
+    "mtime": 1795905254.6141586,
+    "seen": 1795905581.404823,
+    "ast_hash": "868b9bad3ed78fd221a22fe328cb1d3c",
     "semantic_hash": ""
   },
   "apps/api/src/db/client.ts": {
-    "mtime": 1795873518.0123105,
-    "seen": 1795874918.534736,
-    "ast_hash": "b092d26477b978d741ff7be6b1c4fcc2",
+    "mtime": 1795906540.8449779,
+    "seen": 1795906704.9893298,
+    "ast_hash": "f7d955e4b6b7bfe706f10612c1d109c7",
     "semantic_hash": ""
   },
   "apps/api/src/db/schema.ts": {
@@ -2076,9 +2076,9 @@
     "semantic_hash": ""
   },
   "apps/api/src/modules/manuals/manual-registry-service.ts": {
-    "mtime": 1795870964.511985,
-    "seen": 1795871450.096483,
-    "ast_hash": "bb4f33123f83034925daca197adf2643",
+    "mtime": 1795905439.7379868,
+    "seen": 1795905581.404417,
+    "ast_hash": "9607a25331a2a8ca6bd64f1f31d419e4",
     "semantic_hash": ""
   },
   "apps/api/src/modules/manuals/routes.ts": {
@@ -3642,8 +3642,8 @@
     "semantic_hash": ""
   },
   "samples/demo-dita-project/README.md": {
-    "mtime": 1795820660.7776396,
-    "seen": 1795820820.280797,
+    "mtime": 1795905067.6587014,
+    "seen": 1795906704.9898188,
     "ast_hash": "deeba05a03898d6c8699370a7b37da80",
     "semantic_hash": ""
   },
@@ -4149,6 +4149,18 @@
     "mtime": 1795878443.3625305,
     "seen": 1795878743.905961,
     "ast_hash": "290b7c3381a1119eed7c223711403225",
+    "semantic_hash": ""
+  },
+  "apps/api/test/workspace-sample-seed.test.ts": {
+    "mtime": 1795905446.9710488,
+    "seen": 1795905581.404466,
+    "ast_hash": "ed9aaa6f7ef2c0b0df92aa16cbaf3062",
+    "semantic_hash": ""
+  },
+  "apps/api/test/db-file-identity.test.ts": {
+    "mtime": 1795906555.3221097,
+    "seen": 1795906704.9894028,
+    "ast_hash": "2130233ed38fdae6e47b4ba89ed2bf4e",
     "semantic_hash": ""
   },
   "pnpm-lock.yaml": {
