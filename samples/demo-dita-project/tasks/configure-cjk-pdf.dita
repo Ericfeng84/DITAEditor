@@ -24,16 +24,20 @@
     <context>
       <p>Adobe FOP 无法直接嵌入 <filepath>.ttc</filepath> 字体集合，而 Debian 的 Noto CJK 只提供集合文件。因此服务端会先读取字体信息，把需要的字面拆成独立单面文件，再为本次构建生成字体配置——这一步不需要你手工处理。</p>
     </context>
-    <steps>
+<steps>
       <step>
         <cmd>确认系统已安装 Noto CJK 字体。</cmd>
-        <codeblock outputclass="bash">apt-get install -y fonts-noto-cjk fontconfig &amp;&amp; fc-cache -f</codeblock>
-        <info><codeph>fontconfig</codeph> 必须一并安装：headless Java 与 SVG 渲染都依赖 <filepath>/etc/fonts/fonts.conf</filepath>，缺失时会报 <codeph>Fontconfig head is null</codeph>。</info>
+        <info>
+          <codeblock outputclass="bash">apt-get install -y fonts-noto-cjk fontconfig &amp;&amp; fc-cache -f</codeblock>
+          <p><codeph>fontconfig</codeph> 必须一并安装：headless Java 与 SVG 渲染都依赖 <filepath>/etc/fonts/fonts.conf</filepath>，缺失时会报 <codeph>Fontconfig head is null</codeph>。</p>
+        </info>
       </step>
       <step>
         <cmd>如字体不在默认位置，设置字体目录后重启服务端。</cmd>
-        <codeblock outputclass="bash">export DITAEDITOR_NOTO_CJK_DIR=/usr/share/fonts/opentype/noto</codeblock>
-        <info>默认会依次探测 <filepath>/usr/share/fonts/opentype/noto</filepath>、用户字体目录等常见位置。</info>
+        <info>
+          <codeblock outputclass="bash">export DITAEDITOR_NOTO_CJK_DIR=/usr/share/fonts/opentype/noto</codeblock>
+          <p>默认会依次探测 <filepath>/usr/share/fonts/opentype/noto</filepath>、用户字体目录等常见位置。</p>
+        </info>
       </step>
       <step>
         <cmd>在发布对话框查看运行时状态，确认字体检测通过。</cmd>

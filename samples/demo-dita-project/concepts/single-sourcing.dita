@@ -24,12 +24,14 @@
       <p>产品名、版本号、部署形态这类会随交付环境变化的词，写在根地图的 <codeph>keydef</codeph> 里，正文只保留 <codeph>keyref</codeph>：<keyword keyref="prod_name"/> <keyword keyref="api_version"/> 运行在 <keyword keyref="deployment_mode"/> 环境。</p>
       <p>生效键空间按根地图的广度优先顺序解析同名键，先定义者胜出；<codeph>keyscope</codeph> 可以把一组键隔离在子作用域内，避免子手册之间的同名键互相污染。左侧 <uicontrol>Keys</uicontrol> 面板展示当前根地图实际生效的键，以及被覆盖的键数量。</p>
     </section>
-    <section id="sec_conref_demo">
+<section id="sec_conref_demo">
       <title>复用：同一段内容只维护一份</title>
       <note conkeyref="common_reuse/backup_warning" type="caution"/>
       <p conref="../shared/common-reuse.dita#common_reuse/sla_notice"/>
       <p>升级前请逐项确认以下前置条件：</p>
-      <ul conref="../shared/common-reuse.dita#common_reuse/prereq_list"/>
+      <ul conref="../shared/common-reuse.dita#common_reuse/prereq_list">
+        <li>前置条件条目复用自 <filepath>shared/common-reuse.dita</filepath> 中的 <codeph>prereq_list</codeph> 片段（此处为内容模型占位，解析时被替换）。</li>
+      </ul>
       <p>遇到与本手册描述不一致的行为，请先查阅 <xref href="../references/rest-api-endpoints.dita" format="dita" scope="local">REST API 端点参考</xref> 确认服务端版本，再到 <ph conkeyref="common_reuse/support_email"/> 提交问题。</p>
       <p>间接引用（<codeph>conkeyref</codeph>）比直接路径（<codeph>conref</codeph>）更适合跨手册复用：目标文件换位置时只需改 <codeph>keydef</codeph>，所有引用点自动跟随。被复用的片段在可视化区以只读卡片呈现，不会改写底层 XML。</p>
     </section>
