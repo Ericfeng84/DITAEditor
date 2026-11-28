@@ -5,6 +5,7 @@ import path from 'node:path';
 import { and, count, desc, eq, inArray, like, or, type SQL } from 'drizzle-orm';
 import type { DitaDatabase } from '../../db/client.js';
 import { manuals, repositories, topicAssignments, type ManualRow } from '../../db/schema.js';
+import { fileLocks, manualPublishProfiles, publishJobs, versionAuditLogs, workingDrafts } from '../../db/schema.js';
 import type { ApiLocale } from '../../i18n/locale.js';
 import { apiT } from '../../i18n/messages.js';
 import { httpError } from '../errors.js';
@@ -84,6 +85,12 @@ export interface ManualRegistryOptions {
   importsRootDir: string;
   /** Legacy registry file loader/writer (workspaces.json) used for upgrade + tombstones. */
   registryWorkspace: WorkspaceManager;
+  /**
+   * Bundled read-only sample project (`samples/demo-dita-project`). It is never registered as an
+   * editable manual and never scanned as an import, because editing it would dirty the checkout
+   * (or a read-only container/desktop bundle); the builtin manual is its writable copy instead.
+   */
+  sampleTemplateDir?: string;
 }
 
 const BUILTIN_SCOPE_DIRS = new Set(['git-worktrees', 'publish']);
@@ -201,6 +208,7 @@ export class ManualRegistryService {
   readonly defaultRootDir: string;
   readonly importsRootDir: string;
   private readonly statsCache = new Map<string, { at: number; stats: ManualStats }>();
+  private readonly sampleTemplateDir: string | null;
 
   constructor(options: ManualRegistryOptions) {
     this.db = options.db;
@@ -208,6 +216,9 @@ export class ManualRegistryService {
     this.registryWorkspace = options.registryWorkspace;
     this.defaultRootDir = path.resolve(options.defaultRootDir);
     this.importsRootDir = path.resolve(options.importsRootDir);
+    this.sampleTemplateDir = options.sampleTemplateDir
+      ? path.resolve(options.sampleTemplateDir)
+      : null;
     // Dedicated manager so creating a manual never repoints a live request session.
     this.creationManager = new WorkspaceManager({
       workspaceDir: this.defaultRootDir,
@@ -224,6 +235,8 @@ export class ManualRegistryService {
   async syncLegacyWorkspaces(locale: ApiLocale = 'zh-CN'): Promise<void> {
     const candidates: Array<{ rootDir: string; name: string; lastOpenedAt: number; builtin?: boolean }> =
       [];
+
+    await this.rehomeBuiltinSampleManual();
 
     if (existsSync(this.defaultRootDir)) {
       candidates.push({
@@ -244,6 +257,7 @@ export class ManualRegistryService {
         continue;
       }
       if (!existsSync(entry.path)) continue;
+      if (await this.isReadOnlySampleTemplate(entry.path)) continue;
       candidates.push({
         rootDir: path.resolve(entry.path),
         name: entry.name || path.basename(entry.path),
@@ -261,6 +275,7 @@ export class ManualRegistryService {
         const candidate = path.join(this.importsRootDir, dirent.name);
         const real = await realpath(candidate).catch(() => candidate);
         if (hidden.has(real) || hidden.has(candidate)) continue;
+        if (await this.isReadOnlySampleTemplate(candidate)) continue;
         candidates.push({ rootDir: candidate, name: dirent.name, lastOpenedAt: 0 });
       }
     } catch {
@@ -275,6 +290,107 @@ export class ManualRegistryService {
         locale,
       });
     }
+  }
+
+  /** True for the bundled read-only sample template, unless it *is* the configured workspace. */
+  private async isReadOnlySampleTemplate(candidateDir: string): Promise<boolean> {
+    if (!this.sampleTemplateDir) return false;
+    const realCandidate = await realpath(candidateDir).catch(() => candidateDir);
+    const realTemplate = await realpath(this.sampleTemplateDir).catch(
+      () => this.sampleTemplateDir as string,
+    );
+    if (realCandidate !== realTemplate) return false;
+    const realDefault = await realpath(this.defaultRootDir).catch(() => this.defaultRootDir);
+    return realCandidate !== realDefault;
+  }
+
+  /**
+   * Dev-upgrade safety: earlier builds opened `samples/demo-dita-project` itself as the builtin
+   * manual, so every edit dirtied the repository checkout. Re-point that row at the writable
+   * copy seeded under the imports root, keeping its id (and with it locks, drafts, assignments
+   * and audit history) intact. Explicit `DITA_WORKSPACE_DIR` setups are left untouched.
+   *
+   * `manuals.root_dir` is UNIQUE, so when a previous startup already registered the copy, the
+   * template entry is retired instead (deleted while it has no history, archived when it does).
+   * Best-effort by design: a stale row must never keep the server from starting.
+   */
+  private async rehomeBuiltinSampleManual(): Promise<void> {
+    const template = this.sampleTemplateDir;
+    if (!template) return;
+    try {
+      const realTemplate = await realpath(template).catch(() => template);
+      const realDefault = await realpath(this.defaultRootDir).catch(() => this.defaultRootDir);
+      if (realTemplate === realDefault || realDefault.startsWith(`${realTemplate}${path.sep}`)) {
+        return;
+      }
+      if (!existsSync(this.defaultRootDir)) return;
+
+      const rows = await this.db.select().from(manuals).where(eq(manuals.isBuiltin, 1));
+      for (const row of rows) {
+        const realRow = await realpath(row.rootDir).catch(() => row.rootDir);
+        if (realRow !== realTemplate) continue;
+        this.statsCache.delete(row.rootDir);
+
+        const owner = await this.rowByRootDir(this.defaultRootDir, realDefault);
+        if (owner && owner.id !== row.id) {
+          if (await this.hasManualActivity(row.id)) {
+            await this.db
+              .update(manuals)
+              .set({ isBuiltin: 0, archived: 1, updatedAt: Date.now() })
+              .where(eq(manuals.id, row.id));
+          } else {
+            await this.db.delete(manuals).where(eq(manuals.id, row.id));
+            await this.deleteRepositoryRow(row.id);
+          }
+          if (owner.isBuiltin !== 1) {
+            await this.db.update(manuals).set({ isBuiltin: 1 }).where(eq(manuals.id, owner.id));
+          }
+          continue;
+        }
+
+        await this.db
+          .update(manuals)
+          .set({ rootDir: this.defaultRootDir, updatedAt: Date.now() })
+          .where(eq(manuals.id, row.id));
+        await this.syncRepositoryRootDir(row.id, this.defaultRootDir);
+      }
+    } catch {
+      // Legacy `workspaces.json` registration below is idempotent; never block startup here.
+    }
+  }
+
+  /** Whether a manual already owns locks, drafts, audit, assignment or publish history. */
+  private async hasManualActivity(manualId: string): Promise<boolean> {
+    const probes = [
+      this.db.select({ n: count() }).from(fileLocks).where(eq(fileLocks.projectId, manualId)),
+      this.db.select({ n: count() }).from(workingDrafts).where(eq(workingDrafts.projectId, manualId)),
+      this.db
+        .select({ n: count() })
+        .from(versionAuditLogs)
+        .where(eq(versionAuditLogs.projectId, manualId)),
+      this.db
+        .select({ n: count() })
+        .from(topicAssignments)
+        .where(eq(topicAssignments.manualId, manualId)),
+      this.db.select({ n: count() }).from(publishJobs).where(eq(publishJobs.projectId, manualId)),
+      this.db
+        .select({ n: count() })
+        .from(manualPublishProfiles)
+        .where(eq(manualPublishProfiles.manualId, manualId)),
+    ];
+    for (const probe of probes) {
+      const rows = await probe.catch(() => [{ n: 0 }]);
+      if ((rows[0]?.n ?? 0) > 0) return true;
+    }
+    return false;
+  }
+
+  /** Drops the legacy `repositories` mirror row of a retired manual (best-effort). */
+  private async deleteRepositoryRow(id: string): Promise<void> {
+    await this.db
+      .delete(repositories)
+      .where(eq(repositories.id, id))
+      .catch(() => undefined);
   }
 
   /**

@@ -1,4 +1,4 @@
-import { promises as fs, existsSync } from 'node:fs';
+import { promises as fs, cpSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -159,10 +159,13 @@ export class WorkspaceConflictError extends Error {
 
 const IGNORED_ENTRIES = new Set(['.git', 'node_modules', '.DS_Store', 'dist', 'out', '.turbo']);
 
+/** Directory name of the built-in sample project inside the data (imports) root. */
+export const SAMPLE_PROJECT_DIR_NAME = 'demo-dita-project';
+
 function findRepoRootFromModule(): string {
   let cursor = path.dirname(fileURLToPath(import.meta.url));
   for (let i = 0; i < 8; i++) {
-    if (existsSync(path.join(cursor, 'samples', 'demo-dita-project'))) {
+    if (existsSync(path.join(cursor, 'samples', SAMPLE_PROJECT_DIR_NAME))) {
       return cursor;
     }
     const parent = path.dirname(cursor);
@@ -172,11 +175,14 @@ function findRepoRootFromModule(): string {
   return process.cwd();
 }
 
-export function getDefaultWorkspaceDir(): string {
-  if (process.env.DITA_WORKSPACE_DIR) {
-    return path.resolve(process.env.DITA_WORKSPACE_DIR);
-  }
-  return path.join(findRepoRootFromModule(), 'samples', 'demo-dita-project');
+/**
+ * The bundled sample project is a **read-only template**: it ships with the repository (and with
+ * the desktop/container bundles), so opening it as an editable workspace would dirty the checkout
+ * or a read-only install. Editable copies live under the imports root instead (see
+ * `seedSampleWorkspace()`).
+ */
+export function getBundledSampleDir(): string {
+  return path.join(findRepoRootFromModule(), 'samples', SAMPLE_PROJECT_DIR_NAME);
 }
 
 export function getDefaultImportsRootDir(): string {
@@ -184,6 +190,43 @@ export function getDefaultImportsRootDir(): string {
     return path.resolve(process.env.DITA_IMPORTS_DIR);
   }
   return path.join(findRepoRootFromModule(), '.dita-workspaces');
+}
+
+/**
+ * Where the built-in manual lives: an explicit `DITA_WORKSPACE_DIR` always wins (containers and
+ * custom installs), otherwise a writable copy under the data root — never `samples/`.
+ */
+export function defaultWorkspaceDirFor(importsRootDir: string): string {
+  if (process.env.DITA_WORKSPACE_DIR) {
+    return path.resolve(process.env.DITA_WORKSPACE_DIR);
+  }
+  return path.join(path.resolve(importsRootDir), SAMPLE_PROJECT_DIR_NAME);
+}
+
+export function getDefaultWorkspaceDir(): string {
+  return defaultWorkspaceDirFor(getDefaultImportsRootDir());
+}
+
+/** Entries that must never be copied out of the template (they are per-install state). */
+const SAMPLE_TEMPLATE_SKIP = new Set(['.git', '.DS_Store', 'node_modules']);
+
+/**
+ * Materialises the bundled sample template into a writable workspace. Never overwrites an
+ * existing directory, so user edits survive restarts. Returns `true` only when a copy was made.
+ */
+export function seedSampleWorkspace(
+  targetDir: string,
+  templateDir: string = getBundledSampleDir(),
+): boolean {
+  const resolvedTarget = path.resolve(targetDir);
+  if (existsSync(resolvedTarget)) return false;
+  if (!existsSync(templateDir)) return false;
+  mkdirSync(path.dirname(resolvedTarget), { recursive: true });
+  cpSync(templateDir, resolvedTarget, {
+    recursive: true,
+    filter: (src) => !SAMPLE_TEMPLATE_SKIP.has(path.basename(src)),
+  });
+  return true;
 }
 
 function isWithinRoot(realRoot: string, candidatePath: string): boolean {

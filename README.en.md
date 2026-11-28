@@ -171,7 +171,7 @@ Fastify 5 + Zod provide workspace scanning, file CRUD, bulk import and a per-bra
 <details>
 <summary>Implementation details</summary>
 
-- **Bundled demo project**: `samples/demo-dita-project/` (`product-manual.ditamap`, `maps/admin-book.ditamap`, the shared reuse library `shared/common-reuse.dita`, `filters/cloud-edition.ditaval` & `onprem-admin.ditaval`, nested submaps, concept/task/reference documents and SVG diagrams), with the same experience in offline in-memory mode.
+- **Bundled demo project**: the first start copies the `samples/demo-dita-project/` template to `.dita-workspaces/demo-dita-project/` (`product-manual.ditamap`, `maps/admin-book.ditamap`, the shared reuse library `shared/common-reuse.dita`, `filters/cloud-edition.ditaval` & `onprem-admin.ditaval`, nested submaps, concept/task/reference documents and SVG diagrams) and edits that copy as the builtin manual; `samples/` stays a read-only template so editing never dirties the checkout. Same experience in offline in-memory mode.
 - **Path safety**: `resolveSafeWorkspacePath` rejects traversal (`..`), absolute paths, NUL bytes and symlink escapes.
 - **Asset pipeline**: multipart image upload (`.png` / `.jpg` / `.jpeg` / `.gif` / `.svg` / `.webp` / `.avif`, 10 MB limit) with automatic document-relative POSIX `href` computation and a preview route.
 
@@ -291,7 +291,7 @@ flowchart LR
     Web["@dita/web (React 19 + Vite)<br/>ProseMirror visual / CodeMirror 6 / outline / Map tree / Keyspace & DITAVAL<br/>translation center / bilingual review"]
     API["@dita/api (Fastify 5 + Zod)<br/>workspace CRUD / semantic index / assets / identity / drafts & locks / Git / themes<br/>translation queue / glossaries"]
     Core["@dita/core (isomorphic kernel)<br/>slimdom + fontoxpath / PM schema / CALS / Map / keyspace / conref / DITAVAL"]
-    FS[("Local DITA workspace<br/>defaults to samples/demo-dita-project")]
+    FS[("Local DITA workspace<br/>writable copy of the sample")]
     DB[("SQLite + Drizzle<br/>identity / repository / draft overlay / locks / publish jobs / translation pairs & glossaries")]
     GIT[("Local Git repository + branch worktrees<br/>no external hosting")]
     CLI["DITA-OT 4.x CLI<br/>DITA 1.3 strict validation + HTML5/PDF + Noto CJK plugin"]
@@ -501,7 +501,7 @@ For editing, Map authoring, Keys / Conref / DITAVAL, Git and check-out locks, Ja
 | :--- | :--- | :--- |
 | `PORT` | `3001` | Fastify listen port |
 | `DITA_BASE_PATH` | empty | Optional reverse-proxy subpath prefix (e.g. `/dita`); stripped by `rewriteUrl`, paired with `VITE_BASE=/dita/` at build time |
-| `DITA_WORKSPACE_DIR` | `samples/demo-dita-project` | Local DITA project opened at startup |
+| `DITA_WORKSPACE_DIR` | `<DITA_IMPORTS_DIR>/demo-dita-project` | Editable workspace of the builtin manual; when unset, the first start copies the read-only `samples/demo-dita-project` template |
 | `DITA_IMPORTS_DIR` | `.dita-workspaces` | Root for imported projects, the SQLite database (`dita-editor.sqlite`) and branch `git worktree`s |
 | `DITA_LOCK_TTL_HOURS` | `72` | Lock age shown as stale (hours; locks are never auto-deleted) |
 | `DITA_OT_HOME` / `DITA_HOME` | empty | DITA-OT 4.x installation; falls back to common directories, then `dita` from `PATH` |

@@ -1,8 +1,43 @@
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { mkdirSync, statSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import * as schema from './schema.js';
+
+interface DatabaseFileIdentity {
+  ino: number;
+  dev: number;
+}
+
+/** Inode of every database this process opened, so a deleted/replaced file can be detected. */
+const openedIdentities = new Map<string, DatabaseFileIdentity>();
+
+function fileIdentity(dbPath: string): DatabaseFileIdentity | null {
+  try {
+    const stats = statSync(dbPath);
+    return { ino: stats.ino, dev: stats.dev };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether the SQLite file this process opened is still the file on disk.
+ *
+ * SQLite keeps reading and writing an *unlinked* inode after its file is deleted, so a data root
+ * removed (or a database restored) under a running server makes HTTP answers — locks, drafts,
+ * manual rows — silently diverge from what the next restart will see.
+ */
+export function checkDatabaseFileIdentity(
+  dbPath: string,
+): 'ok' | 'missing' | 'replaced' | 'unknown' {
+  if (dbPath === ':memory:') return 'ok';
+  const recorded = openedIdentities.get(resolve(dbPath));
+  if (!recorded) return 'unknown';
+  const current = fileIdentity(dbPath);
+  if (!current) return 'missing';
+  return current.ino === recorded.ino && current.dev === recorded.dev ? 'ok' : 'replaced';
+}
 
 export type DitaDatabase = BetterSQLite3Database<typeof schema>;
 
@@ -548,6 +583,10 @@ export function openDatabase(dbPath: string): DitaDatabaseHandle {
     mkdirSync(dirname(dbPath), { recursive: true });
   }
   const sqlite = new Database(dbPath);
+  if (dbPath !== ':memory:') {
+    const identity = fileIdentity(dbPath);
+    if (identity) openedIdentities.set(resolve(dbPath), identity);
+  }
   sqlite.pragma('journal_mode = WAL');
   sqlite.pragma('foreign_keys = ON');
   sqlite.exec(DDL);

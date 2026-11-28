@@ -4,7 +4,7 @@ import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import Fastify, { type FastifyServerOptions } from 'fastify';
 import { DITA_CORE_VERSION } from '@dita/core';
-import { openDatabase } from './db/client.js';
+import { openDatabase, checkDatabaseFileIdentity } from './db/client.js';
 import { isHttpError, localizeErrorMessage } from './modules/errors.js';
 import { resolveRequestLocale } from './i18n/locale.js';
 import { AiSettingsService } from './modules/ai/ai-settings-service.js';
@@ -13,7 +13,13 @@ import { createLangChainModelFactory, type AiModelFactory } from './modules/ai/a
 import { registerAiRoutes } from './modules/ai/routes.js';
 import { registerAssetRoutes } from './modules/files/asset-routes.js';
 import { registerWorkspaceFileRoutes } from './modules/files/routes.js';
-import { WorkspaceManager } from './modules/files/workspace-fs.js';
+import {
+  WorkspaceManager,
+  defaultWorkspaceDirFor,
+  getBundledSampleDir,
+  getDefaultImportsRootDir,
+  seedSampleWorkspace,
+} from './modules/files/workspace-fs.js';
 import { GitManager } from './modules/git/git-manager.js';
 import { VersionAuditService } from './modules/git/audit-service.js';
 import { MergeService } from './modules/git/merge-service.js';
@@ -83,6 +89,11 @@ export interface CreateServerOptions {
   publishRetentionDays?: number;
   /** Overrides the bundled `dita-ot-plugins/html5-themes` asset directory. */
   htmlThemesDir?: string;
+  /**
+   * Read-only sample project template seeded into the default workspace
+   * (`samples/demo-dita-project`). It is never registered as an editable manual.
+   */
+  sampleTemplateDir?: string;
   /** Overrides the bundled `dita-ot-plugins/pdf-themes` asset directory (Phase 15). */
   pdfThemesDir?: string;
   /**
@@ -129,14 +140,25 @@ export function createServer(options: CreateServerOptions = {}) {
     };
   }
   const app = Fastify(fastifyOptions);
+  // The bundled `samples/demo-dita-project` is a read-only template. Dev/first runs get a
+  // writable copy under the data root, so editing the built-in manual can never dirty the repo
+  // checkout; containers/desktop pass an explicit `workspaceDir` and only re-seed when missing.
+  const resolvedWorkspaceDir = options.workspaceDir
+    ? path.resolve(options.workspaceDir)
+    : defaultWorkspaceDirFor(options.importsRootDir ?? getDefaultImportsRootDir());
+  const sampleTemplateDir = options.sampleTemplateDir
+    ? path.resolve(options.sampleTemplateDir)
+    : getBundledSampleDir();
+  if (seedSampleWorkspace(resolvedWorkspaceDir, sampleTemplateDir) && options.logger !== false) {
+    app.log.info(`Seeded the bundled sample project into ${resolvedWorkspaceDir}`);
+  }
   const workspace = new WorkspaceManager({
-    workspaceDir: options.workspaceDir,
+    workspaceDir: resolvedWorkspaceDir,
     importsRootDir: options.importsRootDir,
     registryPath: options.registryPath,
   });
-  const database = openDatabase(
-    options.dbPath ?? path.join(workspace.importsRootDir, 'dita-editor.sqlite'),
-  );
+  const dbPath = options.dbPath ?? path.join(workspace.importsRootDir, 'dita-editor.sqlite');
+  const database = openDatabase(dbPath);
   const identity = new IdentityService(database.db);
   const aiSettings = new AiSettingsService(database.db);
   const aiUsage = new AiUsageService(database.db);
@@ -195,6 +217,7 @@ export function createServer(options: CreateServerOptions = {}) {
     defaultRootDir: workspace.defaultRootDir,
     importsRootDir: workspace.importsRootDir,
     registryWorkspace: workspace,
+    sampleTemplateDir,
   });
   const context = new ManualContextResolver({
     registry,
@@ -311,6 +334,21 @@ export function createServer(options: CreateServerOptions = {}) {
     context.evictIdleSessions();
   }, MAINTENANCE_INTERVAL_MS);
   maintenanceTimer.unref?.();
+
+  // A deleted/restored data root leaves this process on an unlinked SQLite inode: locks and
+  // drafts served over HTTP would no longer match the files on disk. Fail loudly, not silently.
+  let databaseFileLost = false;
+  const databaseWatchdog = setInterval(() => {
+    const state = checkDatabaseFileIdentity(dbPath);
+    if (databaseFileLost || state === 'ok' || state === 'unknown') return;
+    databaseFileLost = true;
+    app.log.error(
+      `[db] ${dbPath} was ${state === 'missing' ? 'deleted' : 'replaced'} while this process is ` +
+        'running. The server keeps using the old, unlinked database, so locks, drafts and manual ' +
+        'records no longer match the data root. Restart the API server.',
+    );
+  }, 15_000);
+  databaseWatchdog.unref?.();
 
   app.register(cors, { origin: true });
   app.register(multipart, {

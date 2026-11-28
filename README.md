@@ -171,7 +171,7 @@ Fastify 5 + Zod 提供工作区扫描、文件 CRUD、批量导入与按分支�
 <details>
 <summary>实现细节</summary>
 
-- **内置示例项目**：默认加载 `samples/demo-dita-project/`（`product-manual.ditamap`、`maps/admin-book.ditamap`、公共复用库 `shared/common-reuse.dita`、`filters/cloud-edition.ditaval` & `onprem-admin.ditaval`、嵌套子 Map、Concept/Task/Reference 文档与 SVG 架构图），离线内存模式体验一致。
+- **内置示例项目**：首次启动把 `samples/demo-dita-project/` 模板拷贝为 `.dita-workspaces/demo-dita-project/`（`product-manual.ditamap`、`maps/admin-book.ditamap`、公共复用库 `shared/common-reuse.dita`、`filters/cloud-edition.ditaval` & `onprem-admin.ditaval`、嵌套子 Map、Concept/Task/Reference 文档与 SVG 架构图），此后它作为可编辑的内置手册；`samples/` 只作只读模板，不会因编辑而污染仓库工作区。离线内存模式体验一致。
 - **路径安全**：`resolveSafeWorkspacePath` 拦截路径穿越（`..`）、绝对路径、空字节与符号链接逃逸。
 - **资产管线**：Multipart 图片上传（`.png` / `.jpg` / `.jpeg` / `.gif` / `.svg` / `.webp` / `.avif`，单文件上限 10 MB），自动计算相对文档的 POSIX `href` 并提供预览路由。
 
@@ -291,7 +291,7 @@ flowchart LR
     Web["@dita/web (React 19 + Vite)<br/>ProseMirror 可视化 / CodeMirror 6 / 文档大纲 / Map 树 / Keys & DITAVAL<br/>翻译中心 / 双语审校"]
     API["@dita/api (Fastify 5 + Zod)<br/>工作区 CRUD / 增量语义索引 / 资产 / 身份 / Git / 检出锁 / 草稿叠加层<br/>成对翻译队列 / 术语库"]
     Core["@dita/core (Isomorphic Kernel)<br/>slimdom + fontoxpath / PM Schema / CALS / Map / Keyspace / Conref / DITAVAL"]
-    FS[("本地 DITA 工作区<br/>默认 samples/demo-dita-project")]
+    FS[("本地 DITA 工作区<br/>示例模板的可写副本")]
     DB[("SQLite + Drizzle<br/>身份 / 检出锁 / 草稿叠加层 / 发布任务 / 翻译配对与术语库")]
     GIT[("本地 Git 仓库 + 分支 worktree<br/>无外部托管平台")]
     CLI["DITA-OT 4.x CLI<br/>DITA 1.3 严格校验 + HTML5/PDF + Noto CJK 插件"]
@@ -502,7 +502,7 @@ GCP_PROJECT_ID="<你的GCP项目ID>" ./deploy/gcp/deploy-cloudrun.sh
 | :--- | :--- | :--- |
 | `PORT` | `3001` | Fastify 服务监听端口 |
 | `DITA_BASE_PATH` | 空 | 反向代理子路径前缀（如 `/dita`）；Fastify 通过 `rewriteUrl` 自动剥离，配合构建期 `VITE_BASE=/dita/` |
-| `DITA_WORKSPACE_DIR` | `samples/demo-dita-project` | 启动时默认打开的本地 DITA 项目目录 |
+| `DITA_WORKSPACE_DIR` | `<DITA_IMPORTS_DIR>/demo-dita-project` | 内置手册所在的可编辑工作区；未设置时首次启动从只读模板 `samples/demo-dita-project` 拷贝 |
 | `DITA_IMPORTS_DIR` | `.dita-workspaces` | 导入项目、SQLite 数据库（`dita-editor.sqlite`）与分支 `git worktree` 的存放根目录 |
 | `DITA_LOCK_TTL_HOURS` | `72` | 检出锁过期提示阈值（小时，仅界面提醒，不自动删锁） |
 | `DITA_OT_HOME` / `DITA_HOME` | 空 | DITA-OT 4.x 安装目录；未设置时自动探测常见目录，最后回退 `PATH` 中的 `dita` |
