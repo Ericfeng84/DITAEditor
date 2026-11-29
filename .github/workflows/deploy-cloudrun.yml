@@ -1,8 +1,11 @@
 name: Deploy to GCP Cloud Run
 
+# Deliberately not triggered by `release: published`: the Workload Identity Federation
+# provider pins `assertion.ref == 'refs/heads/main'` (see docs/deploy/gcp-cloudrun.md), so a tag
+# ref cannot exchange credentials (`unauthorized_client`). `pnpm release:bump` commits the new
+# version into package.json and that push is what deploys — the image reads the version from
+# package.json when APP_VERSION is unset.
 on:
-  release:
-    types: [published]
   push:
     branches: [main]
     paths:
@@ -62,6 +65,11 @@ jobs:
       - uses: actions/checkout@v4
         if: steps.config.outputs.enabled == 'true'
 
+      - name: Resolve application version
+        id: version
+        if: steps.config.outputs.enabled == 'true'
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
       - name: Authenticate to Google Cloud (Workload Identity Federation)
         if: steps.config.outputs.enabled == 'true'
         uses: google-github-actions/auth@v2
@@ -95,7 +103,7 @@ jobs:
           build-args: |
             VITE_BASE=${{ env.GCP_VITE_BASE }}
             DITA_BASE_PATH=${{ env.GCP_BASE_PATH }}
-            APP_VERSION=${{ github.event.release.tag_name }}
+            APP_VERSION=${{ steps.version.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

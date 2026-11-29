@@ -204,6 +204,8 @@ gcloud iam service-accounts add-iam-policy-binding "${SA_EMAIL}" \
   --member="principalSet://iam.googleapis.com/projects/${PROJECT_NUM}/locations/global/workloadIdentityPools/github-pool/attribute.repository/${GITHUB_REPO}"
 ```
 
+> **注意**：因为 attribute condition 只放行 `refs/heads/main`，[deploy-cloudrun.yml](../../.github/workflows/deploy-cloudrun.yml) **不监听** `release: published`——tag 事件的 OIDC token 携带 `ref=refs/tags/v*`，换取凭据会被拒（`unauthorized_client: The given credential is rejected by the attribute condition.`）。发版时 `pnpm release:bump` 已把新版本写进 `package.json`，那次 `push: main` 即部署事件；镜像在未传 `APP_VERSION` 时读取 `package.json` 版本。
+
 ### 2. 在 GitHub 仓库配置 Actions Variables
 
 使用 `gh` CLI（或在仓库 **Settings → Secrets and variables → Actions → Variables** 手动填写）：

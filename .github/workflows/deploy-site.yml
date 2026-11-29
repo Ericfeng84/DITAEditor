@@ -1,8 +1,10 @@
 name: Deploy site
 
+# Not triggered by `release: published`: the `github-pages` environment only allows the `main`
+# branch to deploy (a tag push is rejected with "Tag vX.Y.Z is not allowed to deploy to
+# github-pages due to environment protection rules"). `pnpm release:bump` already bumps
+# package.json, so the push that follows a release deploys the same version.
 on:
-  release:
-    types: [published]
   push:
     branches: [main]
     paths:
@@ -55,8 +57,8 @@ jobs:
       - name: Build @dita/core
         run: pnpm --filter @dita/core build
 
-      # A published GitHub Release overrides the version in package.json; manual/push runs keep
-      # the checked-in version (empty here, so astro.config.ts falls back to package.json).
+      # Manual runs keep the checked-in version (empty here, so astro.config.ts falls back to
+      # package.json, which `pnpm release:bump` has already bumped).
       - name: Resolve release version
         id: version
         env:
