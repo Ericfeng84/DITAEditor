@@ -2,6 +2,7 @@ import {
   AlertCircle,
   Check,
   FileCode2,
+  GitBranch,
   HelpCircle,
   Image as ImageGlyph,
   Loader2,
@@ -24,6 +25,7 @@ import { TranslationScenarioBanner } from './TranslationScenarioBanner.js';
 import {
   classifyWorkspaceScope,
   computeScopeCounts,
+  computeScopePendingCounts,
   computeStageCounts,
   deriveRecommendedScenario,
   firstActiveItemId,
@@ -138,6 +140,7 @@ const ROW_ACTION: Record<RowActionId, { label: MessageKey; tone: 'primary' | 'qu
   stage_delete: { label: 'translation.row.stageDelete', tone: 'danger' },
   keep_target: { label: 'translation.row.keepTarget', tone: 'primary' },
   open_target_editor: { label: 'translation.row.openTarget', tone: 'quiet' },
+  migrate_renamed: { label: 'translation.row.migrateRenamed', tone: 'primary' },
 };
 
 const ROW_BUTTON_TONE = {
@@ -156,7 +159,7 @@ const BATCH_PRIMARY =
 const BATCH_DANGER =
   'inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2 py-1 text-[11px] font-medium text-rose-700 transition-colors hover:border-rose-300 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600';
 
-type CheckinMode = 'checkin' | 'apply' | 'sync';
+type CheckinMode = 'checkin' | 'apply' | 'sync' | 'rename';
 
 interface CheckinRequest {
   mode: CheckinMode;
@@ -370,6 +373,31 @@ export function TranslationFilesTab({
     );
   };
 
+  /**
+   * Rename migration: move the existing translated file to the new source path inside the caller's
+   * draft overlay instead of throwing the old translation away and re-running the AI.
+   */
+  const runResolveRenamed = async (paths: string[]) => {
+    setFeedback(null);
+    const result = await store().resolveRenamed(link.id, { paths });
+    if (!result) return;
+    if (result.migrated.length === 0) {
+      finish(
+        t('translation.batch.renameEmpty', {
+          locked: result.skippedLocked.length,
+          missing: result.skippedMissingSource.length,
+        }),
+      );
+      return;
+    }
+    finish(
+      t('translation.batch.renameDone', {
+        migrated: result.migrated.length,
+        locked: result.skippedLocked.length,
+      }),
+    );
+  };
+
   const requestCheckin = (paths: string[], mode: CheckinMode) => {
     if (paths.length === 0) return;
     setCheckinMissing(false);
@@ -400,6 +428,7 @@ export function TranslationFilesTab({
     let checkinPaths = paths;
     let appliedCount = 0;
     let syncedCount = 0;
+    let migratedCount = 0;
 
     if (mode === 'apply') {
       const applied = await store().batchApplyDrafts(link.id, { paths });
@@ -416,20 +445,59 @@ export function TranslationFilesTab({
       appliedCount = applied.applied.length;
       checkinPaths = applied.applied.map((entry) => entry.targetPath);
     } else if (mode === 'sync') {
-      const synced = await store().syncAssets(link.id, paths);
-      if (!synced) return;
-      if (synced.synced.length === 0) {
+      // `paths` mixes two different writers: bitmaps/SVG go through `syncAssets` (override aware),
+      // DITAVAL configs through `syncPassthrough`. Calling only `syncAssets` silently dropped every
+      // `.ditaval` row, which then failed check-in as "not in the draft overlay" (Bug 2).
+      const kindByPath = new Map(files.map((file) => [file.sourcePath, file.fileKind]));
+      const assetPaths = paths.filter((path) => kindByPath.get(path) === 'asset');
+      const ditavalPaths = paths.filter((path) => kindByPath.get(path) === 'ditaval');
+      const syncedTargets: string[] = [];
+      let lockedCount = 0;
+      let overrideCount = 0;
+
+      if (assetPaths.length > 0) {
+        const assets = await store().syncAssets(link.id, assetPaths);
+        if (!assets) return;
+        syncedTargets.push(...assets.synced);
+        lockedCount += assets.skippedLocked.length;
+        overrideCount += assets.skippedOverride.length;
+      }
+      if (ditavalPaths.length > 0) {
+        const passthrough = await store().syncPassthrough(link.id, ditavalPaths);
+        if (!passthrough) return;
+        syncedTargets.push(...passthrough.synced);
+        lockedCount += passthrough.skippedLocked.length;
+      }
+
+      if (syncedTargets.length === 0) {
         finish(
-          t('translation.files.syncDone', {
-            synced: 0,
-            locked: synced.skippedLocked.length,
-            override: synced.skippedOverride.length,
+          t('translation.batch.syncCheckinEmpty', {
+            locked: lockedCount,
+            override: overrideCount,
           }),
         );
         return;
       }
-      syncedCount = synced.synced.length;
-      checkinPaths = synced.synced;
+      syncedCount = syncedTargets.length;
+      checkinPaths = syncedTargets;
+    } else if (mode === 'rename') {
+      // Rename migration stages the *existing* translation under the new path; only the drafts it
+      // actually produced can be checked in (locked or missing sources never yield a draft).
+      const resolved = await store().resolveRenamed(link.id, { paths });
+      if (!resolved) return;
+      if (resolved.migrated.length === 0) {
+        finish(
+          t('translation.batch.renameEmpty', {
+            locked: resolved.skippedLocked.length,
+            missing: resolved.skippedMissingSource.length,
+          }),
+        );
+        return;
+      }
+      const targetBySource = new Map(files.map((file) => [file.sourcePath, file.targetPath]));
+      migratedCount = resolved.migrated.length;
+      // The API reports source paths; fall back to the value itself if it ever reports targets.
+      checkinPaths = resolved.migrated.map((path) => targetBySource.get(path) ?? path);
     }
 
     const result = await store().batchCheckin(link.id, { paths: checkinPaths, message });
@@ -457,6 +525,15 @@ export function TranslationFilesTab({
       finish(
         t('translation.batch.syncCheckinDone', {
           synced: syncedCount,
+          hash: result.commit.shortHash,
+        }),
+      );
+      return;
+    }
+    if (mode === 'rename') {
+      finish(
+        t('translation.batch.renameCheckinDone', {
+          migrated: migratedCount,
           hash: result.commit.shortHash,
         }),
       );
@@ -505,6 +582,9 @@ export function TranslationFilesTab({
       case 'sync_passthrough':
         void runSyncPassthrough([file.sourcePath]);
         return;
+      case 'migrate_renamed':
+        void runResolveRenamed([file.sourcePath]);
+        return;
       case 'stage_delete':
         if (window.confirm(t('translation.batch.deleteConfirm', { count: 1 }))) {
           void runResolveDeleted([file.sourcePath], 'stage_delete');
@@ -522,6 +602,7 @@ export function TranslationFilesTab({
   /* ------------------------------------------------------------- derived */
 
   const scopeCounts = useMemo(() => computeScopeCounts(files), [files]);
+  const scopePendingCounts = useMemo(() => computeScopePendingCounts(files), [files]);
   const stageCounts = useMemo(() => computeStageCounts(files, scope), [files, scope]);
   const scenario = useMemo(() => deriveRecommendedScenario(files, liveJob), [files, liveJob]);
   const selectedFiles = useMemo(
@@ -676,6 +757,8 @@ export function TranslationFilesTab({
       >
         {SCOPE_ORDER.map((entry) => {
           const active = scope === entry;
+          const total = scopeCounts[entry];
+          const pending = scopePendingCounts[entry];
           return (
             <button
               key={entry}
@@ -692,13 +775,28 @@ export function TranslationFilesTab({
               }`}
             >
               {t(SCOPE_LABEL[entry])}
-              <span
-                className={`rounded px-1 text-[10px] font-semibold tabular-nums ${
-                  active ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-600'
-                }`}
-              >
-                {scopeCounts[entry]}
-              </span>
+              {pending > 0 ? (
+                <span
+                  data-testid={`translation-files-scope-pending-${entry}`}
+                  data-pending={pending}
+                  data-total={total}
+                  title={t('translation.scope.pendingTooltip', { pending, total })}
+                  className="rounded bg-amber-100 px-1 text-[10px] font-semibold tabular-nums text-amber-800 ring-1 ring-inset ring-amber-200"
+                >
+                  {t('translation.scope.pending', { pending, total })}
+                </span>
+              ) : (
+                <span
+                  data-testid={`translation-files-scope-count-${entry}`}
+                  data-pending={0}
+                  data-total={total}
+                  className={`rounded px-1 text-[10px] font-semibold tabular-nums ${
+                    active ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-500'
+                  }`}
+                >
+                  {total}
+                </span>
+              )}
             </button>
           );
         })}
@@ -913,6 +1011,34 @@ export function TranslationFilesTab({
             </button>
           ) : null}
 
+          {batch.migratableRenamedPaths.length > 0 ? (
+            <>
+              <button
+                type="button"
+                disabled={!canEdit || busy}
+                data-testid="translation-batch-migrate-renamed"
+                onClick={() => void runResolveRenamed(batch.migratableRenamedPaths)}
+                className={BATCH_BUTTON}
+              >
+                <GitBranch className="h-3 w-3 shrink-0" aria-hidden="true" />
+                {t('translation.batch.migrateRenamed', {
+                  count: batch.migratableRenamedPaths.length,
+                })}
+              </button>
+              <button
+                type="button"
+                disabled={!canEdit || busy}
+                data-testid="translation-batch-migrate-and-checkin"
+                onClick={() => requestCheckin(batch.migratableRenamedPaths, 'rename')}
+                className={BATCH_PRIMARY}
+              >
+                {t('translation.batch.migrateAndCheckin', {
+                  count: batch.migratableRenamedPaths.length,
+                })}
+              </button>
+            </>
+          ) : null}
+
           {batch.foreignDraftReadyPaths.length > 0 ? (
             <span
               data-testid="translation-batch-foreign-drafts"
@@ -935,7 +1061,8 @@ export function TranslationFilesTab({
           batch.keepLocalPaths.length === 0 &&
           batch.syncableDitavalPaths.length === 0 &&
           batch.metadataOnlyPaths.length === 0 &&
-          batch.deletedPaths.length === 0 ? (
+          batch.deletedPaths.length === 0 &&
+          batch.migratableRenamedPaths.length === 0 ? (
             <span className="text-[10.5px] text-slate-500">{t('translation.batch.noLegal')}</span>
           ) : null}
         </div>

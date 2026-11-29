@@ -432,6 +432,15 @@ export const translationLinks = sqliteTable(
     sourceLang: text('source_lang').notNull(),
     targetLang: text('target_lang').notNull(),
     optionsJson: text('options_json').notNull().default('{}'),
+    /**
+     * Source commit the last successful `scanLink()` ran against.
+     *
+     * Rename detection needs a *scan* watermark, not the per-file `lastSourceCommit` (which
+     * records the commit a translation was built from): deriving the diff base from the per-file
+     * column made the diff range jump backwards whenever one file was checked in, so historical
+     * renames were replayed and fresh ones were missed.
+     */
+    lastScannedSourceCommit: text('last_scanned_source_commit'),
     createdBy: text('created_by').notNull(),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),

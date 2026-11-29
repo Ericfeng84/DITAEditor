@@ -19,6 +19,7 @@ import type {
 import {
   classifyWorkspaceScope,
   computeScopeCounts,
+  computeScopePendingCounts,
   computeStageCounts,
   deriveRecommendedScenario,
   firstActiveItemId,
@@ -217,6 +218,42 @@ describe('workspace scope classification', () => {
     }
   });
 
+  it('keeps staged deletes and rename migrations in the structure scope', () => {
+    const ownDraft = { userId: 'u-1', userName: 'Me', isMine: true };
+    for (const op of ['delete', 'rename'] as const) {
+      const file = makeFile('topic', 'draft_ready', { draftOwner: { ...ownDraft, op } });
+      expect(classifyWorkspaceScope(file)).toBe('structure');
+    }
+    // A plain content draft stays a document row; `create`/`edit` are content operations.
+    for (const op of ['create', 'edit'] as const) {
+      const file = makeFile('topic', 'draft_ready', { draftOwner: { ...ownDraft, op } });
+      expect(classifyWorkspaceScope(file)).toBe('docs');
+    }
+    expect(classifyWorkspaceScope(makeFile('topic', 'draft_ready'))).toBe('docs');
+  });
+
+  it('counts only non-synced rows as pending per scope', () => {
+    const files = [
+      makeFile('topic', 'synced'),
+      makeFile('topic', 'untranslated'),
+      makeFile('ditaval', 'untranslated'),
+      makeFile('ditaval', 'synced'),
+      makeFile('asset', 'outdated'),
+    ];
+    const totals = computeScopeCounts(files);
+    expect(totals).toEqual({ docs: 2, assets: 1, structure: 2, total: 5 });
+
+    const pending = computeScopePendingCounts(files);
+    expect(pending).toEqual({ docs: 1, assets: 1, structure: 1, total: 3 });
+
+    // An all-synced scope has nothing pending but still reports its total.
+    const calm = computeScopePendingCounts([makeFile('ditaval', 'synced'), makeFile('ditaval', 'synced')]);
+    expect(calm.structure).toBe(0);
+    expect(calm.total).toBe(0);
+    expect(computeScopeCounts([makeFile('ditaval', 'synced')]).structure).toBe(1);
+    expect(computeScopePendingCounts([])).toEqual({ docs: 0, assets: 0, structure: 0, total: 0 });
+  });
+
   it('folds the nine sync statuses into the five pipeline stages', () => {
     for (const status of ALL_STATUSES) {
       expect(stageOfFile(makeFile('topic', status))).toBe(EXPECTED_STAGE[status]);
@@ -370,6 +407,30 @@ describe('recommended scenario', () => {
     });
   });
 
+  it('2c. marks config/asset-only drafts so the banner never claims an AI draft', () => {
+    const ownDraft = { userId: 'u-1', userName: 'Me', isMine: true };
+    expect(deriveRecommendedScenario([makeFile('ditaval', 'draft_ready')])).toMatchObject({
+      id: 'draft_ready',
+      nonDocDraftsOnly: true,
+    });
+    expect(deriveRecommendedScenario([makeFile('asset', 'draft_ready')])).toMatchObject({
+      id: 'draft_ready',
+      nonDocDraftsOnly: true,
+    });
+    for (const op of ['delete', 'rename'] as const) {
+      expect(
+        deriveRecommendedScenario([
+          makeFile('topic', 'draft_ready', { draftOwner: { ...ownDraft, op } }),
+        ]),
+      ).toMatchObject({ id: 'draft_ready', nonDocDraftsOnly: true });
+    }
+
+    // One real AI draft is enough to keep the original wording.
+    expect(
+      deriveRecommendedScenario([makeFile('ditaval', 'draft_ready'), makeFile('topic', 'draft_ready')]),
+    ).toMatchObject({ id: 'draft_ready', nonDocDraftsOnly: false });
+  });
+
   it('3. surfaces files waiting for review with a deep-link item', () => {
     const files = [
       makeFile('topic', 'in_review', { activeItem: { ...ITEM, status: 'in_review' } }),
@@ -449,7 +510,21 @@ describe('row capabilities', () => {
     expect(getRowCapabilities(makeFile('topic', 'in_review')).primary).toEqual(['open_review']);
     expect(getRowCapabilities(makeFile('topic', 'in_review')).secondary).toEqual(['apply_draft']);
     expect(getRowCapabilities(makeFile('topic', 'draft_ready')).primary).toEqual(['checkin']);
-    expect(getRowCapabilities(makeFile('topic', 'draft_ready')).secondary).toEqual(['open_review']);
+    // Only a draft with a review item can open the bilingual review.
+    expect(
+      getRowCapabilities(makeFile('topic', 'draft_ready', { activeItem: ITEM })).secondary,
+    ).toEqual(['open_review']);
+    expect(getRowCapabilities(makeFile('topic', 'draft_ready')).secondary).toEqual([
+      'open_target_editor',
+    ]);
+    // A staged delete has no target left to preview, so it exposes check-in alone.
+    expect(
+      getRowCapabilities(
+        makeFile('topic', 'draft_ready', {
+          draftOwner: { userId: 'u-1', userName: 'Me', isMine: true, op: 'delete' },
+        }),
+      ).secondary,
+    ).toEqual([]);
     expect(getRowCapabilities(makeFile('topic', 'synced')).primary).toEqual([]);
     expect(getRowCapabilities(makeFile('topic', 'synced')).secondary).toEqual(['retranslate']);
   });
@@ -535,8 +610,15 @@ describe('row capabilities', () => {
   });
 
   it('routes a pending DITAVAL file to a verbatim config sync', () => {
-    const ditaval = makeFile('ditaval', 'untranslated');
-    expect(getRowCapabilities(ditaval)).toEqual({
+    // No target file yet: "mark synced" would be a lie the next scan reverts.
+    expect(getRowCapabilities(makeFile('ditaval', 'untranslated'))).toEqual({
+      primary: ['sync_passthrough'],
+      secondary: [],
+      danger: [],
+      hint: null,
+    });
+    // An outdated config already has a target `.ditaval` that may legitimately diverge.
+    expect(getRowCapabilities(makeFile('ditaval', 'outdated'))).toEqual({
       primary: ['sync_passthrough'],
       secondary: ['mark_synced'],
       danger: [],
@@ -548,18 +630,37 @@ describe('row capabilities', () => {
     ]);
   });
 
-  it('asks a human to confirm metadata-only and renamed sources', () => {
+  it('offers one-click migration for a renamed source with a known old path', () => {
+    const renamed = makeFile('topic', 'source_renamed');
+    expect(renamed.renamedFromPath).toBe('topics/source_renamed.dita.old');
+    expect(getRowCapabilities(renamed)).toEqual({
+      primary: ['migrate_renamed'],
+      secondary: ['ai_translate'],
+      danger: [],
+      hint: 'renamed',
+    });
+    // Assets keep the verbatim reuse as their fallback, DITAVAL its config sync.
+    expect(getRowCapabilities(makeFile('asset', 'source_renamed')).secondary).toEqual(['sync_asset']);
+    expect(getRowCapabilities(makeFile('ditaval', 'source_renamed')).secondary).toEqual([
+      'sync_passthrough',
+    ]);
+    // Without a known old path there is nothing to migrate: fall back to a fresh sync.
+    expect(
+      getRowCapabilities(makeFile('topic', 'source_renamed', { renamedFromPath: null })),
+    ).toEqual({
+      primary: ['ai_translate'],
+      secondary: [],
+      danger: [],
+      hint: 'renamed',
+    });
+  });
+
+  it('asks a human to confirm metadata-only sources', () => {
     expect(getRowCapabilities(makeFile('topic', 'outdated_metadata_only'))).toEqual({
       primary: ['mark_synced'],
       secondary: [],
       danger: [],
       hint: 'metadata_only',
-    });
-    expect(getRowCapabilities(makeFile('topic', 'source_renamed'))).toEqual({
-      primary: ['ai_translate'],
-      secondary: ['mark_synced'],
-      danger: [],
-      hint: 'renamed',
     });
   });
 
@@ -688,6 +789,21 @@ describe('batch capabilities', () => {
     expect(batch.translatablePaths).toEqual([]);
     expect(batch.syncableAssetPaths).toHaveLength(2);
     expect(batch.syncableDitavalPaths).toHaveLength(2);
+  });
+
+  it('separates migratable renamed rows from renamed rows without an old path', () => {
+    const migratable = makeFile('topic', 'source_renamed', { sourcePath: 'topics/moved.dita' });
+    const fresh = makeFile('topic', 'source_renamed', {
+      sourcePath: 'topics/fresh.dita',
+      renamedFromPath: null,
+    });
+    const batch = getBatchCapabilities([migratable, fresh]);
+    expect(batch.renamedPaths).toEqual(['topics/moved.dita', 'topics/fresh.dita']);
+    expect(batch.migratableRenamedPaths).toEqual(['topics/moved.dita']);
+    expect(getBatchCapabilities([fresh]).migratableRenamedPaths).toEqual([]);
+    // Renamed rows are neither translatable nor revisable in bulk.
+    expect(batch.translatablePaths).toEqual([]);
+    expect(batch.draftReadyPaths).toEqual([]);
   });
 
   it('deep-links the first active item inside the selected paths', () => {

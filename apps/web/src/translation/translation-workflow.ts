@@ -87,11 +87,15 @@ export function isSvgAssetPath(filePath: string): boolean {
  * file itself is a topic.
  */
 export function classifyWorkspaceScope(file: TranslationFileStateView): WorkspaceScope {
+  const stagedStructureOp =
+    file.status === 'draft_ready' &&
+    (file.draftOwner?.op === 'delete' || file.draftOwner?.op === 'rename');
   if (
     file.fileKind === 'ditaval' ||
     file.status === 'outdated_metadata_only' ||
     file.status === 'source_deleted' ||
-    file.status === 'source_renamed'
+    file.status === 'source_renamed' ||
+    stagedStructureOp
   ) {
     return 'structure';
   }
@@ -118,6 +122,24 @@ export function stageOfFile(file: TranslationFileStateView): FileStage {
 export function computeScopeCounts(files: readonly TranslationFileStateView[]): ScopeCounts {
   const counts: ScopeCounts = { docs: 0, assets: 0, structure: 0, total: files.length };
   for (const file of files) counts[classifyWorkspaceScope(file)] += 1;
+  return counts;
+}
+
+/**
+ * Pending-only scope counts (`status !== 'synced'`).
+ *
+ * The scope tabs used to show the raw file count, so a tab whose DITAVAL files were all synced
+ * still read `Config & structure changes 2` and looked like fresh work. The tab badge pairs this
+ * number with `computeScopeCounts` so `2/2` means "2 pending of 2 total" while a calm `2` means
+ * "2 files, nothing to do".
+ */
+export function computeScopePendingCounts(files: readonly TranslationFileStateView[]): ScopeCounts {
+  const counts: ScopeCounts = { docs: 0, assets: 0, structure: 0, total: 0 };
+  for (const file of files) {
+    if (file.status === 'synced') continue;
+    counts[classifyWorkspaceScope(file)] += 1;
+    counts.total += 1;
+  }
   return counts;
 }
 
@@ -177,10 +199,25 @@ export interface RecommendedScenario {
   foreignDraftOwners?: string[];
   /** `true` when the link only has `draft_ready` drafts owned by other users. */
   foreignOnly?: boolean;
+  /**
+   * `true` when every own `draft_ready` row is a passthrough/asset draft or a staged
+   * delete/rename. Such drafts were never produced by the AI pipeline, so the banner must not
+   * claim "AI draft generated".
+   */
+  nonDocDraftsOnly?: boolean;
 }
 
 function isLiveJob(job: TranslationJobView | null): job is TranslationJobView {
   return Boolean(job && (job.status === 'queued' || job.status === 'running'));
+}
+
+/**
+ * `true` for drafts that never came out of the AI pipeline: verbatim configuration, reused
+ * bitmaps, and staged deletes/renames. The banner uses a different sentence for those.
+ */
+function isNonDocDraft(file: TranslationFileStateView): boolean {
+  if (file.fileKind === 'ditaval' || file.fileKind === 'asset') return true;
+  return file.draftOwner?.op === 'delete' || file.draftOwner?.op === 'rename';
 }
 
 function firstReviewItemId(files: readonly TranslationFileStateView[]): string | null {
@@ -238,6 +275,7 @@ export function deriveRecommendedScenario(
       count: ownDraftReady.length,
       job: null,
       itemId: null,
+      nonDocDraftsOnly: ownDraftReady.every(isNonDocDraft),
       ...(foreignDraftReady.length > 0
         ? { foreignDraftOwners: foreignOwners, foreignOnly: false }
         : {}),
@@ -305,7 +343,8 @@ export type RowActionId =
   | 'sync_passthrough'
   | 'stage_delete'
   | 'keep_target'
-  | 'open_target_editor';
+  | 'open_target_editor'
+  | 'migrate_renamed';
 
 export type RowHintId =
   | 'keydef_map'
@@ -348,7 +387,18 @@ function docsCapabilities(file: TranslationFileStateView): RowCapabilities {
     case 'in_review':
       return { primary: ['open_review'], secondary: ['apply_draft'], danger: [], hint };
     case 'draft_ready':
-      return { primary: ['checkin'], secondary: ['open_review'], danger: [], hint };
+      // A draft without a review item (passthrough/asset/staged delete) has no review pane to
+      // open: a staged delete has no target left to preview either, hence the quiet fallbacks.
+      return {
+        primary: ['checkin'],
+        secondary: file.activeItem
+          ? ['open_review']
+          : file.draftOwner?.op === 'delete'
+            ? []
+            : ['open_target_editor'],
+        danger: [],
+        hint,
+      };
     case 'synced':
       // A synced topic can still be re-translated in full mode; the button stays quiet.
       return { primary: [], secondary: ['retranslate'], danger: [], hint };
@@ -413,23 +463,36 @@ function structureCapabilities(file: TranslationFileStateView): RowCapabilities 
         danger: ['stage_delete'],
         hint: 'deleted',
       };
-    case 'source_renamed':
-      return {
-        primary: [
-          file.fileKind === 'asset'
-            ? 'sync_asset'
-            : file.fileKind === 'ditaval'
-              ? 'sync_passthrough'
-              : 'ai_translate',
-        ],
-        secondary: ['mark_synced'],
-        danger: [],
-        hint: 'renamed',
-      };
+    case 'source_renamed': {
+      // The old translated file still exists upstream of the rename: offer the one-click migration
+      // as the primary action and keep the fresh sync as a quiet alternative.
+      const resync: RowActionId =
+        file.fileKind === 'asset'
+          ? 'sync_asset'
+          : file.fileKind === 'ditaval'
+            ? 'sync_passthrough'
+            : 'ai_translate';
+      if (file.renamedFromPath) {
+        return { primary: ['migrate_renamed'], secondary: [resync], danger: [], hint: 'renamed' };
+      }
+      // No known old path (or target never existed): a plain fresh sync is the only legal move.
+      return { primary: [resync], secondary: [], danger: [], hint: 'renamed' };
+    }
     case 'outdated_metadata_only':
       return { primary: ['mark_synced'], secondary: [], danger: [], hint: 'metadata_only' };
     case 'draft_ready':
-      return { primary: ['checkin'], secondary: ['open_review'], danger: [], hint: null };
+      // Only a draft with a review item can open the bilingual review; a staged delete has no
+      // target file left to preview, so it exposes nothing but check-in.
+      return {
+        primary: ['checkin'],
+        secondary: file.activeItem
+          ? ['open_review']
+          : file.draftOwner?.op === 'delete'
+            ? []
+            : ['open_target_editor'],
+        danger: [],
+        hint: null,
+      };
     case 'in_queue':
       return { primary: ['open_queue'], secondary: [], danger: [], hint: null };
     case 'in_review':
@@ -439,7 +502,16 @@ function structureCapabilities(file: TranslationFileStateView): RowCapabilities 
     case 'untranslated':
     case 'outdated':
       if (file.fileKind === 'ditaval') {
-        return { primary: ['sync_passthrough'], secondary: ['mark_synced'], danger: [], hint: null };
+        // `untranslated` means the target branch has no `.ditaval` yet: marking it synced would be
+        // a lie that the next scan reverts, so the copy is the only legal action.
+        return file.status === 'untranslated'
+          ? { primary: ['sync_passthrough'], secondary: [], danger: [], hint: null }
+          : {
+              primary: ['sync_passthrough'],
+              secondary: ['mark_synced'],
+              danger: [],
+              hint: null,
+            };
       }
       if (file.fileKind === 'asset') {
         return { primary: ['sync_asset'], secondary: ['open_target_editor'], danger: [], hint: null };
@@ -519,6 +591,11 @@ export interface BatchCapabilities {
   deletedPaths: string[];
   /** Rows whose source file was renamed upstream. */
   renamedPaths: string[];
+  /**
+   * Renamed rows whose old target file can be moved to the new path in one step (the target branch
+   * still has `renamedFromPath`, so retranslating from zero would waste the existing translation).
+   */
+  migratableRenamedPaths: string[];
 }
 
 function isDocKind(kind: TranslationFileKind): boolean {
@@ -547,6 +624,7 @@ export function getBatchCapabilities(
     metadataOnlyPaths: [],
     deletedPaths: [],
     renamedPaths: [],
+    migratableRenamedPaths: [],
   };
   for (const file of selectedFiles) {
     const path = file.sourcePath;
@@ -591,7 +669,10 @@ export function getBatchCapabilities(
     }
     if (file.status === 'outdated_metadata_only') capabilities.metadataOnlyPaths.push(path);
     if (file.status === 'source_deleted') capabilities.deletedPaths.push(path);
-    if (file.status === 'source_renamed') capabilities.renamedPaths.push(path);
+    if (file.status === 'source_renamed') {
+      capabilities.renamedPaths.push(path);
+      if (file.renamedFromPath) capabilities.migratableRenamedPaths.push(path);
+    }
   }
   return capabilities;
 }

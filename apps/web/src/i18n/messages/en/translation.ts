@@ -166,6 +166,9 @@ export const enTranslation = {
     'The AI drafts are ready; checking them in makes them the target branch baseline.',
   'translation.scenario.draftReady.cta': 'Check in all ready drafts ({count})',
   'translation.scenario.draftReady.secondary': 'Preview in target editor',
+  'translation.scenario.draftReadyConfig.title': '{count} config or asset drafts are ready',
+  'translation.scenario.draftReadyConfig.body':
+    'Config syncs, reused images and path changes are staged in your draft; they take effect once checked in.',
   'translation.scenario.foreignDraft.title': '{count} drafts belong to {owners}',
   'translation.scenario.foreignDraft.body':
     'Another team member created these drafts, and only the draft owner can check them in. Preview them in the target editor, or wait for the owner to check them in.',
@@ -205,13 +208,16 @@ export const enTranslation = {
   'translation.scope.aria': 'Workspace scope',
   'translation.scope.docs': 'Document content',
   'translation.scope.assets': 'Images and assets',
-  'translation.scope.structure': 'Config and structure changes',
+  'translation.scope.structure': 'Config & structure',
   'translation.scope.searchPlaceholder': 'Search source or target path',
   'translation.scope.searchAria': 'Search translation files',
   'translation.scope.guidance.assets':
     'SVG and bitmaps never go through AI translation: reuse the source image when no text changes, and replace images with localized text in the target editor.',
   'translation.scope.guidance.structure':
-    'DITAVAL variant configs are copied into the draft verbatim; metadata-only changes need no re-translation; renamed sources translate incrementally under the new path; deleted sources must be either deleted or kept in the target.',
+    'DITAVAL variant configs are copied into the draft verbatim; metadata-only changes need no re-translation; a renamed source can migrate its old translation to the new path in one click; deleted sources must be either deleted or kept in the target.',
+  'translation.scope.pending': 'Pending {pending} of {total}',
+  'translation.scope.pendingTooltip':
+    'This tab holds {total} file(s); {pending} of them still need work.',
   'translation.scope.empty': 'No files in this workspace yet.',
 
   /* ---------------------------------------------------------- pipeline */
@@ -263,6 +269,14 @@ export const enTranslation = {
   'translation.batch.deleteDone': 'Deleted {staged} target file(s), kept {dismissed} file(s).',
   'translation.batch.applyCheckinDone': 'Applied {applied} file(s) and checked in ({hash}).',
   'translation.batch.syncCheckinDone': 'Synced {synced} file(s) and checked in ({hash}).',
+  'translation.batch.syncCheckinEmpty':
+    'Nothing to sync: {locked} file(s) locked, {override} kept their local version.',
+  'translation.batch.migrateRenamed': 'Migrate paths to draft ({count})',
+  'translation.batch.migrateAndCheckin': 'Migrate and check in ({count})',
+  'translation.batch.renameDone': 'Migrated {migrated} old translation(s), skipped {locked} locked file(s).',
+  'translation.batch.renameEmpty':
+    'Nothing to migrate: {locked} file(s) locked, {missing} missing a source file.',
+  'translation.batch.renameCheckinDone': 'Migrated {migrated} old translation(s) and checked in ({hash}).',
 
   /* -------------------------------------------------------- row actions */
   'translation.row.aiTranslate': 'AI translate',
@@ -279,6 +293,7 @@ export const enTranslation = {
   'translation.row.stageDelete': 'Delete from target draft',
   'translation.row.keepTarget': 'Keep target file',
   'translation.row.openTarget': 'Target editor',
+  'translation.row.migrateRenamed': 'Migrate translated file',
   'translation.row.svgKind': 'SVG',
   'translation.row.hint.keydef_map': 'Titles and key definitions need a human check',
   'translation.row.hint.map': 'The map needs an overall table-of-contents review',

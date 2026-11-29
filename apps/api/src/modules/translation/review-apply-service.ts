@@ -1188,6 +1188,8 @@ export class ReviewApplyService {
     const owned: string[] = [];
     const alreadyApplied: string[] = [];
     const foreignOwners: string[] = [];
+    /** Paths whose own draft is a staged rename: their check-in moves two paths, not one. */
+    const renamedPaths = new Set<string>();
     let foreignCount = 0;
     for (const filePath of paths) {
       const mine = this.drafts.getUserDraft(
@@ -1202,6 +1204,7 @@ export class ReviewApplyService {
           continue;
         }
         owned.push(filePath);
+        if (mine.op === 'rename') renamedPaths.add(filePath);
         continue;
       }
       // Not mine — if somebody else holds the draft this is an ownership problem (409), not an
@@ -1290,6 +1293,7 @@ export class ReviewApplyService {
       branch: link.targetBranch,
       paths: owned,
       userId: user.id,
+      renamedPaths: [...renamedPaths],
     });
 
     return {
@@ -1308,11 +1312,19 @@ export class ReviewApplyService {
 
   /**
    * True when materializing `draft` would leave the target branch untouched: the stored text is
-   * byte-identical to the blob at `HEAD`. Binary drafts, deletions and text-less rows are always
-   * real changes, so they never qualify.
+   * byte-identical to the blob at `HEAD`. Binary drafts, deletions, renames and text-less rows are
+   * always real changes, so they never qualify — a rename whose content happens to match a
+   * neighbouring file must still move `oldPath → newPath`.
    */
   private async isNoopDraft(workDir: string, draft: WorkingDraftRow): Promise<boolean> {
-    if (draft.op === 'delete' || draft.assetBlobPath || draft.content === null) return false;
+    if (
+      draft.op === 'delete' ||
+      draft.op === 'rename' ||
+      draft.assetBlobPath ||
+      draft.content === null
+    ) {
+      return false;
+    }
     const baseline = await this.git.fileAtRevision(workDir, 'HEAD', draft.filePath);
     return baseline !== null && baseline === draft.content;
   }
@@ -1328,6 +1340,8 @@ export class ReviewApplyService {
     branch: string;
     paths: string[];
     userId?: string;
+    /** Paths whose draft was a staged rename (`source_renamed` → `draft_ready` migration). */
+    renamedPaths?: string[];
   }): Promise<{ syncedFiles: string[]; checkedInItems: number }> {
     const result = { syncedFiles: [] as string[], checkedInItems: 0 };
     try {
@@ -1406,17 +1420,22 @@ export class ReviewApplyService {
             lastSourceCommit = item.sourceCommit ?? lastSourceCommit;
           }
 
-          let fingerprint: string | null = state.lastSourceTranslatableHash;
-          // Only XML kinds have translatable segments; a binary asset (PNG, SVG, …) would make the
-          // DITA parser throw and abort the whole watermark pass (§5.1 closed loop for assets).
           const isXmlKind =
             state.fileKind === 'topic' ||
             state.fileKind === 'map' ||
             state.fileKind === 'keydef_map';
+          // A non-AI check-in (`items.length === 0`: `.ditaval` passthrough, asset sync, a manual
+          // target edit, or a rename migration) advances the source watermark to `HEAD`, so its
+          // fingerprint must be computed at `HEAD` too. Taking it at the *old* `lastSourceCommit`
+          // stored a hash from one revision next to another revision's commit, which made a later
+          // metadata-only edit look like a translatable change (never `outdated_metadata_only`).
+          const isNonAiCheckin = items.length === 0;
+          const fingerprintRef = isNonAiCheckin ? 'HEAD' : (lastSourceCommit ?? 'HEAD');
+          let fingerprint: string | null = state.lastSourceTranslatableHash;
           if (sourceWorkDir && isXmlKind) {
             const content = await this.git.fileAtRevision(
               sourceWorkDir,
-              lastSourceCommit ?? 'HEAD',
+              fingerprintRef,
               state.sourcePath,
             );
             fingerprint = content ? computeTranslatableDocumentFingerprint(content) : null;
@@ -1442,24 +1461,94 @@ export class ReviewApplyService {
             continue;
           }
 
+          const targetBlobHash = targetHashes.get(state.targetPath) ?? state.lastTargetBlobHash;
+          // A checked-in image that matches the source again is no longer a local override.
+          const revertAssetOverride = restoredAsset ? { localizedAssetOverride: 0 } : {};
+          let patch: Partial<typeof translationFileStates.$inferInsert>;
+
+          if (!isNonAiCheckin) {
+            patch = {
+              status: 'synced',
+              lastSourceCommit,
+              lastSourceBlobHash: sourceBlob ?? state.lastSourceBlobHash,
+              lastSourceTranslatableHash: fingerprint ?? state.lastSourceTranslatableHash,
+              renamedFromPath: null,
+              ...revertAssetOverride,
+            };
+          } else {
+            /**
+             * A rename lands exactly once, and only the review of the *source* may downgrade the
+             * translation. `renamedFromPath` is the retry hint of `resolve-renamed`, so it must be
+             * cleared here (the migration succeeded) while the source watermarks decide whether the
+             * moved translation is still complete.
+             */
+            const isRenameMigration =
+              Boolean(input.renamedPaths?.includes(state.targetPath)) ||
+              state.renamedFromPath !== null;
+            const sourceUnchanged =
+              sourceBlob === null ||
+              state.lastSourceBlobHash === null ||
+              state.lastSourceBlobHash === sourceBlob;
+
+            if (!isRenameMigration) {
+              // Normal manual check-in / asset sync / ditaval passthrough: the translation now
+              // covers the current source `HEAD`, so all three watermarks advance together.
+              patch = {
+                status: 'synced',
+                lastSourceCommit: sourceHead ?? state.lastSourceCommit,
+                lastSourceBlobHash: sourceBlob ?? state.lastSourceBlobHash,
+                lastSourceTranslatableHash: fingerprint ?? state.lastSourceTranslatableHash,
+                renamedFromPath: null,
+                ...revertAssetOverride,
+              };
+            } else if (sourceUnchanged) {
+              // Pure rename: the moved translation is byte-complete for the identical source blob.
+              patch = {
+                status: 'synced',
+                lastSourceCommit: sourceHead ?? state.lastSourceCommit,
+                lastSourceBlobHash: sourceBlob ?? state.lastSourceBlobHash,
+                lastSourceTranslatableHash: fingerprint ?? state.lastSourceTranslatableHash,
+                renamedFromPath: null,
+                ...revertAssetOverride,
+              };
+            } else if (
+              isXmlKind &&
+              fingerprint &&
+              state.lastSourceTranslatableHash &&
+              fingerprint === state.lastSourceTranslatableHash
+            ) {
+              // Rename + metadata-only edit: the translation body is still correct.
+              patch = {
+                status: 'outdated_metadata_only',
+                lastSourceCommit: sourceHead ?? state.lastSourceCommit,
+                renamedFromPath: null,
+                ...revertAssetOverride,
+              };
+            } else {
+              // Rename + translatable change: keep `S0` so the next job diffs from the revision the
+              // moved translation was actually built from.
+              patch = {
+                status: 'outdated',
+                lastSourceCommit: state.lastSourceCommit,
+                lastSourceBlobHash: state.lastSourceBlobHash,
+                lastSourceTranslatableHash: state.lastSourceTranslatableHash,
+                renamedFromPath: null,
+              };
+            }
+          }
+
           this.db
             .update(translationFileStates)
             .set({
-              status: 'synced',
-              lastSourceCommit,
-              lastSourceBlobHash: sourceHashes?.get(state.sourcePath) ?? state.lastSourceBlobHash,
-              lastSourceTranslatableHash: fingerprint ?? state.lastSourceTranslatableHash,
+              ...patch,
               lastTargetCommit: targetHead,
-              lastTargetBlobHash: targetHashes.get(state.targetPath) ?? state.lastTargetBlobHash,
-              renamedFromPath: null,
-              // A checked-in image that matches the source again is no longer a local override.
-              ...(restoredAsset ? { localizedAssetOverride: 0 } : {}),
+              lastTargetBlobHash: targetBlobHash,
               updatedAt: now,
             })
             .where(eq(translationFileStates.id, state.id))
             .run();
 
-          if (!result.syncedFiles.includes(state.sourcePath)) {
+          if (patch.status === 'synced' && !result.syncedFiles.includes(state.sourcePath)) {
             result.syncedFiles.push(state.sourcePath);
           }
         }

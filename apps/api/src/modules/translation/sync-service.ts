@@ -10,6 +10,7 @@ import type { DitaDatabase } from '../../db/client.js';
 import {
   translationFileStates,
   translationItems,
+  translationLinks,
   users,
   type TranslationFileStateRow,
   type TranslationItemRow,
@@ -29,6 +30,7 @@ import {
   type MarkSyncedResult,
   type ResolveDeletedAction,
   type ResolveDeletedResult,
+  type ResolveRenamedResult,
   type SyncAssetsResult,
   type SyncPassthroughResult,
   type TranslationFileKind,
@@ -147,7 +149,13 @@ function assertSafePath(filePath: string): string {
   return normalized;
 }
 
-/** Most frequent non-null value — the source commit every row was last scanned against. */
+/**
+ * Most frequent non-null value — the source commit every row was last scanned against.
+ *
+ * Only a bootstrap fallback for links created before `translation_links.last_scanned_source_commit`
+ * existed: a majority vote is never a safe diff base (one check-in of an unrelated file can move
+ * it backwards and replay historical renames), so `scanLink()` prefers the link watermark.
+ */
 function previousScanCommit(rows: readonly TranslationFileStateRow[]): string | null {
   const tally = new Map<string, number>();
   for (const row of rows) {
@@ -319,6 +327,7 @@ export class IncrementalSyncService {
         userId: draft.userId,
         userName: names.get(draft.userId) ?? draft.userId,
         isMine: Boolean(currentUserId && draft.userId === currentUserId),
+        op: draft.op,
       });
     }
     return owners;
@@ -359,7 +368,9 @@ export class IncrementalSyncService {
       .where(eq(translationFileStates.linkId, linkId))
       .all();
     const byPath = new Map(existingRows.map((row) => [row.sourcePath, row]));
-    const previousCommit = previousScanCommit(existingRows);
+    // The link watermark is the *scan* base. It only advances when a scan succeeds, so a rename
+    // lands in exactly one diff range instead of being replayed from stale per-file watermarks.
+    const previousCommit = link.lastScannedSourceCommit ?? previousScanCommit(existingRows);
 
     const renames = new Map<string, string>();
     const deletedPaths = new Set<string>();
@@ -410,9 +421,15 @@ export class IncrementalSyncService {
         content = await this.git.fileAtRevision(source.workDir, 'HEAD', sourcePath);
       }
 
-      const renamedFrom = renames.get(sourcePath) ?? null;
-      const previous =
-        byPath.get(sourcePath) ?? (renamedFrom ? byPath.get(renamedFrom) : undefined);
+      // Rename rebinding is deliberately narrow: a `git diff -M` rename may only *migrate an
+      // existing tracked row* to its new path. When a row already lives at `sourcePath` the
+      // rename is historical (an old diff range still contains it), so applying it again would
+      // reset an already-resolved file to `source_renamed` on every unrelated commit.
+      const diffRenamedFrom = renames.get(sourcePath) ?? null;
+      const previousAtPath = byPath.get(sourcePath) ?? undefined;
+      const renamedFrom =
+        !previousAtPath && diffRenamedFrom && byPath.has(diffRenamedFrom) ? diffRenamedFrom : null;
+      const previous = previousAtPath ?? (renamedFrom ? byPath.get(renamedFrom) : undefined);
       if (renamedFrom && previous) consumedRowIds.add(previous.id);
 
       const isXml = fileKind === 'topic' || fileKind === 'map' || fileKind === 'keydef_map';
@@ -448,6 +465,15 @@ export class IncrementalSyncService {
         // A pending edit/delete already lives in the overlay: never downgrade it.
         status = 'draft_ready';
       } else if (renamedFrom) {
+        status = 'source_renamed';
+      } else if (
+        previous?.status === 'source_renamed' &&
+        previous.renamedFromPath !== null &&
+        !targetBlobHash
+      ) {
+        // An unresolved rename is a user decision, not a transient scan artefact: keep asking for
+        // it until the target file exists at the new path or the reviewer migrates it. Without
+        // this, every unrelated source commit silently downgraded it to `untranslated`.
         status = 'source_renamed';
       } else if (!targetBlobHash) {
         status = 'untranslated';
@@ -499,7 +525,8 @@ export class IncrementalSyncService {
         lastSourceTranslatableHash,
         lastTargetCommit: targetHead,
         lastTargetBlobHash,
-        renamedFromPath: renamedFrom ?? previous?.renamedFromPath ?? null,
+        renamedFromPath:
+          status === 'synced' ? null : (renamedFrom ?? previous?.renamedFromPath ?? null),
         localizedAssetOverride,
         updatedAt: now,
       };
@@ -555,6 +582,12 @@ export class IncrementalSyncService {
             .run();
         }
       }
+      // Commit the diff base only together with the states it produced: a failed scan must not
+      // consume the rename it did not record.
+      tx.update(translationLinks)
+        .set({ lastScannedSourceCommit: sourceHead, updatedAt: now })
+        .where(eq(translationLinks.id, linkId))
+        .run();
     });
 
     const files = await this.listFileStates(linkId, {}, currentUserId);
@@ -968,6 +1001,206 @@ export class IncrementalSyncService {
   }
 
   /**
+   * Migrates `source_renamed` rows to the new source path in one click.
+   *
+   * The rename itself (moving the existing translation to the new path) is a Git operation that
+   * only a check-in may perform, so this stages a Phase 13 `rename` draft in the caller's overlay
+   * and lets `batchCheckin()` move `oldPath → newPath` atomically. Nothing is written into the
+   * shared target `workDir`, and a file locked by another user is skipped, never stolen.
+   *
+   * `renamedFromPath` is kept until the check-in lands (`onTargetCheckinCommitted` clears it) so an
+   * abandoned or failed migration can be retried from the same hint.
+   */
+  async resolveRenamedFiles(
+    linkId: string,
+    input: { paths: string[] },
+    user: IdentityUser,
+  ): Promise<ResolveRenamedResult> {
+    if (user.role === 'viewer') throw httpError(403, 'translation.viewerForbidden');
+    const link = readLinkRow(this.db, linkId);
+    const wanted = new Set(input.paths.map((entry) => assertSafePath(entry)).filter(Boolean));
+    if (wanted.size === 0) throw httpError(400, 'translation.resolveRenamedEmpty');
+
+    const target = await this.resolveManualWorkDir(
+      link.targetManualId,
+      link.targetBranch,
+      'translation.targetManualMissing',
+    );
+    const projectId = this.locks.projectIdForManual(target.rootDir, link.targetManualId);
+    const targetHead = await this.headOf(target.workDir);
+    const targetHashes = await this.treeHashes(target.workDir);
+
+    const states = this.db
+      .select()
+      .from(translationFileStates)
+      .where(
+        and(
+          eq(translationFileStates.linkId, linkId),
+          eq(translationFileStates.status, 'source_renamed'),
+        ),
+      )
+      .all()
+      .filter((row) => wanted.has(row.sourcePath) || wanted.has(row.targetPath));
+
+    const now = Date.now();
+    const result: ResolveRenamedResult = {
+      migrated: [],
+      skippedLocked: [],
+      skippedMissingSource: [],
+      skippedUnknown: [],
+    };
+    const matched = new Set<string>();
+
+    for (const state of states) {
+      matched.add(state.sourcePath);
+      matched.add(state.targetPath);
+
+      const oldPath = state.renamedFromPath;
+      const newPath = state.targetPath;
+      // The old target is the file being moved: without it there is nothing to migrate. A target
+      // that already exists at the new path means the rename was resolved by other means.
+      if (
+        !oldPath ||
+        oldPath === newPath ||
+        !targetHashes.has(oldPath) ||
+        targetHashes.has(newPath)
+      ) {
+        result.skippedMissingSource.push(state.sourcePath);
+        continue;
+      }
+
+      const fromLock = this.locks.find(projectId, link.targetBranch, oldPath);
+      const toLock = this.locks.find(projectId, link.targetBranch, newPath);
+      if (fromLock && fromLock.userId !== user.id) {
+        result.skippedLocked.push(this.lockedSkip(oldPath, fromLock));
+        continue;
+      }
+      if (toLock && toLock.userId !== user.id) {
+        result.skippedLocked.push(this.lockedSkip(newPath, toLock));
+        continue;
+      }
+
+      // A rename must own both sides, and `lockForRename` refuses to move a path the caller does
+      // not hold (409 `locks.notCheckedOut`) — so a writer pressing "migrate" would never get past
+      // it without checking the old file out first. Take the check-out here; `lockForRename` then
+      // folds it into the destination lock.
+      if (!fromLock) {
+        try {
+          await this.locks.checkout({
+            workDir: target.workDir,
+            projectRootDir: target.rootDir,
+            filePath: oldPath,
+            user,
+            allowMissing: false,
+          });
+        } catch (err) {
+          if (isHttpError(err) && err.statusCode === 409) {
+            result.skippedLocked.push(
+              this.lockedSkip(oldPath, this.locks.find(projectId, link.targetBranch, oldPath)),
+            );
+            continue;
+          }
+          throw err;
+        }
+      }
+
+      try {
+        await this.locks.lockForRename({
+          projectId,
+          branch: link.targetBranch,
+          fromPath: oldPath,
+          toPath: newPath,
+          user,
+          workDir: target.workDir,
+          projectRootDir: target.rootDir,
+        });
+      } catch (err) {
+        if (isHttpError(err) && err.statusCode === 409) {
+          result.skippedLocked.push(
+            this.lockedSkip(
+              newPath,
+              this.locks.find(projectId, link.targetBranch, newPath),
+            ),
+          );
+          continue;
+        }
+        throw err;
+      }
+
+      // Reading the old target from the target `HEAD` keeps this a pure overlay operation: the
+      // shared worktree is never touched before check-in.
+      const releaseRenameLock = async () => {
+        await this.locks
+          .cancelCheckout({
+            workDir: target.workDir,
+            projectId,
+            branch: link.targetBranch,
+            filePath: newPath,
+            user,
+          })
+          .catch(() => undefined);
+      };
+
+      if (state.fileKind === 'asset') {
+        const buffer = await this.git.fileBufferAtRevision(target.workDir, 'HEAD', oldPath);
+        if (!buffer) {
+          await releaseRenameLock();
+          result.skippedMissingSource.push(state.sourcePath);
+          continue;
+        }
+        this.drafts.upsertBinaryDraft({
+          projectId,
+          branch: link.targetBranch,
+          filePath: newPath,
+          userId: user.id,
+          op: 'rename',
+          originalPath: oldPath,
+          buffer,
+          ext: path.posix.extname(newPath).toLowerCase(),
+          baseCommit: targetHead,
+        });
+      } else {
+        const content = await this.git.fileAtRevision(target.workDir, 'HEAD', oldPath);
+        if (content === null) {
+          await releaseRenameLock();
+          result.skippedMissingSource.push(state.sourcePath);
+          continue;
+        }
+        this.drafts.markRenamed({
+          projectId,
+          branch: link.targetBranch,
+          fromPath: oldPath,
+          toPath: newPath,
+          userId: user.id,
+          content,
+          baseCommit: targetHead,
+          existsInBaseline: true,
+        });
+      }
+
+      this.db
+        .update(translationFileStates)
+        .set({ status: 'draft_ready', updatedAt: now })
+        .where(eq(translationFileStates.id, state.id))
+        .run();
+      result.migrated.push(newPath);
+    }
+
+    for (const entry of wanted) {
+      if (!matched.has(entry)) result.skippedUnknown.push(entry);
+    }
+
+    if (
+      result.migrated.length === 0 &&
+      result.skippedLocked.length === 0 &&
+      result.skippedMissingSource.length === 0
+    ) {
+      throw httpError(400, 'translation.resolveRenamedEmpty');
+    }
+    return result;
+  }
+
+  /**
    * Advances the watermarks of already-translated files (a manually verified
    * `outdated_metadata_only` file, or a target file the reviewer approved).
    */
@@ -1004,13 +1237,20 @@ export class IncrementalSyncService {
       .all()
       .filter((row) => wanted.has(row.sourcePath) || wanted.has(row.targetPath));
 
-    const result: MarkSyncedResult = { marked: [], skippedUnknown: [] };
+    const result: MarkSyncedResult = { marked: [], skippedUnknown: [], skippedMissingTarget: [] };
     const matched = new Set<string>();
     const now = Date.now();
 
     for (const row of rows) {
       matched.add(row.sourcePath);
       matched.add(row.targetPath);
+      // "Already translated" means a target file actually exists in the target `HEAD`. Marking a
+      // missing one synced is a lie the next scan has to undo (it has no blob to compare, so it
+      // falls back to `untranslated`), which is exactly what made the badge flip after approval.
+      if (!targetHashes.has(row.targetPath)) {
+        result.skippedMissingTarget.push(row.sourcePath);
+        continue;
+      }
       const isXml =
         row.fileKind === 'topic' || row.fileKind === 'map' || row.fileKind === 'keydef_map';
       let fingerprint: string | null = null;
@@ -1039,7 +1279,14 @@ export class IncrementalSyncService {
     for (const entry of wanted) {
       if (!matched.has(entry)) result.skippedUnknown.push(entry);
     }
-    if (result.marked.length === 0) throw httpError(400, 'translation.markSyncedEmpty');
+    if (result.marked.length === 0) {
+      throw httpError(
+        400,
+        result.skippedMissingTarget.length > 0
+          ? 'translation.markSyncedTargetMissing'
+          : 'translation.markSyncedEmpty',
+      );
+    }
     return result;
   }
 

@@ -1402,6 +1402,369 @@ describe('TranslationCenterPage', () => {
     );
   });
 
+  it('shows a pending pill only for scopes that still have work', async () => {
+    // The structure tab holds a single DITAVAL file that is already synced: the badge stays calm.
+    const files = makeFiles().map((file) =>
+      file.id === 'f-2'
+        ? { ...file, fileKind: 'ditaval' as const, status: 'synced' as const }
+        : file,
+    );
+    installFetch((call) => {
+      if (call.path === '/api/translation/links/link-1/files') {
+        return json({ files, counts: makeLink().counts });
+      }
+      return baseHandler(call);
+    });
+    renderCenter();
+
+    const tab = await screen.findByTestId('translation-files-tab');
+    await waitFor(() =>
+      expect(
+        within(tab).getByTestId('translation-files-scope-count-structure').textContent,
+      ).toBe('1'),
+    );
+    const structureTotal = within(tab).getByTestId('translation-files-scope-count-structure');
+    expect(structureTotal.getAttribute('data-pending')).toBe('0');
+    expect(within(tab).queryByTestId('translation-files-scope-pending-structure')).toBeNull();
+
+    // Docs still has one row needing work: `pending / total` and an explanatory tooltip.
+    const docsPending = await within(tab).findByTestId('translation-files-scope-pending-docs');
+    expect(docsPending.textContent).toBe(
+      translate('translation.scope.pending', { pending: 1, total: 1 }),
+    );
+    expect(docsPending.getAttribute('title')).toBe(
+      translate('translation.scope.pendingTooltip', { pending: 1, total: 1 }),
+    );
+  });
+
+  it('syncs DITAVAL rows through the passthrough writer before checking them in', async () => {
+    const DITAVAL_PATH = 'ditaval/flags.ditaval';
+    const ditaval: TranslationFileStateView = {
+      id: 'f-ditaval',
+      linkId: 'link-1',
+      sourcePath: DITAVAL_PATH,
+      targetPath: DITAVAL_PATH,
+      fileKind: 'ditaval',
+      status: 'outdated',
+      lastSourceCommit: 'abc1234',
+      lastSourceBlobHash: 'b9',
+      lastSourceTranslatableHash: null,
+      lastTargetCommit: 'def5678',
+      lastTargetBlobHash: 'b10',
+      renamedFromPath: null,
+      localizedAssetOverride: false,
+      needsHumanReview: false,
+      updatedAt: '2026-01-03T00:00:00.000Z',
+      activeItem: null,
+    };
+    const calls = installFetch((call) => {
+      if (call.path === '/api/translation/links/link-1/files') {
+        return json({ files: [ditaval], counts: makeLink().counts });
+      }
+      if (call.path === '/api/translation/links/link-1/sync-passthrough') {
+        return json({ synced: [DITAVAL_PATH], skippedLocked: [], skippedUnknown: [] });
+      }
+      if (call.path === '/api/translation/links/link-1/sync-assets') {
+        return json({ synced: [], skippedLocked: [], skippedOverride: [], skippedUnknown: [] });
+      }
+      if (call.path === '/api/translation/links/link-1/batch-checkin') {
+        return json({
+          commit: {
+            hash: 'aaa2222',
+            shortHash: 'aaa222',
+            message: 'chore: ship flags',
+            author: 'Ada',
+            date: '2026-01-04T00:00:00.000Z',
+          },
+          checkedInPaths: [DITAVAL_PATH],
+          syncedFiles: [DITAVAL_PATH],
+        });
+      }
+      return baseHandler(call);
+    });
+    renderCenter();
+
+    const tab = await screen.findByTestId('translation-files-tab');
+    fireEvent.click(await within(tab).findByTestId('translation-files-scope-structure'));
+    await waitFor(() => expect(within(tab).getAllByText(DITAVAL_PATH).length).toBeGreaterThan(0));
+    fireEvent.click(
+      within(tab).getByLabelText(translate('translation.files.selectRow', { path: DITAVAL_PATH })),
+    );
+    fireEvent.click(await within(tab).findByTestId('translation-batch-sync-and-checkin'));
+
+    const form = await within(tab).findByTestId('translation-files-checkin-form');
+    const input = within(form).getByLabelText(
+      translate('translation.batch.checkinMessage'),
+    ) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'chore: ship flags' } });
+    fireEvent.click(
+      within(form).getByRole('button', { name: translate('translation.batch.checkinConfirm') }),
+    );
+
+    await waitFor(() =>
+      expect(
+        calls.filter((call) => call.path.endsWith('/batch-checkin')),
+      ).toHaveLength(1),
+    );
+    const passthroughCall = calls.find((call) => call.path.endsWith('/sync-passthrough'));
+    expect(passthroughCall?.body).toEqual({ paths: [DITAVAL_PATH] });
+    // A `.ditaval` file has no bitmap to copy: `sync-assets` must never be involved.
+    expect(calls.filter((call) => call.path.endsWith('/sync-assets'))).toHaveLength(0);
+    expect(calls.find((call) => call.path.endsWith('/batch-checkin'))?.body).toEqual({
+      paths: [DITAVAL_PATH],
+      message: 'chore: ship flags',
+    });
+  });
+
+  it('syncs a mixed asset + DITAVAL selection through both writers', async () => {
+    const ASSET_SRC = 'images/flow.png';
+    const ASSET_TGT = 'images/flow-zh.png';
+    const DITAVAL_PATH = 'ditaval/flags.ditaval';
+    const row = (
+      id: string,
+      fileKind: TranslationFileStateView['fileKind'],
+      sourcePath: string,
+      targetPath: string,
+    ): TranslationFileStateView => ({
+      ...makeFiles()[0]!,
+      id,
+      fileKind,
+      sourcePath,
+      targetPath,
+      status: 'outdated',
+      activeItem: null,
+      renamedFromPath: null,
+      localizedAssetOverride: false,
+      needsHumanReview: false,
+    });
+    const calls = installFetch((call) => {
+      if (call.path === '/api/translation/links/link-1/files') {
+        return json({
+          files: [row('f-asset', 'asset', ASSET_SRC, ASSET_TGT), row('f-dv', 'ditaval', DITAVAL_PATH, DITAVAL_PATH)],
+          counts: makeLink().counts,
+        });
+      }
+      if (call.path === '/api/translation/links/link-1/sync-assets') {
+        return json({ synced: [ASSET_TGT], skippedLocked: [], skippedOverride: [], skippedUnknown: [] });
+      }
+      if (call.path === '/api/translation/links/link-1/sync-passthrough') {
+        return json({ synced: [DITAVAL_PATH], skippedLocked: [], skippedUnknown: [] });
+      }
+      if (call.path === '/api/translation/links/link-1/batch-checkin') {
+        return json({
+          commit: {
+            hash: 'bbb3333',
+            shortHash: 'bbb333',
+            message: 'chore: mixed',
+            author: 'Ada',
+            date: '2026-01-04T00:00:00.000Z',
+          },
+          checkedInPaths: [ASSET_TGT, DITAVAL_PATH],
+          syncedFiles: [ASSET_TGT, DITAVAL_PATH],
+        });
+      }
+      return baseHandler(call);
+    });
+    renderCenter();
+
+    const tab = await screen.findByTestId('translation-files-tab');
+    fireEvent.click(await within(tab).findByTestId('translation-files-scope-assets'));
+    await waitFor(() => expect(within(tab).getAllByText(ASSET_SRC).length).toBeGreaterThan(0));
+    fireEvent.click(
+      within(tab).getByLabelText(translate('translation.files.selectRow', { path: ASSET_SRC })),
+    );
+    // Selection survives a scope switch, so both writers run from one batch click.
+    fireEvent.click(within(tab).getByTestId('translation-files-scope-structure'));
+    await waitFor(() => expect(within(tab).getAllByText(DITAVAL_PATH).length).toBeGreaterThan(0));
+    fireEvent.click(
+      within(tab).getByLabelText(translate('translation.files.selectRow', { path: DITAVAL_PATH })),
+    );
+    fireEvent.click(await within(tab).findByTestId('translation-batch-sync-and-checkin'));
+
+    const form = await within(tab).findByTestId('translation-files-checkin-form');
+    const input = within(form).getByLabelText(
+      translate('translation.batch.checkinMessage'),
+    ) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'chore: mixed' } });
+    fireEvent.click(
+      within(form).getByRole('button', { name: translate('translation.batch.checkinConfirm') }),
+    );
+
+    await waitFor(() =>
+      expect(calls.filter((call) => call.path.endsWith('/batch-checkin'))).toHaveLength(1),
+    );
+    expect(calls.find((call) => call.path.endsWith('/sync-assets'))?.body).toEqual({
+      paths: [ASSET_SRC],
+    });
+    expect(calls.find((call) => call.path.endsWith('/sync-passthrough'))?.body).toEqual({
+      paths: [DITAVAL_PATH],
+    });
+    // Only the target paths the two writers actually produced get committed.
+    expect(calls.find((call) => call.path.endsWith('/batch-checkin'))?.body).toEqual({
+      paths: [ASSET_TGT, DITAVAL_PATH],
+      message: 'chore: mixed',
+    });
+  });
+
+  it('migrates a renamed target file to the new source path', async () => {
+    const NEW_PATH = 'topics/gateway-setup-v2.dita';
+    const OLD_PATH = 'topics/gateway-setup.dita';
+    const renamed: TranslationFileStateView = {
+      ...makeFiles()[0]!,
+      id: 'f-renamed',
+      status: 'source_renamed',
+      sourcePath: NEW_PATH,
+      targetPath: NEW_PATH,
+      renamedFromPath: OLD_PATH,
+      activeItem: null,
+    };
+    const calls = installFetch((call) => {
+      if (call.path === '/api/translation/links/link-1/files') {
+        return json({ files: [renamed], counts: makeLink().counts });
+      }
+      if (call.path === '/api/translation/links/link-1/resolve-renamed') {
+        return json({
+          migrated: [NEW_PATH],
+          skippedLocked: [],
+          skippedMissingSource: [],
+          skippedUnknown: [],
+        });
+      }
+      return baseHandler(call);
+    });
+    renderCenter();
+
+    const tab = await screen.findByTestId('translation-files-tab');
+    fireEvent.click(await within(tab).findByTestId('translation-files-scope-structure'));
+    await waitFor(() => expect(within(tab).getAllByText(NEW_PATH).length).toBeGreaterThan(0));
+    fireEvent.click(within(tab).getByTestId('translation-row-action-migrate_renamed-f-renamed'));
+
+    await waitFor(() =>
+      expect(
+        calls.filter((call) => call.path.endsWith('/resolve-renamed')),
+      ).toHaveLength(1),
+    );
+    expect(calls.find((call) => call.path.endsWith('/resolve-renamed'))?.body).toEqual({
+      paths: [NEW_PATH],
+    });
+    await waitFor(() =>
+      expect(
+        within(tab).getByText(
+          translate('translation.batch.renameDone', { migrated: 1, locked: 0 }),
+        ),
+      ).toBeTruthy(),
+    );
+  });
+
+  it('chains rename migration into check-in behind the commit message', async () => {
+    const NEW_PATH = 'topics/gateway-setup-v2.dita';
+    const NEW_TARGET = 'topics/gateway-setup-v2-zh.dita';
+    const renamed: TranslationFileStateView = {
+      ...makeFiles()[0]!,
+      id: 'f-renamed',
+      status: 'source_renamed',
+      sourcePath: NEW_PATH,
+      targetPath: NEW_TARGET,
+      renamedFromPath: 'topics/gateway-setup.dita',
+      activeItem: null,
+    };
+    const calls = installFetch((call) => {
+      if (call.path === '/api/translation/links/link-1/files') {
+        return json({ files: [renamed], counts: makeLink().counts });
+      }
+      if (call.path === '/api/translation/links/link-1/resolve-renamed') {
+        return json({
+          migrated: [NEW_PATH],
+          skippedLocked: [],
+          skippedMissingSource: [],
+          skippedUnknown: [],
+        });
+      }
+      if (call.path === '/api/translation/links/link-1/batch-checkin') {
+        return json({
+          commit: {
+            hash: 'ccc4444',
+            shortHash: 'ccc444',
+            message: 'chore: rename',
+            author: 'Ada',
+            date: '2026-01-04T00:00:00.000Z',
+          },
+          checkedInPaths: [NEW_TARGET],
+          syncedFiles: [NEW_TARGET],
+        });
+      }
+      return baseHandler(call);
+    });
+    renderCenter();
+
+    const tab = await screen.findByTestId('translation-files-tab');
+    fireEvent.click(await within(tab).findByTestId('translation-files-scope-structure'));
+    await waitFor(() => expect(within(tab).getAllByText(NEW_PATH).length).toBeGreaterThan(0));
+    fireEvent.click(
+      within(tab).getByLabelText(translate('translation.files.selectRow', { path: NEW_PATH })),
+    );
+    fireEvent.click(await within(tab).findByTestId('translation-batch-migrate-and-checkin'));
+
+    const form = await within(tab).findByTestId('translation-files-checkin-form');
+    const input = within(form).getByLabelText(
+      translate('translation.batch.checkinMessage'),
+    ) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'chore: rename' } });
+    fireEvent.click(
+      within(form).getByRole('button', { name: translate('translation.batch.checkinConfirm') }),
+    );
+
+    await waitFor(() =>
+      expect(calls.filter((call) => call.path.endsWith('/batch-checkin'))).toHaveLength(1),
+    );
+    const resolveIndex = calls.findIndex((call) => call.path.endsWith('/resolve-renamed'));
+    const checkinIndex = calls.findIndex((call) => call.path.endsWith('/batch-checkin'));
+    expect(resolveIndex).toBeGreaterThan(-1);
+    expect(checkinIndex).toBeGreaterThan(resolveIndex);
+    expect(calls[checkinIndex]?.body).toEqual({ paths: [NEW_TARGET], message: 'chore: rename' });
+    await waitFor(() =>
+      expect(
+        within(tab).getByText(
+          translate('translation.batch.renameCheckinDone', { migrated: 1, hash: 'ccc444' }),
+        ),
+      ).toBeTruthy(),
+    );
+  });
+
+  it('never claims an AI draft for a config-only draft', async () => {
+    const ditaval: TranslationFileStateView = {
+      ...makeFiles()[0]!,
+      id: 'f-ditaval-draft',
+      fileKind: 'ditaval',
+      sourcePath: 'ditaval/flags.ditaval',
+      targetPath: 'ditaval/flags.ditaval',
+      status: 'draft_ready',
+      activeItem: null,
+      renamedFromPath: null,
+    };
+    installFetch((call) => {
+      if (call.path === '/api/translation/links/link-1/files') {
+        return json({ files: [ditaval], counts: makeLink().counts });
+      }
+      if (call.path === '/api/translation/jobs' && call.method === 'GET') return json({ jobs: [] });
+      return baseHandler(call);
+    });
+    renderCenter();
+
+    const banner = await screen.findByTestId('translation-scenario-banner');
+    await waitFor(() => expect(banner.getAttribute('data-scenario')).toBe('draft_ready'));
+    expect(banner.getAttribute('data-variant')).toBe('config');
+    expect(
+      within(banner).getByText(
+        translate('translation.scenario.draftReadyConfig.title', { count: 1 }),
+      ),
+    ).toBeTruthy();
+    expect(
+      within(banner).getByText(translate('translation.scenario.draftReadyConfig.body')),
+    ).toBeTruthy();
+    expect(within(banner).queryByText(translate('translation.scenario.draftReady.body'))).toBeNull();
+  });
+
   it('offers the recommended draft-ready scenario with a check-in shortcut', async () => {
     installFetch((call) => {
       if (call.path === '/api/translation/jobs' && call.method === 'GET') return json({ jobs: [] });

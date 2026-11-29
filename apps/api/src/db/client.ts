@@ -312,6 +312,7 @@ CREATE TABLE IF NOT EXISTS translation_links (
   source_lang TEXT NOT NULL,
   target_lang TEXT NOT NULL,
   options_json TEXT NOT NULL DEFAULT '{}',
+  last_scanned_source_commit TEXT,
   created_by TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
@@ -556,6 +557,27 @@ function migrateTranslationJobs(sqlite: Database.Database): void {
 }
 
 /**
+ * Phase 16 fix: the link-level scan watermark. Keying `git diff` off the mode of the per-file
+ * `last_source_commit` column made rename detection depend on whatever the majority of files
+ * happened to be built from, so a single check-in could either replay a historical rename or
+ * skip a brand-new one. The link now remembers the source commit it last scanned to.
+ */
+function migrateTranslationLinks(sqlite: Database.Database): void {
+  const columns = new Set(
+    (sqlite.prepare('PRAGMA table_info(translation_links)').all() as Array<{ name: string }>).map(
+      (column) => column.name,
+    ),
+  );
+  const additions: Array<{ name: string; ddl: string }> = [
+    { name: 'last_scanned_source_commit', ddl: 'last_scanned_source_commit TEXT' },
+  ];
+  for (const addition of additions) {
+    if (columns.has(addition.name)) continue;
+    sqlite.exec(`ALTER TABLE translation_links ADD COLUMN ${addition.ddl}`);
+  }
+}
+
+/**
  * Phase 16: independent reviewer verdict + per-item DITA-OT report. `status` is a plain TEXT
  * column, so the new `ai_reviewing` state needs no ALTER.
  */
@@ -596,6 +618,7 @@ export function openDatabase(dbPath: string): DitaDatabaseHandle {
   migrateAiSettings(sqlite);
   migrateTranslationJobs(sqlite);
   migrateTranslationItems(sqlite);
+  migrateTranslationLinks(sqlite);
 
   const db = drizzle(sqlite, { schema });
   return {

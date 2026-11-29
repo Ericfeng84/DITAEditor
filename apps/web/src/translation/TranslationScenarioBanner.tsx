@@ -105,6 +105,21 @@ const FOREIGN_DRAFT_COPY: ScenarioCopy = {
   iconTone: 'text-amber-600',
 };
 
+/**
+ * Copy used when every own `draft_ready` row is a config/asset/shape draft. Those drafts come from
+ * copying a `.ditaval`, reusing a bitmap or staging a delete/rename — never from the AI pipeline —
+ * so "the AI drafts are ready" would be a false claim.
+ */
+const CONFIG_DRAFT_COPY: ScenarioCopy = {
+  icon: Layers,
+  title: 'translation.scenario.draftReadyConfig.title',
+  body: 'translation.scenario.draftReadyConfig.body',
+  cta: 'translation.scenario.draftReady.cta',
+  secondary: 'translation.scenario.draftReady.secondary',
+  frame: 'border-amber-200 bg-amber-50/70',
+  iconTone: 'text-amber-600',
+};
+
 export interface TranslationScenarioBannerProps {
   scenario: RecommendedScenario;
   files: readonly TranslationFileStateView[];
@@ -138,7 +153,12 @@ export function TranslationScenarioBanner({
 }: TranslationScenarioBannerProps) {
   const { t } = useI18n();
   const foreignOnly = scenario.foreignOnly === true;
-  const copy = foreignOnly ? FOREIGN_DRAFT_COPY : SCENARIO_COPY[scenario.id];
+  const nonDocDraftsOnly = scenario.id === 'draft_ready' && scenario.nonDocDraftsOnly === true;
+  const copy = foreignOnly
+    ? FOREIGN_DRAFT_COPY
+    : nonDocDraftsOnly
+      ? CONFIG_DRAFT_COPY
+      : SCENARIO_COPY[scenario.id];
   const Icon = copy.icon;
 
   const { done, total, percent } = useMemo(() => {
@@ -171,6 +191,7 @@ export function TranslationScenarioBanner({
     <section
       data-testid="translation-scenario-banner"
       data-scenario={scenario.id}
+      data-variant={foreignOnly ? 'foreign' : nonDocDraftsOnly ? 'config' : undefined}
       className={`rounded-lg border px-3 py-2.5 ${copy.frame}`}
     >
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">

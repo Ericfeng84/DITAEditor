@@ -133,6 +133,11 @@ export interface TranslationDraftOwner {
   userName: string;
   /** `true` when the draft belongs to the user who issued the request. */
   isMine: boolean;
+  /**
+   * Draft overlay operation. A staged `delete` / `rename` moves a different pair of paths than
+   * the row's `targetPath` suggests, so the UI must not offer a plain "check in" label for it.
+   */
+  op?: 'create' | 'edit' | 'delete' | 'rename';
 }
 
 export interface TranslationFileStateView {
@@ -205,6 +210,12 @@ export interface SyncAssetsResult {
 export interface MarkSyncedResult {
   marked: string[];
   skippedUnknown: string[];
+  /**
+   * Requested states whose target file does not exist in the target `HEAD`.
+   *
+   * Marking those `synced` used to be a lie the very next scan reverted to `untranslated`.
+   */
+  skippedMissingTarget: string[];
 }
 
 /**
@@ -235,6 +246,21 @@ export interface ResolveDeletedResult {
   /** Files checked out by another user — skipped, never stolen (Phase 13 boundary). */
   skippedLocked: LockedAssetSkip[];
   /** Requested paths that are not `source_deleted` states on this link. */
+  skippedUnknown: string[];
+}
+
+/**
+ * Result of the one-click rename migration: `source_renamed` rows whose target file is moved to
+ * the new path inside the caller's Phase 13 draft overlay.
+ */
+export interface ResolveRenamedResult {
+  /** `source_renamed` rows whose target was migrated to the new path. */
+  migrated: string[];
+  /** Files checked out by another user — skipped, never stolen (Phase 13 boundary). */
+  skippedLocked: LockedAssetSkip[];
+  /** Rows whose old target file is gone (or whose new target path already exists). */
+  skippedMissingSource: string[];
+  /** Requested paths that are not `source_renamed` states on this link. */
   skippedUnknown: string[];
 }
 

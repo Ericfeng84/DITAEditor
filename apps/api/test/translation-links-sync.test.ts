@@ -229,6 +229,9 @@ interface FileStateRowLite {
   status: string;
   renamed_from_path: string | null;
   localized_asset_override: number;
+  last_source_commit: string | null;
+  last_source_blob_hash: string | null;
+  last_source_translatable_hash: string | null;
 }
 
 function fileStateRow(dbPath: string, linkId: string, sourcePath: string): FileStateRowLite | undefined {
@@ -236,7 +239,7 @@ function fileStateRow(dbPath: string, linkId: string, sourcePath: string): FileS
   try {
     return db
       .prepare(
-        'select status, renamed_from_path, localized_asset_override from translation_file_states where link_id = ? and source_path = ?',
+        'select status, renamed_from_path, localized_asset_override, last_source_commit, last_source_blob_hash, last_source_translatable_hash from translation_file_states where link_id = ? and source_path = ?',
       )
       .get(linkId, sourcePath) as FileStateRowLite | undefined;
   } finally {
@@ -315,7 +318,7 @@ function boot() {
 /* -------------------------------------------------------------------------- */
 
 describe('translation links — pairing two manuals', () => {
-  it('creates a paired target manual with images only and no untranslated XML', async () => {
+  it('creates a paired target manual with images and DITAVAL filters only, and no untranslated XML', async () => {
     const { fixture, app } = boot();
     const source = await createSourceManual(app);
 
@@ -346,6 +349,9 @@ describe('translation links — pairing two manuals', () => {
     // Module 4: the root map is NOT copied — it must start `untranslated` and be translated.
     expect(existsSync(path.join(targetRoot, ROOT_MAP))).toBe(false);
     expect(existsSync(path.join(targetRoot, LOGO))).toBe(true);
+    // Passthrough filters carry no translatable content, so they are seeded with the assets and
+    // start `synced` instead of showing up as translation work the reviewer cannot do.
+    expect(existsSync(path.join(targetRoot, DITAVAL))).toBe(true);
     // §1.2 default #1: topics and every other XML file are deferred until a reviewed check-in.
     expect(existsSync(path.join(targetRoot, TOPIC_INSTALL))).toBe(false);
     expect(existsSync(path.join(targetRoot, KEYS_MAP))).toBe(false);
@@ -359,7 +365,7 @@ describe('translation links — pairing two manuals', () => {
     const manual = await app.inject({ method: 'GET', url: `/api/manuals/${source.id}`, headers: ADMIN });
     expect((manual.json() as { manual: ManualLite }).manual.sourceLang).toBe('en-US');
 
-    // The initial scan already populated file states: only the seeded image starts `synced`.
+    // The initial scan already populated file states: the seeded image and DITAVAL start `synced`.
     const files = await app.inject({
       method: 'GET',
       url: `/api/translation/links/${link.id}/files`,
@@ -374,13 +380,13 @@ describe('translation links — pairing two manuals', () => {
     expect(byPath(body.files, ROOT_MAP)?.status).toBe('untranslated');
     expect(byPath(body.files, LOGO)?.status).toBe('synced');
     expect(byPath(body.files, TOPIC_INSTALL)?.status).toBe('untranslated');
-    expect(byPath(body.files, DITAVAL)?.status).toBe('untranslated');
+    expect(byPath(body.files, DITAVAL)?.status).toBe('synced');
     const keys = body.files.find((file) => file.sourcePath === KEYS_MAP);
     expect(keys?.fileKind).toBe('keydef_map');
     expect(keys?.needsHumanReview).toBe(true);
     expect(body.counts.total).toBe(7);
-    expect(body.counts.synced).toBe(1);
-    expect(body.counts.untranslated).toBe(6);
+    expect(body.counts.synced).toBe(2);
+    expect(body.counts.untranslated).toBe(5);
     expect(fixture.dbPath).toContain('translation.sqlite');
   });
 
@@ -399,9 +405,11 @@ describe('translation links — pairing two manuals', () => {
     };
     const targetRoot = link.targetManual.rootDir;
 
-    // Nothing was seeded: no XML, and the source had no image to copy.
+    // Nothing translatable was seeded: no XML, and the source had no image to copy. The
+    // non-translatable `.ditaval` filter is still seeded so it starts `synced`.
     expect(existsSync(path.join(targetRoot, ROOT_MAP))).toBe(false);
     expect(existsSync(path.join(targetRoot, LOGO))).toBe(false);
+    expect(existsSync(path.join(targetRoot, DITAVAL))).toBe(true);
     expect(porcelain(targetRoot)).toBe('');
 
     // `git.init()`'s `.gitignore` commit is a legal baseline: `HEAD` and `main` exist, so no
@@ -421,11 +429,12 @@ describe('translation links — pairing two manuals', () => {
       counts: { total: number; synced: number; untranslated: number };
     };
     expect(body.counts.total).toBe(6);
-    expect(body.counts.synced).toBe(0);
-    expect(body.counts.untranslated).toBe(6);
+    expect(body.counts.synced).toBe(1);
+    expect(body.counts.untranslated).toBe(5);
     expect(byPath(body.files, ROOT_MAP)?.status).toBe('untranslated');
     expect(byPath(body.files, TOPIC_INSTALL)?.status).toBe('untranslated');
-    expect(link.counts.untranslated).toBe(6);
+    expect(byPath(body.files, DITAVAL)?.status).toBe('synced');
+    expect(link.counts.untranslated).toBe(5);
   });
 
   it('binds an existing manual and rejects self-links, duplicate languages and cycles', async () => {
@@ -734,12 +743,21 @@ describe('translation links — Phase 16 closed loop', () => {
     expect(porcelain(source.rootDir)).toBe('');
   });
 
-  it('syncs a DITAVAL passthrough file, honours foreign locks and checks it in', async () => {
+  it('syncs a modified DITAVAL passthrough file, honours foreign locks and checks it in', async () => {
     const { fixture, app } = boot();
     const source = await createSourceManual(app);
     const created = await createLink(app, { sourceManualId: source.id, targetLang: 'zh-CN' });
     const link = (created.json() as { link: { id: string; targetManual: ManualLite } }).link;
     const targetRoot = link.targetManual.rootDir;
+
+    // Q1: the pairing already seeded the filter, so it starts `synced`. Editing it upstream is what
+    // makes it real work for the passthrough sync (and keeps the foreign-lock path exercised).
+    expect(byPath((await scan(app, link.id)).files, DITAVAL)?.status).toBe('synced');
+    const updated = `${DITAVAL_XML.trimEnd().replace('</val>', '')}  <prop att="audience" val="reviewer" action="exclude"/>\n</val>\n`;
+    writeFileSync(path.join(source.rootDir, DITAVAL), updated, 'utf8');
+    commitAll(source.rootDir, 'docs: add reviewer audience filter');
+    const outdated = await scan(app, link.id);
+    expect(byPath(outdated.files, DITAVAL)?.status).toBe('outdated');
 
     const synced = await app.inject({
       method: 'POST',
@@ -751,7 +769,7 @@ describe('translation links — Phase 16 closed loop', () => {
     expect((synced.json() as { synced: string[] }).synced).toEqual([DITAVAL]);
     expect(fileStateRow(fixture.dbPath, link.id, DITAVAL)?.status).toBe('draft_ready');
     expect(draftPaths(fixture.dbPath)).toEqual([
-      { file_path: DITAVAL, op: 'create', user_id: 'u-writer-lin' },
+      { file_path: DITAVAL, op: 'edit', user_id: 'u-writer-lin' },
     ]);
     expect(porcelain(targetRoot)).toBe('');
 
@@ -805,7 +823,20 @@ describe('translation links — Phase 16 closed loop', () => {
     expect(porcelain(targetRoot)).toBe('');
     const finalScan = await scan(app, link.id);
     expect(byPath(finalScan.files, DITAVAL)?.status).toBe('synced');
-  });
+    // Bug 4: a non-AI (passthrough) check-in must advance all three source watermarks together,
+    // otherwise the next edit is compared against a hash from a different revision.
+    const committedState = fileStateRow(fixture.dbPath, link.id, DITAVAL);
+    expect(committedState?.last_source_commit).toBe(git(source.rootDir, 'rev-parse HEAD'));
+    expect(committedState?.last_source_blob_hash).toBe(
+      git(source.rootDir, `hash-object ${DITAVAL}`),
+    );
+
+    // An unrelated source commit must not turn the synced filter back into work.
+    writeFileSync(path.join(source.rootDir, 'topics/extra.dita'), topic('extra', 'Extra'), 'utf8');
+    commitAll(source.rootDir, 'docs: add extra topic');
+    const unrelated = await scan(app, link.id);
+    expect(byPath(unrelated.files, DITAVAL)?.status).toBe('synced');
+  }, 60_000);
 
   it('resolves deleted sources with stage_delete and keep_target', async () => {
     const { fixture, app } = boot();
@@ -945,18 +976,46 @@ describe('translation links — Phase 16 closed loop', () => {
     expect(porcelain(source.rootDir)).toBe('');
   }, 60_000);
 
-  it('markSynced clears renamedFromPath', async () => {
+  it('markSynced rejects a missing target file and clears renamedFromPath once it exists', async () => {
     const { fixture, app } = boot();
     const source = await createSourceManual(app);
     const created = await createLink(app, { sourceManualId: source.id, targetLang: 'zh-CN' });
-    const link = (created.json() as { link: { id: string } }).link;
+    const link = (created.json() as { link: { id: string; targetManual: ManualLite } }).link;
+    const targetRoot = link.targetManual.rootDir;
+    const renamedPath = 'topics/configure-v2.dita';
 
-    git(source.rootDir, `mv ${TOPIC_CONFIGURE} topics/configure-v2.dita`);
+    git(source.rootDir, `mv ${TOPIC_CONFIGURE} ${renamedPath}`);
     commitAll(source.rootDir, 'docs: rename configure topic');
     const afterRename = await scan(app, link.id);
-    const renamedPath = 'topics/configure-v2.dita';
     expect(byPath(afterRename.files, renamedPath)?.status).toBe('source_renamed');
     expect(fileStateRow(fixture.dbPath, link.id, renamedPath)?.renamed_from_path).toBe(TOPIC_CONFIGURE);
+
+    // No target file exists at the new path yet, so "mark synced" would be a lie that the next
+    // scan flips straight back to `untranslated`.
+    const missing = await app.inject({
+      method: 'POST',
+      url: `/api/translation/links/${link.id}/mark-synced`,
+      headers: WRITER_A,
+      payload: { paths: [renamedPath] },
+    });
+    expect(missing.statusCode).toBe(400);
+    expect(errorMessage(missing)).toContain('目标译文');
+    expect(fileStateRow(fixture.dbPath, link.id, renamedPath)).toMatchObject({
+      status: 'source_renamed',
+      renamed_from_path: TOPIC_CONFIGURE,
+    });
+
+    const untranslated = await app.inject({
+      method: 'POST',
+      url: `/api/translation/links/${link.id}/mark-synced`,
+      headers: WRITER_A,
+      payload: { paths: [TOPIC_INSTALL] },
+    });
+    expect(untranslated.statusCode).toBe(400);
+
+    mkdirSync(path.dirname(path.join(targetRoot, renamedPath)), { recursive: true });
+    writeFileSync(path.join(targetRoot, renamedPath), topic('configure', '配置', 'zh-CN'), 'utf8');
+    commitAll(targetRoot, 'translation: configure topic under the new path');
 
     const marked = await app.inject({
       method: 'POST',
@@ -965,12 +1024,369 @@ describe('translation links — Phase 16 closed loop', () => {
       payload: { paths: [renamedPath] },
     });
     expect(marked.statusCode).toBe(200);
-    expect((marked.json() as { marked: string[] }).marked).toEqual([renamedPath]);
+    expect(marked.json() as { marked: string[] }).toEqual({
+      marked: [renamedPath],
+      skippedUnknown: [],
+      skippedMissingTarget: [],
+    });
     expect(fileStateRow(fixture.dbPath, link.id, renamedPath)).toMatchObject({
       status: 'synced',
       renamed_from_path: null,
     });
-  });
+    expect(byPath((await scan(app, link.id)).files, renamedPath)?.status).toBe('synced');
+    expect(porcelain(targetRoot)).toBe('');
+  }, 60_000);
+
+  it('marks an outdated DITAVAL synced and keeps it synced across unrelated source commits', async () => {
+    const { fixture, app } = boot();
+    const source = await createSourceManual(app);
+    const created = await createLink(app, { sourceManualId: source.id, targetLang: 'zh-CN' });
+    const link = (created.json() as { link: { id: string; targetManual: ManualLite } }).link;
+    const targetRoot = link.targetManual.rootDir;
+
+    // Q1: the filter is seeded into the target skeleton, so it starts `synced`.
+    expect(byPath((await scan(app, link.id)).files, DITAVAL)?.status).toBe('synced');
+
+    writeFileSync(
+      path.join(source.rootDir, DITAVAL),
+      `${DITAVAL_XML.trimEnd().replace('</val>', '')}
+  <prop att="audience" val="reviewer" action="exclude"/>
+</val>`,
+      'utf8',
+    );
+    commitAll(source.rootDir, 'docs: exclude reviewer audience');
+    expect(byPath((await scan(app, link.id)).files, DITAVAL)?.status).toBe('outdated');
+
+    const marked = await app.inject({
+      method: 'POST',
+      url: `/api/translation/links/${link.id}/mark-synced`,
+      headers: WRITER_A,
+      payload: { paths: [DITAVAL] },
+    });
+    expect(marked.statusCode).toBe(200);
+    expect(fileStateRow(fixture.dbPath, link.id, DITAVAL)?.status).toBe('synced');
+    expect(porcelain(targetRoot)).toBe('');
+
+    writeFileSync(path.join(source.rootDir, 'topics/extra.dita'), topic('extra', 'Extra'), 'utf8');
+    commitAll(source.rootDir, 'docs: add extra topic');
+    expect(byPath((await scan(app, link.id)).files, DITAVAL)?.status).toBe('synced');
+  }, 60_000);
+
+  it('never rebinds a resolved rename on later unrelated source commits', async () => {
+    const { fixture, app } = boot();
+    const source = await createSourceManual(app);
+    const created = await createLink(app, { sourceManualId: source.id, targetLang: 'zh-CN' });
+    const link = (created.json() as { link: { id: string; targetManual: ManualLite } }).link;
+    const targetRoot = link.targetManual.rootDir;
+    const renamedPath = 'topics/configure-v2.dita';
+
+    mkdirSync(path.dirname(path.join(targetRoot, TOPIC_CONFIGURE)), { recursive: true });
+    writeFileSync(path.join(targetRoot, TOPIC_CONFIGURE), topic('configure', '配置', 'zh-CN'), 'utf8');
+    commitAll(targetRoot, 'translation: configure topic');
+    expect(byPath((await scan(app, link.id)).files, TOPIC_CONFIGURE)?.status).toBe('synced');
+
+    git(source.rootDir, `mv ${TOPIC_CONFIGURE} ${renamedPath}`);
+    commitAll(source.rootDir, 'docs: rename configure topic');
+    expect(byPath((await scan(app, link.id)).files, renamedPath)?.status).toBe('source_renamed');
+
+    // Resolve it the ordinary way (create the target at the new path) so the row becomes `synced`.
+    mkdirSync(path.dirname(path.join(targetRoot, renamedPath)), { recursive: true });
+    writeFileSync(path.join(targetRoot, renamedPath), topic('configure', '配置', 'zh-CN'), 'utf8');
+    commitAll(targetRoot, 'translation: configure topic under the new path');
+    expect(byPath((await scan(app, link.id)).files, renamedPath)?.status).toBe('synced');
+
+    // Another translation is checked in, so most rows now sit at an *older* `lastSourceCommit`
+    // (and the untouched ones have none at all). The old mode-of-`lastSourceCommit` diff base
+    // replayed the rename here and flipped the resolved file back to `source_renamed`.
+    mkdirSync(path.dirname(path.join(targetRoot, TOPIC_INSTALL)), { recursive: true });
+    writeFileSync(path.join(targetRoot, TOPIC_INSTALL), topic('install', '安装', 'zh-CN'), 'utf8');
+    commitAll(targetRoot, 'translation: install topic');
+    expect(byPath((await scan(app, link.id)).files, TOPIC_INSTALL)?.status).toBe('synced');
+
+    writeFileSync(path.join(source.rootDir, TOPIC_RETIRE), topic('retire', 'Retire revised'), 'utf8');
+    commitAll(source.rootDir, 'docs: revise retire topic');
+    const afterUnrelated = await scan(app, link.id);
+    expect(byPath(afterUnrelated.files, renamedPath)?.status).toBe('synced');
+    expect(fileStateRow(fixture.dbPath, link.id, renamedPath)?.renamed_from_path).toBeNull();
+  }, 60_000);
+
+  it('keeps an unresolved source rename across unrelated source commits', async () => {
+    const { fixture, app } = boot();
+    const source = await createSourceManual(app);
+    const created = await createLink(app, { sourceManualId: source.id, targetLang: 'zh-CN' });
+    const link = (created.json() as { link: { id: string } }).link;
+    const renamedPath = 'topics/configure-v2.dita';
+
+    git(source.rootDir, `mv ${TOPIC_CONFIGURE} ${renamedPath}`);
+    commitAll(source.rootDir, 'docs: rename configure topic');
+    expect(byPath((await scan(app, link.id)).files, renamedPath)?.status).toBe('source_renamed');
+
+    writeFileSync(path.join(source.rootDir, 'topics/extra.dita'), topic('extra', 'Extra'), 'utf8');
+    commitAll(source.rootDir, 'docs: add extra topic');
+    const second = await scan(app, link.id);
+    expect(byPath(second.files, renamedPath)?.status).toBe('source_renamed');
+    expect(fileStateRow(fixture.dbPath, link.id, renamedPath)?.renamed_from_path).toBe(TOPIC_CONFIGURE);
+
+    writeFileSync(path.join(source.rootDir, 'topics/extra-2.dita'), topic('extra-2', 'Extra two'), 'utf8');
+    commitAll(source.rootDir, 'docs: add another topic');
+    const third = await scan(app, link.id);
+    expect(byPath(third.files, renamedPath)?.status).toBe('source_renamed');
+    expect(fileStateRow(fixture.dbPath, link.id, renamedPath)?.renamed_from_path).toBe(TOPIC_CONFIGURE);
+  }, 60_000);
+
+  it('resolve-renamed migrates a renamed topic and asset in the overlay and checks the rename in atomically', async () => {
+    const { fixture, app } = boot();
+    const source = await createSourceManual(app);
+    const created = await createLink(app, { sourceManualId: source.id, targetLang: 'zh-CN' });
+    const link = (created.json() as { link: { id: string; targetManual: ManualLite } }).link;
+    const targetRoot = link.targetManual.rootDir;
+    const renamedTopic = 'topics/configure-v2.dita';
+    const renamedAsset = 'images/brand-logo.png';
+
+    mkdirSync(path.dirname(path.join(targetRoot, TOPIC_CONFIGURE)), { recursive: true });
+    writeFileSync(path.join(targetRoot, TOPIC_CONFIGURE), topic('configure', '配置', 'zh-CN'), 'utf8');
+    commitAll(targetRoot, 'translation: configure topic');
+    expect(byPath((await scan(app, link.id)).files, TOPIC_CONFIGURE)?.status).toBe('synced');
+
+    git(source.rootDir, `mv ${TOPIC_CONFIGURE} ${renamedTopic}`);
+    git(source.rootDir, `mv ${LOGO} ${renamedAsset}`);
+    commitAll(source.rootDir, 'docs: rename configure topic and logo');
+    const renamed = await scan(app, link.id);
+    expect(byPath(renamed.files, renamedTopic)?.status).toBe('source_renamed');
+    expect(byPath(renamed.files, renamedAsset)?.status).toBe('source_renamed');
+    expect(fileStateRow(fixture.dbPath, link.id, renamedTopic)?.renamed_from_path).toBe(TOPIC_CONFIGURE);
+    expect(fileStateRow(fixture.dbPath, link.id, renamedAsset)?.renamed_from_path).toBe(LOGO);
+
+    const targetHeadersB = {
+      ...WRITER_B,
+      'x-dita-manual-id': link.targetManual.id,
+      'x-dita-branch': link.targetBranch,
+    };
+    const foreign = await app.inject({
+      method: 'POST',
+      url: '/api/locks/checkout',
+      headers: targetHeadersB,
+      payload: { path: LOGO },
+    });
+    expect(foreign.statusCode).toBe(200);
+
+    const resolveRenamed = async (headers: Record<string, string>, paths: string[]) =>
+      await app.inject({
+        method: 'POST',
+        url: `/api/translation/links/${link.id}/resolve-renamed`,
+        headers,
+        payload: { paths },
+      });
+
+    expect((await resolveRenamed(VIEWER, [renamedTopic])).statusCode).toBe(403);
+
+    // The foreign lock on the old image is honoured, never stolen, and reported by name.
+    const blocked = await resolveRenamed(WRITER_A, [renamedAsset, 'topics/ghost.dita']);
+    expect(blocked.statusCode).toBe(200);
+    const blockedBody = blocked.json() as {
+      migrated: string[];
+      skippedLocked: Array<{ path: string; userId: string | null }>;
+      skippedUnknown: string[];
+    };
+    expect(blockedBody.migrated).toEqual([]);
+    expect(blockedBody.skippedLocked.map((entry) => [entry.path, entry.userId])).toEqual([
+      [LOGO, 'u-writer-chen'],
+    ]);
+
+    const resolved = await resolveRenamed(WRITER_A, [renamedTopic, 'topics/ghost.dita']);
+    expect(resolved.statusCode).toBe(200);
+    const body = resolved.json() as {
+      migrated: string[];
+      skippedLocked: unknown[];
+      skippedMissingSource: string[];
+      skippedUnknown: string[];
+    };
+    expect(body.migrated).toEqual([renamedTopic]);
+    expect(body.skippedUnknown).toEqual(['topics/ghost.dita']);
+    expect(body.skippedMissingSource).toEqual([]);
+
+    // Phase 13: the migration is a personal draft; the shared worktree stays clean at HEAD.
+    expect(porcelain(targetRoot)).toBe('');
+    expect(existsSync(path.join(targetRoot, TOPIC_CONFIGURE))).toBe(true);
+    expect(existsSync(path.join(targetRoot, renamedTopic))).toBe(false);
+    expect(draftPaths(fixture.dbPath)).toContainEqual({
+      file_path: renamedTopic,
+      op: 'rename',
+      user_id: 'u-writer-lin',
+    });
+    expect(fileStateRow(fixture.dbPath, link.id, renamedTopic)?.status).toBe('draft_ready');
+    expect(byPath((await scan(app, link.id)).files, renamedTopic)?.status).toBe('draft_ready');
+    expect(porcelain(targetRoot)).toBe('');
+
+    const checkin = await batchCheckin(app, link.id, {
+      paths: [renamedTopic],
+      message: 'translation: rename configure topic',
+    });
+    expect(checkin.statusCode).toBe(200);
+    expect((checkin.json() as { checkedInPaths: string[] }).checkedInPaths).toEqual([renamedTopic]);
+    expect(existsSync(path.join(targetRoot, renamedTopic))).toBe(true);
+    expect(existsSync(path.join(targetRoot, TOPIC_CONFIGURE))).toBe(false);
+    expect(porcelain(targetRoot)).toBe('');
+    expect(draftPaths(fixture.dbPath)).toEqual([]);
+    // Pure rename: the moved translation is still complete for the unchanged source blob.
+    expect(fileStateRow(fixture.dbPath, link.id, renamedTopic)).toMatchObject({
+      status: 'synced',
+      renamed_from_path: null,
+    });
+    expect(byPath((await scan(app, link.id)).files, renamedTopic)?.status).toBe('synced');
+  }, 90_000);
+
+  it('resolve-renamed moves a binary asset and marks a rename with translatable edits outdated', async () => {
+    const { fixture, app } = boot();
+    const source = await createSourceManual(app);
+    const created = await createLink(app, { sourceManualId: source.id, targetLang: 'zh-CN' });
+    const link = (created.json() as { link: { id: string; targetManual: ManualLite } }).link;
+    const targetRoot = link.targetManual.rootDir;
+    const renamedAsset = 'images/brand-logo.png';
+
+    git(source.rootDir, `mv ${LOGO} ${renamedAsset}`);
+    commitAll(source.rootDir, 'docs: rename logo');
+    expect(byPath((await scan(app, link.id)).files, renamedAsset)?.status).toBe('source_renamed');
+
+    const resolveRenamed = async (paths: string[]) =>
+      await app.inject({
+        method: 'POST',
+        url: `/api/translation/links/${link.id}/resolve-renamed`,
+        headers: WRITER_A,
+        payload: { paths },
+      });
+
+    const assetResolved = await resolveRenamed([renamedAsset]);
+    expect(assetResolved.statusCode).toBe(200);
+    expect((assetResolved.json() as { migrated: string[] }).migrated).toEqual([renamedAsset]);
+    expect(draftPaths(fixture.dbPath)).toContainEqual({
+      file_path: renamedAsset,
+      op: 'rename',
+      user_id: 'u-writer-lin',
+    });
+    expect(porcelain(targetRoot)).toBe('');
+
+    const assetCheckin = await batchCheckin(app, link.id, {
+      paths: [renamedAsset],
+      message: 'translation: rename logo',
+    });
+    expect(assetCheckin.statusCode).toBe(200);
+    expect(existsSync(path.join(targetRoot, renamedAsset))).toBe(true);
+    expect(existsSync(path.join(targetRoot, LOGO))).toBe(false);
+    expect(fileStateRow(fixture.dbPath, link.id, renamedAsset)?.status).toBe('synced');
+
+    // A rename *with* a translatable source edit must land as `outdated`, never `synced`.
+    mkdirSync(path.dirname(path.join(targetRoot, TOPIC_RETIRE)), { recursive: true });
+    writeFileSync(path.join(targetRoot, TOPIC_RETIRE), topic('retire', '停用', 'zh-CN'), 'utf8');
+    commitAll(targetRoot, 'translation: retire topic');
+    expect(byPath((await scan(app, link.id)).files, TOPIC_RETIRE)?.status).toBe('synced');
+    const before = fileStateRow(fixture.dbPath, link.id, TOPIC_RETIRE);
+
+    const renamedTopic = 'topics/retire-v2.dita';
+    git(source.rootDir, `mv ${TOPIC_RETIRE} ${renamedTopic}`);
+    writeFileSync(
+      path.join(source.rootDir, renamedTopic),
+      topic('retire', 'Retire the old product line'),
+      'utf8',
+    );
+    commitAll(source.rootDir, 'docs: rename and rewrite retire topic');
+    expect(byPath((await scan(app, link.id)).files, renamedTopic)?.status).toBe('source_renamed');
+
+    const topicResolved = await resolveRenamed([renamedTopic]);
+    expect(topicResolved.statusCode).toBe(200);
+    expect((topicResolved.json() as { migrated: string[] }).migrated).toEqual([renamedTopic]);
+    const topicCheckin = await batchCheckin(app, link.id, {
+      paths: [renamedTopic],
+      message: 'translation: rename retire topic',
+    });
+    expect(topicCheckin.statusCode).toBe(200);
+    expect(existsSync(path.join(targetRoot, renamedTopic))).toBe(true);
+    expect(existsSync(path.join(targetRoot, TOPIC_RETIRE))).toBe(false);
+
+    const after = fileStateRow(fixture.dbPath, link.id, renamedTopic);
+    expect(after).toMatchObject({
+      status: 'outdated',
+      renamed_from_path: null,
+      // The `S0` seed of the next incremental job must stay at the pre-rename source commit.
+      last_source_commit: before?.last_source_commit ?? null,
+      last_source_blob_hash: before?.last_source_blob_hash ?? null,
+      last_source_translatable_hash: before?.last_source_translatable_hash ?? null,
+    });
+    expect(byPath((await scan(app, link.id)).files, renamedTopic)?.status).toBe('outdated');
+    expect(porcelain(targetRoot)).toBe('');
+  }, 90_000);
+
+  it('advances source watermarks on a non-AI check-in so a metadata-only edit is detected', async () => {
+    const { fixture, app } = boot();
+    const source = await createSourceManual(app);
+    const created = await createLink(app, { sourceManualId: source.id, targetLang: 'zh-CN' });
+    const link = (created.json() as { link: { id: string; targetManual: ManualLite } }).link;
+    const targetRoot = link.targetManual.rootDir;
+    const targetHeaders = manualHeaders(link.targetManual.id, link.targetBranch);
+
+    mkdirSync(path.dirname(path.join(targetRoot, TOPIC_INSTALL)), { recursive: true });
+    writeFileSync(path.join(targetRoot, TOPIC_INSTALL), topic('install', '安装', 'zh-CN'), 'utf8');
+    commitAll(targetRoot, 'translation: install topic');
+    expect(byPath((await scan(app, link.id)).files, TOPIC_INSTALL)?.status).toBe('synced');
+
+    // An unrelated source commit moves the source `HEAD` past this row's watermark.
+    writeFileSync(path.join(source.rootDir, 'topics/extra.dita'), topic('extra', 'Extra'), 'utf8');
+    commitAll(source.rootDir, 'docs: add extra topic');
+    expect(byPath((await scan(app, link.id)).files, TOPIC_INSTALL)?.status).toBe('synced');
+    const sourceHead = git(source.rootDir, 'rev-parse HEAD');
+
+    // Manual target edit through the Phase 13 lock / draft / check-in flow: no AI items at all.
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/locks/checkout',
+          headers: targetHeaders,
+          payload: { path: TOPIC_INSTALL },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await app.inject({
+          method: 'PUT',
+          url: '/api/files/content',
+          headers: targetHeaders,
+          payload: { path: TOPIC_INSTALL, content: topic('install', '安装说明', 'zh-CN') },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/locks/checkin',
+          headers: targetHeaders,
+          payload: { paths: [TOPIC_INSTALL], message: '翻译：更新安装主题' },
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    // `items.length === 0` must advance the *source* watermark to HEAD, otherwise the next scan
+    // compares against a stale blob and cannot tell a metadata-only edit from a real one.
+    const checkedIn = fileStateRow(fixture.dbPath, link.id, TOPIC_INSTALL);
+    expect(checkedIn?.status).toBe('synced');
+    expect(checkedIn?.last_source_commit).toBe(sourceHead);
+    expect(checkedIn?.last_source_blob_hash).toBe(
+      git(source.rootDir, `hash-object ${TOPIC_INSTALL}`).trim(),
+    );
+
+    // A comment-only source edit keeps the translatable fingerprint → `outdated_metadata_only`.
+    writeFileSync(
+      path.join(source.rootDir, TOPIC_INSTALL),
+      topic('install', 'Install').replace('</topic>', '  <!-- reviewed -->\n</topic>'),
+      'utf8',
+    );
+    commitAll(source.rootDir, 'docs: comment on install topic');
+    expect(byPath((await scan(app, link.id)).files, TOPIC_INSTALL)?.status).toBe(
+      'outdated_metadata_only',
+    );
+  }, 90_000);
 });
 
 /* -------------------------------------------------------------------------- */

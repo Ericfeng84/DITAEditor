@@ -40,6 +40,7 @@ import {
   refineTranslationSegment,
   retryFailedTranslationJob,
   resolveDeletedTranslationFiles,
+  resolveRenamedTranslationFiles,
   saveTranslationReview,
   scanTranslationLink,
   subscribeTranslationJobStream,
@@ -69,6 +70,7 @@ import {
   type RefineTranslationSegmentResult,
   type ResolveDeletedAction,
   type ResolveDeletedResult,
+  type ResolveRenamedResult,
   type SaveReviewEditsInput,
   type SyncAssetsResult,
   type SyncPassthroughResult,
@@ -167,6 +169,10 @@ export interface TranslationState {
     linkId: string,
     input: { paths: string[]; action: ResolveDeletedAction },
   ) => Promise<ResolveDeletedResult | null>;
+  resolveRenamed: (
+    linkId: string,
+    input: { paths: string[] },
+  ) => Promise<ResolveRenamedResult | null>;
   markSynced: (linkId: string, paths: string[]) => Promise<MarkSyncedResult | null>;
   batchCheckin: (linkId: string, input: BatchCheckinInput) => Promise<BatchCheckinResult | null>;
   batchApplyDrafts: (
@@ -425,6 +431,20 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
     set({ syncBusy: true, actionError: null, actionMessage: null });
     try {
       const result = await resolveDeletedTranslationFiles(linkId, input);
+      set({ syncBusy: false });
+      await get().loadFiles(linkId);
+      void get().loadLink(linkId);
+      return result;
+    } catch (error) {
+      set({ syncBusy: false, actionError: messageOf(error) });
+      return null;
+    }
+  },
+
+  resolveRenamed: async (linkId, input) => {
+    set({ syncBusy: true, actionError: null, actionMessage: null });
+    try {
+      const result = await resolveRenamedTranslationFiles(linkId, input);
       set({ syncBusy: false });
       await get().loadFiles(linkId);
       void get().loadLink(linkId);

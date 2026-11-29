@@ -103,6 +103,11 @@ export interface TranslationDraftOwner {
   userId: string;
   userName: string;
   isMine: boolean;
+  /**
+   * Phase 17 — what the draft does to the target file. A staged delete/rename is a *structural*
+   * change even when the file itself is a topic, so the Files tab keeps it in its own scope.
+   */
+  op?: 'create' | 'edit' | 'delete' | 'rename';
 }
 
 export interface TranslationFileStateView {
@@ -166,6 +171,8 @@ export interface SyncAssetsResult {
 export interface MarkSyncedResult {
   marked: string[];
   skippedUnknown: string[];
+  /** Phase 17 — rows refused because the target branch has no file yet (never fake-sync them). */
+  skippedMissingTarget?: string[];
 }
 
 /**
@@ -190,6 +197,18 @@ export interface ResolveDeletedResult {
   staged: string[];
   dismissed: string[];
   skippedLocked: LockedAssetSkip[];
+  skippedUnknown: string[];
+}
+
+/**
+ * Phase 17 — resolve a `source_renamed` row by moving the already translated target file from the
+ * old path to the new one inside the caller's draft overlay (instead of retranslating from zero).
+ */
+export interface ResolveRenamedResult {
+  /** Target paths whose draft now lives at the new location. */
+  migrated: string[];
+  skippedLocked: LockedAssetSkip[];
+  skippedMissingSource: string[];
   skippedUnknown: string[];
 }
 
@@ -804,6 +823,17 @@ export function resolveDeletedTranslationFiles(
 ): Promise<ResolveDeletedResult> {
   return requestJson<ResolveDeletedResult>(
     `${LINKS}/${encode(linkId)}/resolve-deleted`,
+    jsonBody('POST', input),
+  );
+}
+
+/** Moves translated targets from `renamedFromPath` to the new path in the caller's draft overlay. */
+export function resolveRenamedTranslationFiles(
+  linkId: string,
+  input: { paths: string[] },
+): Promise<ResolveRenamedResult> {
+  return requestJson<ResolveRenamedResult>(
+    `${LINKS}/${encode(linkId)}/resolve-renamed`,
     jsonBody('POST', input),
   );
 }

@@ -445,7 +445,13 @@ export class TranslationLinkService {
 
   /**
    * Creates the paired target manual: a blank workspace seeded with every source image/binary
-   * asset, then one baseline commit when there is anything to commit.
+   * asset *and* every non-translatable passthrough file (`*.ditaval`), then one baseline commit
+   * when there is anything to commit.
+   *
+   * Passthrough files carry no translatable content, so seeding them at pairing time means a fresh
+   * link starts with them already `synced` instead of showing them as untranslated work. Later
+   * `.ditaval` edits (or manuals paired before this behaviour existed) still flow through
+   * `syncPassthroughToDrafts()`.
    *
    * The source root map (and every other XML file) is **not** copied: `git.init()` already leaves
    * the blank manual with a committed `.gitignore`, so `HEAD` and `main` exist even when the source
@@ -484,9 +490,16 @@ export class TranslationLinkService {
 
     for (const entry of tree) {
       if (isIgnoredTranslationPath(entry.path)) continue;
-      if (classifyTranslationFileKind(entry.path) !== 'asset') continue;
-      const buffer = await this.git.fileBufferAtRevision(sourceWorkDir, 'HEAD', entry.path);
-      if (buffer) skeleton.push({ path: entry.path, buffer });
+      const kind = classifyTranslationFileKind(entry.path);
+      if (kind === 'asset') {
+        const buffer = await this.git.fileBufferAtRevision(sourceWorkDir, 'HEAD', entry.path);
+        if (buffer) skeleton.push({ path: entry.path, buffer });
+        continue;
+      }
+      if (kind === 'ditaval') {
+        const content = await this.git.fileAtRevision(sourceWorkDir, 'HEAD', entry.path);
+        if (content !== null) skeleton.push({ path: entry.path, buffer: Buffer.from(content, 'utf8') });
+      }
     }
 
     for (const file of skeleton) {

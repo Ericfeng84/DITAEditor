@@ -91,6 +91,10 @@ const resolveDeletedSchema = z.object({
   action: z.enum(['stage_delete', 'keep_target']),
 });
 
+const resolveRenamedSchema = z.object({
+  paths: z.array(z.string().min(1)).min(1).max(2000),
+});
+
 const glossaryScopeSchema = z.enum(['global', 'manual']);
 const termStatusSchema = z.enum(['approved', 'draft', 'deprecated']);
 
@@ -406,6 +410,18 @@ export function registerTranslationRoutes(
         { paths: parsed.data.paths, action: parsed.data.action },
         user(req),
       );
+    } catch (err) {
+      return handleError(req, reply, err);
+    }
+  });
+
+  // Phase 16 §5.1.3 — one-click migration of rows whose source file was renamed upstream.
+  app.post('/api/translation/links/:linkId/resolve-renamed', async (req, reply) => {
+    try {
+      const { linkId } = z.object({ linkId: z.string().min(1) }).parse(req.params);
+      const parsed = resolveRenamedSchema.safeParse(req.body ?? {});
+      if (!parsed.success) return invalid(req, reply, parsed.error);
+      return await options.sync.resolveRenamedFiles(linkId, parsed.data, user(req));
     } catch (err) {
       return handleError(req, reply, err);
     }

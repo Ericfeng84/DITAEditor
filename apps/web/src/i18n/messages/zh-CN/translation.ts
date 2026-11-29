@@ -160,6 +160,9 @@ export const zhCNTranslation = {
   'translation.scenario.draftReady.body': 'AI 草案已生成，签入后即成为目标分支的基线。',
   'translation.scenario.draftReady.cta': '签入全部就绪草稿（{count}）',
   'translation.scenario.draftReady.secondary': '在目标编辑器预览',
+  'translation.scenario.draftReadyConfig.title': '{count} 项配置或资源草稿待签入',
+  'translation.scenario.draftReadyConfig.body':
+    '配置同步、资源复用或路径变更已写入草稿，签入后才会成为目标分支的基线。',
   'translation.scenario.foreignDraft.title': '{count} 篇草稿归属于 {owners}',
   'translation.scenario.foreignDraft.body':
     '这些草稿由其他成员创建，只有草稿所有者可以签入。你可以先在目标编辑器预览，或等待所有者签入。',
@@ -194,13 +197,15 @@ export const zhCNTranslation = {
   'translation.scope.aria': '工作区范围',
   'translation.scope.docs': '文档内容',
   'translation.scope.assets': '图片与资源',
-  'translation.scope.structure': '配置与结构变动',
+  'translation.scope.structure': '配置与结构',
   'translation.scope.searchPlaceholder': '搜索源或目标路径',
   'translation.scope.searchAria': '搜索翻译文件',
   'translation.scope.guidance.assets':
     'SVG 与位图不走 AI 翻译：无需改字可直接复用源图；含文字或界面标注的图请在目标编辑器替换为本地化版本。',
   'translation.scope.guidance.structure':
-    'DITAVAL 变体配置直接复制到草稿；仅元数据变更免重译；源文件重命名按新路径增量翻译；源文件删除需选择删除或保留目标文件。',
+    'DITAVAL 变体配置直接复制到草稿；仅元数据变更免重译；源文件重命名可把旧译文一键迁移到新路径；源文件删除需选择删除或保留目标文件。',
+  'translation.scope.pending': '待处理 {pending} / 共 {total}',
+  'translation.scope.pendingTooltip': '本标签页共 {total} 个文件，其中 {pending} 个待处理。',
   'translation.scope.empty': '这个工作区还没有文件。',
 
   /* ---------------------------------------------------------- pipeline */
@@ -248,6 +253,14 @@ export const zhCNTranslation = {
   'translation.batch.deleteDone': '已删除 {staged} 个目标文件，保留 {dismissed} 个文件。',
   'translation.batch.applyCheckinDone': '已采纳 {applied} 个文件并签入（{hash}）。',
   'translation.batch.syncCheckinDone': '已同步 {synced} 个文件并签入（{hash}）。',
+  'translation.batch.syncCheckinEmpty':
+    '没有可同步的文件：{locked} 个被锁定，{override} 个保留了本地版本。',
+  'translation.batch.migrateRenamed': '迁移路径到草稿（{count}）',
+  'translation.batch.migrateAndCheckin': '迁移并签入（{count}）',
+  'translation.batch.renameDone': '已迁移 {migrated} 个旧译文，跳过 {locked} 个锁定文件。',
+  'translation.batch.renameEmpty':
+    '没有可迁移的旧译文：{locked} 个被锁定，{missing} 个缺少源文件。',
+  'translation.batch.renameCheckinDone': '已迁移 {migrated} 个旧译文并签入（{hash}）。',
 
   /* -------------------------------------------------------- row actions */
   'translation.row.aiTranslate': 'AI 翻译',
@@ -264,6 +277,7 @@ export const zhCNTranslation = {
   'translation.row.stageDelete': '从目标草稿删除',
   'translation.row.keepTarget': '保留目标文件',
   'translation.row.openTarget': '目标编辑器',
+  'translation.row.migrateRenamed': '迁移旧译文',
   'translation.row.svgKind': 'SVG',
   'translation.row.hint.keydef_map': '目录标题与键定义需人工复核',
   'translation.row.hint.map': 'Map 需整体审校目录结构',

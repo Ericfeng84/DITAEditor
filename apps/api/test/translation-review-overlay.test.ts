@@ -465,7 +465,9 @@ async function fileStates(app: App, linkId: string, headers: Record<string, stri
       sourcePath: string;
       targetPath: string;
       status: string;
-      draftOwner?: { userId: string; userName: string; isMine: boolean } | null;
+      draftOwner?:
+        | { userId: string; userName: string; isMine: boolean; op?: string }
+        | null;
     }>;
   }).files;
 }
@@ -1415,7 +1417,12 @@ describe('draft ownership — who may check a personal draft in', () => {
     const mine = await fileStates(app, link.id, WRITER_A);
     const ownTask = mine.find((file) => file.sourcePath === TASK);
     expect(ownTask?.status).toBe('draft_ready');
-    expect(ownTask?.draftOwner).toEqual({ userId: 'u-writer-lin', userName: '林知远', isMine: true });
+    expect(ownTask?.draftOwner).toEqual({
+      userId: 'u-writer-lin',
+      userName: '林知远',
+      isMine: true,
+      op: 'create',
+    });
     // A file without any draft in the target branch never reports an owner.
     expect(mine.find((file) => file.sourcePath === CONCEPT)?.draftOwner).toBeNull();
 
@@ -1424,12 +1431,14 @@ describe('draft ownership — who may check a personal draft in', () => {
       userId: 'u-writer-lin',
       userName: '林知远',
       isMine: false,
+      op: 'create',
     });
     // The admin is not the owner either, so the same draft reads as foreign to them.
     expect((await fileStates(app, link.id)).find((file) => file.sourcePath === TASK)?.draftOwner).toEqual({
       userId: 'u-writer-lin',
       userName: '林知远',
       isMine: false,
+      op: 'create',
     });
   }, 60_000);
 
@@ -1479,6 +1488,56 @@ describe('draft ownership — who may check a personal draft in', () => {
       (await fileStates(app, link.id, WRITER_A)).find((f) => f.sourcePath === TASK)?.status,
     ).toBe('synced');
   }, 60_000);
+
+  it('stages a one-click rename as op "rename" and checks it in through the overlay', async () => {
+    const model = translationModel();
+    const { app } = boot(model.factory);
+    const source = await createSourceManual(app);
+    const link = await createLink(app, source.id);
+    const targetRoot = link.targetManual.rootDir;
+    const renamedPath = 'topics/task-install-v2.dita';
+
+    // A translated topic exists first, so the migration has something to move.
+    writeFileSync(path.join(targetRoot, TASK), TASK_TARGET_V0, 'utf8');
+    commitAll(targetRoot, 'translation: first pass on task-install');
+    await scanLink(app, link.id);
+    expect(await stateOf(app, link.id, TASK)).toBe('synced');
+
+    git(source.rootDir, `mv ${TASK} ${renamedPath}`);
+    commitAll(source.rootDir, 'docs: rename the install task');
+    await scanLink(app, link.id);
+    expect(await stateOf(app, link.id, renamedPath)).toBe('source_renamed');
+
+    const resolved = await app.inject({
+      method: 'POST',
+      url: `/api/translation/links/${link.id}/resolve-renamed`,
+      headers: WRITER_A,
+      payload: { paths: [renamedPath] },
+    });
+    expect(resolved.statusCode).toBe(200);
+    expect((resolved.json() as { migrated: string[] }).migrated).toEqual([renamedPath]);
+
+    // The UI needs `op` to tell a staged rename from an edit; the move itself is a personal draft.
+    expect(
+      (await fileStates(app, link.id, WRITER_A)).find((file) => file.sourcePath === renamedPath)
+        ?.draftOwner,
+    ).toEqual({ userId: 'u-writer-lin', userName: '林知远', isMine: true, op: 'rename' });
+    expect(porcelain(targetRoot)).toBe('');
+    expect(existsSync(path.join(targetRoot, renamedPath))).toBe(false);
+
+    const checkin = await app.inject({
+      method: 'POST',
+      url: `/api/translation/links/${link.id}/batch-checkin`,
+      headers: WRITER_A,
+      payload: { paths: [renamedPath], message: '翻译：重命名安装主题' },
+    });
+    expect(checkin.statusCode).toBe(200);
+    expect((checkin.json() as { checkedInPaths: string[] }).checkedInPaths).toEqual([renamedPath]);
+    expect(existsSync(path.join(targetRoot, renamedPath))).toBe(true);
+    expect(existsSync(path.join(targetRoot, TASK))).toBe(false);
+    expect(porcelain(targetRoot)).toBe('');
+    expect(await stateOf(app, link.id, renamedPath)).toBe('synced');
+  }, 90_000);
 });
 
 /* -------------------------------------------------------------------------- */
