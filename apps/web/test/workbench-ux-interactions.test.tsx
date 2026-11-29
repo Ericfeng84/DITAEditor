@@ -217,12 +217,15 @@ function renderInlineLock(overrides: Partial<React.ComponentProps<typeof LockSta
 }
 
 describe('LockStatusBar: inline menu', () => {
-  it('renders a single state icon and hides the verbs until the menu opens', () => {
+  it('renders one state button with the check-in label and hides the verbs until the menu opens', () => {
     renderInlineLock();
     const trigger = screen.getByTestId('lock-status-trigger');
     expect(trigger.getAttribute('aria-haspopup')).toBe('menu');
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     expect(trigger.getAttribute('aria-label')).toBe(t('lock.state.owned'));
+    // While editing the trigger itself advertises the primary verb…
+    expect(trigger.textContent).toContain(t('lock.checkinShort'));
+    expect(trigger.textContent).not.toContain(t('lock.checkin'));
     // One button only: the four-verb row that wrapped the sub-header is gone.
     expect(screen.getAllByRole('button')).toHaveLength(1);
     expect(screen.queryByTestId('lock-status-menu')).toBeNull();
@@ -305,6 +308,86 @@ describe('LockStatusBar: inline menu', () => {
     ]);
     fireEvent.click(screen.getAllByRole('menuitem')[0] as HTMLElement);
     expect(onForceUnlock).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers checkout to an admin before they take the lock', () => {
+    const onCheckout = vi.fn();
+    renderInlineLock({
+      editability: {
+        editable: false,
+        state: 'unlocked',
+        reason: 'the file is not checked out yet',
+        lock: null,
+        canForceUnlock: false,
+      },
+      lock: null,
+      onCheckout,
+    });
+
+    const trigger = screen.getByTestId('lock-status-trigger');
+    expect(trigger.getAttribute('aria-label')).toBe(t('lock.state.unlocked'));
+    // No lock held: the trigger shows an open padlock and no check-in label.
+    expect(trigger.innerHTML).toContain('lucide-lock-open');
+    expect(trigger.innerHTML).not.toContain('lucide-lock ');
+    expect(trigger.textContent).not.toContain(t('lock.checkinShort'));
+
+    fireEvent.click(trigger);
+    // Exactly one verb: check-in / release / force unlock must stay hidden on a free file.
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      t('lock.checkout'),
+    ]);
+    fireEvent.click(screen.getAllByRole('menuitem')[0] as HTMLElement);
+    expect(onCheckout).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers check-in, cancel and release to an admin holding a lock', () => {
+    const onOpenCheckin = vi.fn();
+    const onCancelCheckout = vi.fn();
+    const onRelease = vi.fn();
+    renderInlineLock({
+      editability: {
+        editable: true,
+        state: 'owned',
+        reason: 'you checked out this file',
+        lock: null,
+        canForceUnlock: false,
+      },
+      lock: OWNED_LOCK,
+      canCheckin: false,
+      onOpenCheckin,
+      onCancelCheckout,
+      onRelease,
+    });
+
+    const trigger = screen.getByTestId('lock-status-trigger');
+    // Holding the lock (explicit checkout or auto-lock on save) shows the closed padlock
+    // plus the compact check-in label.
+    expect(trigger.innerHTML).toContain('lucide-lock ');
+    expect(trigger.innerHTML).not.toContain('lucide-lock-open');
+    expect(trigger.textContent).toContain(t('lock.checkinShort'));
+    // …while the menu stays closed until the trigger is clicked.
+    expect(screen.queryByTestId('lock-status-menu')).toBeNull();
+    expect(screen.queryByText(t('lock.checkin'))).toBeNull();
+
+    fireEvent.click(trigger);
+    const items = screen.getAllByRole('menuitem') as HTMLButtonElement[];
+    expect(items.map((item) => item.textContent)).toEqual([
+      t('lock.checkin'),
+      t('lock.cancelCheckout'),
+      t('lock.release'),
+    ]);
+    // `canCheckin` still gates the check-in entry.
+    expect(items[0]?.disabled).toBe(true);
+    expect(items[0]?.getAttribute('title')).toBe(t('lock.checkinDisabled'));
+    expect(items[1]?.disabled).toBe(false);
+    expect(items[2]?.disabled).toBe(false);
+
+    fireEvent.click(items[1] as HTMLElement);
+    expect(onCancelCheckout).toHaveBeenCalledTimes(1);
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getAllByRole('menuitem')[2] as HTMLElement);
+    expect(onRelease).toHaveBeenCalledTimes(1);
+    expect(onOpenCheckin).not.toHaveBeenCalled();
   });
 
   it('dismisses the menu on Escape and on an outside pointerdown', () => {

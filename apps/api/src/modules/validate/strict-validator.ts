@@ -51,6 +51,16 @@ export interface StrictValidationInput {
    * memory rather than by DITA-OT itself.
    */
   concurrency?: number;
+  /**
+   * Report every error instead of only the first one (default `false`).
+   *
+   * `--processing-mode=strict` aborts on the first validation error, which keeps the confirmatory
+   * case cheap. When a caller needs the full error list, the failed strict pass is followed by one
+   * `--processing-mode=lax` pass over the same inputs so DITA-OT continues past the first error and
+   * reports the remaining errors/warnings; both passes are merged and deduplicated. A passing
+   * strict pass never triggers the extra JVM call.
+   */
+  collectAllErrors?: boolean;
 }
 
 export interface StrictValidationResult {
@@ -237,6 +247,7 @@ export async function validateStrict(input: StrictValidationInput): Promise<Stri
   // isolation and key-resolution diagnostics are downgraded to warnings.
   const entries = rootMap ? [rootMap] : targets;
   const transtype = input.transtype ?? 'html5';
+  const primaryMode = input.processingMode ?? 'strict';
   const concurrency = Math.min(
     MAX_TARGET_CONCURRENCY,
     Math.max(1, Math.trunc(input.concurrency ?? DEFAULT_TARGET_CONCURRENCY) || 1),
@@ -244,17 +255,18 @@ export async function validateStrict(input: StrictValidationInput): Promise<Stri
   const validateTarget = async (
     target: string,
     index: number,
+    processingMode: 'strict' | 'lax',
   ): Promise<SingleTargetResult | undefined> => {
     // The worker is the abort gate rather than `mapWithConcurrency`: a cancelled batch keeps the
     // diagnostics it already collected instead of throwing them away.
     if (input.signal?.aborted) return undefined;
-    const outputDir = join(tempRoot, `out-${index}`);
+    const outputDir = join(tempRoot, `${processingMode}-out-${index}`);
     const args = [
       `--input=${join(workDir, target)}`,
       `--format=${transtype}`,
       `--output=${outputDir}`,
       '--validate=yes',
-      `--processing-mode=${input.processingMode ?? 'strict'}`,
+      `--processing-mode=${processingMode}`,
     ];
     if (filterAbs) args.push(`--filter=${filterAbs}`);
     try {
@@ -288,65 +300,135 @@ export async function validateStrict(input: StrictValidationInput): Promise<Stri
     }
   };
 
-  let results: SingleTargetResult[] = [];
+  const roots = [{ absolute: workDir, displayPrefix: '' }];
+  const runPass = async (processingMode: 'strict' | 'lax'): Promise<SingleTargetResult[]> => {
+    const mapped = await mapWithConcurrency(entries, concurrency, (target, index) =>
+      validateTarget(target, index, processingMode),
+    );
+    return mapped.filter((result): result is SingleTargetResult => result !== undefined);
+  };
+
+  type PassSummary = {
+    results: SingleTargetResult[];
+    diagnostics: StrictDiagnostic[];
+    log: string;
+    ok: boolean;
+  };
+
+  const summarizePass = (results: SingleTargetResult[]): PassSummary => {
+    const diagnostics: StrictDiagnostic[] = [];
+    let combinedLog = '';
+    for (const result of results) {
+      const log = `${result.stdout}\n${result.stderr}`.trim();
+      combinedLog += `\n$ ${result.commandLine}\n${log}\n`;
+      const parsed = parseDitaLog(log, { roots, fallbackPath: result.target });
+      diagnostics.push(
+        ...parsed.map((diagnostic) =>
+          !rootMap && diagnostic.code === 'DOTJ046E'
+            ? { ...diagnostic, severity: 'warning' as const }
+            : diagnostic,
+        ),
+      );
+      if (parsed.length === 0 && (result.exitCode !== 0 || result.timedOut || result.cancelled)) {
+        diagnostics.push(
+          fallbackDitaDiagnostic(
+            result.target,
+            result.timedOut
+              ? apiT(locale, 'validate.timeout')
+              : result.cancelled
+                ? apiT(locale, 'validate.cancelled')
+                : apiT(locale, 'validate.failed'),
+          ),
+        );
+      }
+    }
+    const hasError = diagnostics.some((diagnostic) => diagnostic.severity === 'error');
+    const ok =
+      results.length === entries.length &&
+      results.every((result) => result.exitCode === 0 && !result.timedOut && !result.cancelled) &&
+      !hasError;
+    return { results, diagnostics, log: combinedLog, ok };
+  };
+
+  let primary: PassSummary;
+  let followUp: PassSummary | null = null;
   try {
-    const mapped = await mapWithConcurrency(entries, concurrency, validateTarget);
-    results = mapped.filter((result): result is SingleTargetResult => result !== undefined);
+    primary = summarizePass(await runPass(primaryMode));
+    const primaryAborted = primary.results.some(
+      (result) => result.timedOut || result.cancelled || result.exitCode === null,
+    );
+    // `strict` stops at the first error, so one follow-up `lax` pass collects the rest. A passing
+    // strict run stays a single JVM call, and an aborted run must not start another JVM.
+    if (
+      input.collectAllErrors &&
+      primaryMode !== 'lax' &&
+      !primary.ok &&
+      !primaryAborted &&
+      !input.signal?.aborted
+    ) {
+      followUp = summarizePass(await runPass('lax'));
+    }
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }
 
-  const roots = [{ absolute: workDir, displayPrefix: '' }];
-  const diagnostics: StrictDiagnostic[] = [];
-  let combinedLog = '';
-  for (const result of results) {
-    const log = `${result.stdout}\n${result.stderr}`.trim();
-    combinedLog += `\n$ ${result.commandLine}\n${log}\n`;
-    const parsed = parseDitaLog(log, { roots, fallbackPath: result.target });
-    diagnostics.push(
-      ...parsed.map((diagnostic) =>
-        !rootMap && diagnostic.code === 'DOTJ046E'
-          ? { ...diagnostic, severity: 'warning' as const }
-          : diagnostic,
-      ),
-    );
-    if (parsed.length === 0 && (result.exitCode !== 0 || result.timedOut || result.cancelled)) {
-      diagnostics.push(
-        fallbackDitaDiagnostic(
-          result.target,
-          result.timedOut
-            ? apiT(locale, 'validate.timeout')
-            : result.cancelled
-              ? apiT(locale, 'validate.cancelled')
-              : apiT(locale, 'validate.failed'),
-        ),
-      );
-    }
-  }
-
-  const unique = new Map<string, StrictDiagnostic>();
-  for (const diagnostic of diagnostics) {
-    const key = `${diagnostic.filePath}:${diagnostic.line}:${diagnostic.column}:${diagnostic.code ?? ''}:${diagnostic.message}`;
-    if (!unique.has(key)) unique.set(key, diagnostic);
-  }
-  const finalDiagnostics = [...unique.values()];
-  const hasError = finalDiagnostics.some((diagnostic) => diagnostic.severity === 'error');
-  const ok =
-    results.length === entries.length &&
-    results.every((result) => result.exitCode === 0 && !result.timedOut && !result.cancelled) &&
-    !hasError;
+  const merged = mergePassDiagnostics(primary.diagnostics, followUp?.diagnostics ?? []);
+  const ok = primary.ok;
+  const results = primary.results;
+  const combinedLog = `${primary.log}${followUp ? followUp.log : ''}`;
 
   return {
     available: true,
     ok,
     targets,
     ...(rootMap ? { entryPoint: rootMap } : {}),
-    diagnostics: finalDiagnostics,
+    diagnostics: merged,
     durationMs: Date.now() - startedAt,
     command: results[0]?.commandLine ?? command,
     logTail: tail(combinedLog),
     runtime,
   };
+}
+
+function diagnosticKey(diagnostic: StrictDiagnostic): string {
+  return `${diagnostic.filePath}:${diagnostic.line}:${diagnostic.column}:${diagnostic.code ?? ''}:${diagnostic.message}`;
+}
+
+/**
+ * Merge the `strict` and `lax` passes: strict diagnostics keep their order and win ties, lax only
+ * contributes diagnostics the strict pass could not reach. A `lax` warning for an issue the strict
+ * pass already reported as an error at the same place/code is dropped, because `lax` happily
+ * downgrades hard failures into warnings and would otherwise flip a real error's severity.
+ */
+export function mergePassDiagnostics(
+  strictDiagnostics: StrictDiagnostic[],
+  laxDiagnostics: StrictDiagnostic[],
+): StrictDiagnostic[] {
+  const merged = [...strictDiagnostics];
+  const seen = new Set(merged.map(diagnosticKey));
+  const errorLocations = new Set(
+    strictDiagnostics
+      .filter((diagnostic) => diagnostic.severity === 'error')
+      .map(
+        (diagnostic) =>
+          `${diagnostic.filePath}:${diagnostic.line}:${diagnostic.column}:${diagnostic.code ?? ''}`,
+      ),
+  );
+  for (const diagnostic of laxDiagnostics) {
+    const key = diagnosticKey(diagnostic);
+    if (seen.has(key)) continue;
+    if (
+      diagnostic.severity === 'warning' &&
+      errorLocations.has(
+        `${diagnostic.filePath}:${diagnostic.line}:${diagnostic.column}:${diagnostic.code ?? ''}`,
+      )
+    ) {
+      continue;
+    }
+    seen.add(key);
+    merged.push(diagnostic);
+  }
+  return merged;
 }
 
 /** Read the last part of a build log without loading multi-megabyte tail files. */

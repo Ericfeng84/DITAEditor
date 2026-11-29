@@ -22,15 +22,27 @@ describe('Phase 4 check-out editability projection', () => {
     expect(result.reason).toContain('林知远');
   });
 
-  it('lets admins edit files nobody checked out', () => {
+  it('requires admins to check out an unlocked file first', () => {
     const result = resolveFileEditability({
       role: 'admin',
       userId: 'u-admin',
       filePath: 'topics/intro.dita',
       locks: [],
     });
+    expect(result.editable).toBe(false);
+    expect(result.state).toBe('unlocked');
+    expect(result.canForceUnlock).toBe(false);
+  });
+
+  it('lets admins edit files they checked out themselves', () => {
+    const result = resolveFileEditability({
+      role: 'admin',
+      userId: 'u-admin',
+      filePath: 'topics/intro.dita',
+      locks: [{ filePath: 'topics/intro.dita', userId: 'u-admin', userName: '管理员' }],
+    });
     expect(result.editable).toBe(true);
-    expect(result.state).toBe('admin');
+    expect(result.state).toBe('owned');
     expect(result.canForceUnlock).toBe(false);
   });
 

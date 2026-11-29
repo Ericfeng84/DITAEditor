@@ -245,6 +245,11 @@ export class ReviewApplyService {
   private readonly ditaOtValidator: TranslationDitaOtValidator | null;
   private readonly identity: IdentityService;
   private readonly onTargetBaselineChanged?: ReviewApplyServiceOptions['onTargetBaselineChanged'];
+  /**
+   * Phase 17 — `git ls-tree` memo keyed by `workDir\u0000commit`. Commit trees are immutable, so a
+   * cache entry can never go stale; only unbounded growth needs guarding.
+   */
+  private readonly sourceTreeHashCache = new Map<string, Promise<Map<string, string>>>();
 
   constructor(options: ReviewApplyServiceOptions) {
     this.db = options.db;
@@ -1330,6 +1335,62 @@ export class ReviewApplyService {
   }
 
   /**
+   * Blob hash per path of `commit` in the source worktree, memoized per commit.
+   *
+   * Phase 17: the watermarks must be compared against the *source revision the translation was built
+   * from* (`lastSourceCommit`), never against source `HEAD`, which may already contain unrelated
+   * edits. Listing the tree once per commit keeps that lookup cheap when many target paths land in
+   * the same check-in.
+   */
+  private sourceTreeHashesFor(workDir: string, commit: string): Promise<Map<string, string>> {
+    const key = `${workDir}\u0000${commit}`;
+    const cached = this.sourceTreeHashCache.get(key);
+    if (cached) return cached;
+    if (this.sourceTreeHashCache.size >= 64) this.sourceTreeHashCache.clear();
+    const pending = this.git
+      .listTreeFiles(workDir, commit)
+      .then((files) => new Map(files.map((file) => [file.path, file.blobHash])));
+    this.sourceTreeHashCache.set(key, pending);
+    // Never memoize a failure: a transient Git error must not poison the revision.
+    pending.catch(() => this.sourceTreeHashCache.delete(key));
+    return pending;
+  }
+
+  /**
+   * Blob hash of `sourcePath` at `commit`, falling back to the stored watermark when the revision or
+   * the file cannot be resolved (shallow clone, re-imported source manual, …).
+   */
+  private async resolveSourceBlobAtCommit(
+    workDir: string | null,
+    commit: string | null,
+    sourcePath: string,
+    fallback: string | null,
+  ): Promise<string | null> {
+    if (!workDir || !commit) return fallback;
+    try {
+      const hashes = await this.sourceTreeHashesFor(workDir, commit);
+      return hashes.get(sourcePath) ?? fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  /** Translatable fingerprint of the source file at `HEAD` (`null` for non-XML or missing files). */
+  private async translatableFingerprintAtHead(
+    workDir: string | null,
+    isXmlKind: boolean,
+    sourcePath: string,
+  ): Promise<string | null> {
+    if (!workDir || !isXmlKind) return null;
+    try {
+      const content = await this.git.fileAtRevision(workDir, 'HEAD', sourcePath);
+      return content ? computeTranslatableDocumentFingerprint(content) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Watermark sync after any target check-in (manual `POST /api/locks/checkin` or `batchCheckin`).
    *
    * Deliberately defensive: a translation bookkeeping failure must never turn a successful Git
@@ -1397,6 +1458,9 @@ export class ReviewApplyService {
         }
 
         for (const state of states) {
+          // Phase 17: several review items may linger for the same target path (a job re-enqueued
+          // while an older item waited for review). Ascending `updatedAt` lets the **latest**
+          // item's `sourceCommit` win the watermark, matching what the reviewer actually approved.
           const items = this.db
             .select()
             .from(translationItems)
@@ -1407,6 +1471,7 @@ export class ReviewApplyService {
                 eq(translationItems.status, 'approved_draft'),
               ),
             )
+            .orderBy(translationItems.updatedAt)
             .all();
 
           let lastSourceCommit = state.lastSourceCommit ?? sourceHead;
@@ -1442,6 +1507,7 @@ export class ReviewApplyService {
           }
 
           const sourceBlob = sourceHashes?.get(state.sourcePath) ?? null;
+          const headSourceBlob = sourceBlob;
           const restoredAsset =
             state.fileKind === 'asset' &&
             sourceBlob !== null &&
@@ -1467,14 +1533,54 @@ export class ReviewApplyService {
           let patch: Partial<typeof translationFileStates.$inferInsert>;
 
           if (!isNonAiCheckin) {
-            patch = {
-              status: 'synced',
+            /**
+             * Phase 17 — the check-in commits a *translation of an older source revision*.
+             *
+             * `lastSourceCommit` is that revision (`item.sourceCommit`). Recording source `HEAD`'s
+             * blob here paired a stale blob hash with a newer commit and declared the file `synced`,
+             * so the very next scan saw "blob changed but fingerprint still equal" and permanently
+             * masked the upstream edit. Compare the blob the translation was built from against the
+             * current source `HEAD` instead: only an identical blob is `synced`.
+             */
+            const checkedInSourceBlob = await this.resolveSourceBlobAtCommit(
+              sourceWorkDir,
               lastSourceCommit,
-              lastSourceBlobHash: sourceBlob ?? state.lastSourceBlobHash,
-              lastSourceTranslatableHash: fingerprint ?? state.lastSourceTranslatableHash,
-              renamedFromPath: null,
-              ...revertAssetOverride,
-            };
+              state.sourcePath,
+              state.lastSourceBlobHash,
+            );
+            // An unresolvable source worktree must not downgrade a legitimate check-in.
+            const sameAsHead = sourceHashes === null || checkedInSourceBlob === headSourceBlob;
+            if (sameAsHead) {
+              patch = {
+                status: 'synced',
+                lastSourceCommit,
+                lastSourceBlobHash: checkedInSourceBlob ?? state.lastSourceBlobHash,
+                lastSourceTranslatableHash: fingerprint ?? state.lastSourceTranslatableHash,
+                renamedFromPath: null,
+                ...revertAssetOverride,
+              };
+            } else {
+              const headFingerprint = await this.translatableFingerprintAtHead(
+                sourceWorkDir,
+                isXmlKind,
+                state.sourcePath,
+              );
+              const metadataOnly =
+                isXmlKind &&
+                Boolean(headFingerprint) &&
+                Boolean(fingerprint) &&
+                headFingerprint === fingerprint;
+              // All three source watermarks stay pinned to `lastSourceCommit`: the translation still
+              // describes that revision, so the next job must diff against it (never against HEAD).
+              patch = {
+                status: metadataOnly ? 'outdated_metadata_only' : 'outdated',
+                lastSourceCommit: lastSourceCommit ?? state.lastSourceCommit,
+                lastSourceBlobHash: checkedInSourceBlob ?? state.lastSourceBlobHash,
+                lastSourceTranslatableHash: fingerprint ?? state.lastSourceTranslatableHash,
+                renamedFromPath: null,
+                ...revertAssetOverride,
+              };
+            }
           } else {
             /**
              * A rename lands exactly once, and only the review of the *source* may downgrade the
@@ -1546,6 +1652,21 @@ export class ReviewApplyService {
               updatedAt: now,
             })
             .where(eq(translationFileStates.id, state.id))
+            .run();
+
+          // Phase 17: the target now carries the approved translation, so any item still waiting for
+          // review of this path is superseded. Leaving it `ready_for_review`/`in_review` made the
+          // next scan report `in_review` forever and hid upstream changes behind a zombie item.
+          this.db
+            .update(translationItems)
+            .set({ status: 'cancelled', updatedAt: now })
+            .where(
+              and(
+                eq(translationItems.linkId, link.id),
+                eq(translationItems.targetPath, state.targetPath),
+                inArray(translationItems.status, ['ready_for_review', 'in_review']),
+              ),
+            )
             .run();
 
           if (patch.status === 'synced' && !result.syncedFiles.includes(state.sourcePath)) {

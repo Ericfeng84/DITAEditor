@@ -24,6 +24,13 @@ export interface MapOverviewPaneProps {
   canEditKeys?: boolean;
   onOpenNewKey?: (mapPath: string, title: string) => void;
   onInspectNode?: (mapPath: string, elementPath: number[]) => void;
+  /**
+   * Phase 17: the map title is inline-editable, which silently swallowed keystrokes for a viewer or
+   * for somebody who has not checked the map out. Read-only mode keeps the value visible but
+   * notifies the host so it can nudge the check-out affordance instead.
+   */
+  readOnly?: boolean;
+  onReadOnlyEditAttempt?: () => void;
 }
 
 export function MapOverviewPane({
@@ -38,6 +45,8 @@ export function MapOverviewPane({
   canEditKeys = false,
   onOpenNewKey,
   onInspectNode,
+  readOnly = false,
+  onReadOnlyEditAttempt,
 }: MapOverviewPaneProps) {
   const { t } = useI18n();
   const parsed = useMemo(() => {
@@ -119,9 +128,31 @@ export function MapOverviewPane({
               id="map-overview-title"
               type="text"
               value={map.title}
-              onChange={(e) => onUpdateRootTitle(mapPath, e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-base font-bold text-slate-900 focus:border-blue-500 focus:outline-none"
+              readOnly={readOnly}
+              aria-readonly={readOnly || undefined}
+              title={readOnly ? t('mapOverview.readOnlyTitle') : undefined}
+              onBeforeInput={
+                readOnly
+                  ? (e) => {
+                      e.preventDefault();
+                      onReadOnlyEditAttempt?.();
+                    }
+                  : undefined
+              }
+              onChange={(e) => {
+                if (readOnly) {
+                  onReadOnlyEditAttempt?.();
+                  return;
+                }
+                onUpdateRootTitle(mapPath, e.target.value);
+              }}
+              className={`mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-base font-bold text-slate-900 focus:border-blue-500 focus:outline-none ${
+                readOnly ? 'cursor-default bg-slate-50 text-slate-600' : ''
+              }`}
             />
+            {readOnly ? (
+              <p className="mt-1 text-[11px] text-slate-500">{t('mapOverview.readOnlyTitle')}</p>
+            ) : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">

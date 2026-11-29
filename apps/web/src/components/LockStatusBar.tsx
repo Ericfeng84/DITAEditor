@@ -64,10 +64,14 @@ export function LockStatusBar({
       />
     );
   }
+  // Admins may take an explicit check-out on a free file, so "not checked out" also offers it.
   const showCheckout =
     editability.state === 'unlocked' ||
+    (editability.state === 'admin' && !lock) ||
     (editability.state === 'locked-by-other' && !editability.canForceUnlock);
   const showOwnerActions = editability.state === 'owned' || (editability.state === 'admin' && lock);
+  /** Admins who took an explicit check-out (or were auto-locked on save) hold the file too. */
+  const holdsLock = editability.state === 'owned' || (editability.state === 'admin' && Boolean(lock));
 
   return (
     <div
@@ -77,7 +81,7 @@ export function LockStatusBar({
       title={editability.reason}
     >
       <div className="flex min-w-0 items-center gap-1.5">
-        {editability.state === 'owned' ? (
+        {holdsLock ? (
           <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
         ) : editability.state === 'locked-by-other' ? (
           <ShieldAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -115,7 +119,7 @@ export function LockStatusBar({
             {busy ? t('lock.busy') : t('lock.checkout')}
           </button>
         ) : null}
-        {showOwnerActions && editability.state === 'owned' ? (
+        {showOwnerActions ? (
           <>
             <button
               type="button"
@@ -231,10 +235,13 @@ function InlineLockMenu({
           : editability.state === 'viewer'
             ? t('lock.state.viewer')
             : t('lock.state.unlocked');
+  // Same rules as the bar variant: a free file can be checked out by an admin too (Bug 1).
   const showCheckout =
     editability.state === 'unlocked' ||
+    (editability.state === 'admin' && !lock) ||
     (editability.state === 'locked-by-other' && !editability.canForceUnlock);
   const showOwnerActions = editability.state === 'owned' || (editability.state === 'admin' && lock);
+  const holdsLock = editability.state === 'owned' || (editability.state === 'admin' && Boolean(lock));
   const run = (action: () => void) => () => {
     setMenuOpen(false);
     action();
@@ -250,10 +257,19 @@ function InlineLockMenu({
         aria-label={stateLabel}
         title={editability.reason}
         onClick={() => setMenuOpen((open) => !open)}
-        className={`inline-flex items-center justify-center rounded border px-1.5 py-[3px] transition-colors ${stateStyles[editability.state]} ${busy ? 'opacity-60' : ''} ${menuOpen ? 'ring-2 ring-blue-500/40' : ''}`}
+        className={`inline-flex items-center justify-center gap-1 rounded border px-1.5 py-[3px] transition-colors ${stateStyles[editability.state]} ${busy ? 'opacity-60' : ''} ${menuOpen ? 'ring-2 ring-blue-500/40' : ''}`}
       >
-        {editability.state === 'owned' ? (
-          <Lock className={`h-3 w-3 shrink-0 ${busy ? 'animate-pulse' : ''}`} aria-hidden="true" />
+        {holdsLock ? (
+          <>
+            <Lock
+              className={`h-3 w-3 shrink-0 ${busy ? 'animate-pulse' : ''}`}
+              aria-hidden="true"
+            />
+            {/* While editing the verbs live behind the menu, so surface the primary one here. */}
+            <span className="whitespace-nowrap text-[11px] font-medium leading-none">
+              {t('lock.checkinShort')}
+            </span>
+          </>
         ) : editability.state === 'locked-by-other' ? (
           <ShieldAlert
             className={`h-3 w-3 shrink-0 ${busy ? 'animate-pulse' : ''}`}
@@ -276,7 +292,7 @@ function InlineLockMenu({
         >
           <div className="mb-1 rounded border border-slate-200 bg-slate-50/80 px-1.5 py-1">
             <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-800">
-              {editability.state === 'owned' ? (
+              {holdsLock ? (
                 <Lock className="h-3 w-3 shrink-0 text-emerald-600" aria-hidden="true" />
               ) : editability.state === 'locked-by-other' ? (
                 <ShieldAlert className="h-3 w-3 shrink-0 text-rose-600" aria-hidden="true" />
@@ -307,7 +323,7 @@ function InlineLockMenu({
               </button>
             ) : null}
 
-            {showOwnerActions && editability.state === 'owned' ? (
+            {showOwnerActions ? (
               <>
                 <button
                   type="button"

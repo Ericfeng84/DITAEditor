@@ -1,6 +1,8 @@
-import { Check, ChevronDown, Map as MapIcon, Pin } from 'lucide-react';
+import { Check, ChevronDown, Lock, Map as MapIcon, Pin } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { WorkspaceMapSummary } from '../services/workspace-api';
+import type { FileLock } from '../services/git-api';
+import { resolveFileEditability } from '../services/lock-helpers';
 import { useI18n } from '../i18n/index.js';
 
 export interface RootMapSwitcherProps {
@@ -20,6 +22,14 @@ export interface RootMapSwitcherProps {
   /** Manual-level default map, pinned through `MapTreePanel.onSetDefaultRootMap`. */
   defaultRootMap?: string | null;
   onSetDefaultRootMap?: (mapPath: string) => void;
+  /**
+   * Phase 17 — per-map check-out state in the dropdown. Omitted in the offline demo and by any
+   * host without lock plumbing, in which case the items render exactly as before.
+   */
+  locks?: readonly FileLock[];
+  currentUserId?: string | null;
+  /** Git diff plus in-memory buffers, used for the per-map dirty dot. */
+  dirtyPaths?: ReadonlySet<string>;
 }
 
 /**
@@ -42,6 +52,9 @@ export function RootMapSwitcher({
   onInspectRoot,
   defaultRootMap = null,
   onSetDefaultRootMap,
+  locks,
+  currentUserId = null,
+  dirtyPaths,
 }: RootMapSwitcherProps) {
   const { t } = useI18n();
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -111,6 +124,20 @@ export function RootMapSwitcher({
             <div className="max-h-64 overflow-y-auto">
               {maps.map((map) => {
                 const active = map.path === rootMapPath;
+                const mapLock = locks
+                  ? resolveFileEditability({
+                      role: null,
+                      userId: currentUserId,
+                      filePath: map.path,
+                      locks,
+                    })
+                  : null;
+                const heldByMe = mapLock?.state === 'owned';
+                const heldByOther = mapLock?.state === 'locked-by-other';
+                const locked = heldByMe || heldByOther;
+                const lockHolder =
+                  mapLock?.lock?.userName ?? mapLock?.lock?.userId ?? '';
+                const dirty = dirtyPaths?.has(map.path) ?? false;
                 return (
                   <button
                     key={map.path}
@@ -137,11 +164,33 @@ export function RootMapSwitcher({
                             aria-label={t('mapTree.defaultRootMapActive')}
                           />
                         ) : null}
+                        {dirty ? (
+                          <span
+                            data-testid="map-dirty-dot"
+                            className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"
+                            title={t('mapTree.dirtyTooltip')}
+                            aria-label={t('mapTree.dirtyTooltip')}
+                          />
+                        ) : null}
                       </span>
                       <span className="block truncate font-mono text-[10px] text-slate-400">
                         {map.path}
                       </span>
                     </span>
+                    {locked ? (
+                      <Lock
+                        data-testid="map-lock-badge"
+                        data-lock-state={mapLock?.state}
+                        className={`h-3 w-3 shrink-0 ${
+                          heldByMe ? 'text-emerald-600' : 'text-rose-500'
+                        }`}
+                        aria-label={
+                          heldByMe
+                            ? t('mapTree.lock.statusOwned')
+                            : t('mapTree.lock.statusLocked', { user: lockHolder })
+                        }
+                      />
+                    ) : null}
                     {map.topicrefCount > 0 ? (
                       <span className="shrink-0 text-[10px] tabular-nums text-slate-400">
                         {map.topicrefCount}

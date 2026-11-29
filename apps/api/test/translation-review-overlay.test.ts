@@ -1786,3 +1786,108 @@ describe('root map — new language translation flow', () => {
     expect(jobCount(fixture.dbPath)).toBe(1);
   }, 60_000);
 });
+
+/* -------------------------------------------------------------------------- */
+/* Phase 17: approved-draft watermarks and superseded proposals                */
+/* -------------------------------------------------------------------------- */
+
+describe('Phase 17 — check-in watermarks and superseded proposals', () => {
+  it('pins the source watermark to the item commit when the source moved on before check-in', async () => {
+    const model = translationModel();
+    const { fixture, app } = boot(model.factory);
+    const source = await createSourceManual(app);
+    const link = await createLink(app, source.id);
+    const c1 = git(source.rootDir, 'rev-parse HEAD');
+
+    const snapshot = await runJob(app, link.id, [TASK]);
+    const item = snapshot.items[0]!;
+    expect(item.status).toBe('ready_for_review');
+    expect(
+      sqliteRows<{ source_commit: string | null }>(
+        fixture.dbPath,
+        'select source_commit from translation_items where id = ?',
+        [item.id],
+      )[0]?.source_commit,
+    ).toBe(c1);
+
+    const applied = await applyDraft(app, item.id);
+    expect(applied.statusCode).toBe(200);
+    expect((applied.json() as { item: JobItem }).item.status).toBe('approved_draft');
+
+    // C2 rewrites the very topic the proposal was built from, before the draft is committed.
+    writeFileSync(
+      path.join(source.rootDir, TASK),
+      TASK_SOURCE.replace('Download the installer package.', 'Download the signed installer package.'),
+      'utf8',
+    );
+    commitAll(source.rootDir, 'docs: clarify download step');
+    const c2 = git(source.rootDir, 'rev-parse HEAD');
+    expect(c2).not.toBe(c1);
+
+    const batch = await app.inject({
+      method: 'POST',
+      url: `/api/translation/links/${link.id}/batch-checkin`,
+      headers: WRITER_A,
+      payload: { message: '翻译：安装任务' },
+    });
+    expect(batch.statusCode).toBe(200);
+    const result = batch.json() as { checkedInPaths: string[]; syncedFiles: string[] };
+    expect(result.checkedInPaths).toContain(TASK);
+    // The committed translation corresponds to C1, never to the source HEAD it never saw.
+    expect(result.syncedFiles).not.toContain(TASK);
+
+    const state = sqliteRows<{
+      status: string;
+      last_source_commit: string | null;
+      last_source_blob_hash: string | null;
+    }>(
+      fixture.dbPath,
+      'select status, last_source_commit, last_source_blob_hash from translation_file_states where link_id = ? and source_path = ?',
+      [link.id, TASK],
+    );
+    expect(state).toHaveLength(1);
+    expect(state[0]!.status).toBe('outdated');
+    expect(state[0]!.last_source_commit).toBe(c1);
+    expect(state[0]!.last_source_blob_hash).toBe(git(source.rootDir, `rev-parse ${c1}:${TASK}`));
+    expect(state[0]!.last_source_blob_hash).not.toBe(git(source.rootDir, `rev-parse ${c2}:${TASK}`));
+
+    // The reviewer's work is still recorded as checked in, not silently dropped.
+    expect(
+      sqliteRows<{ status: string }>(
+        fixture.dbPath,
+        'select status from translation_items where id = ?',
+        [item.id],
+      )[0]?.status,
+    ).toBe('checked_in');
+    expect(porcelain(link.targetManual.rootDir)).toBe('');
+  }, 90_000);
+
+  it('cancels a lingering ready_for_review proposal when the same file is enqueued again', async () => {
+    const model = translationModel();
+    const { fixture, app } = boot(model.factory);
+    const source = await createSourceManual(app);
+    const link = await createLink(app, source.id);
+
+    const first = await runJob(app, link.id, [TASK]);
+    const firstItem = first.items[0]!;
+    expect(firstItem.status).toBe('ready_for_review');
+
+    const second = await runJob(app, link.id, [TASK]);
+    const secondItem = second.items[0]!;
+    expect(secondItem.status).toBe('ready_for_review');
+    expect(secondItem.id).not.toBe(firstItem.id);
+
+    const rows = sqliteRows<{ id: string; status: string }>(
+      fixture.dbPath,
+      'select id, status from translation_items where link_id = ? order by updated_at, rowid',
+      [link.id],
+    );
+    expect(rows).toHaveLength(2);
+    // The superseded proposal is retired inside the enqueue transaction.
+    expect(rows.find((row) => row.id === firstItem.id)?.status).toBe('cancelled');
+    expect(rows.find((row) => row.id === secondItem.id)?.status).toBe('ready_for_review');
+
+    const states = await fileStates(app, link.id);
+    expect(states.find((file) => file.sourcePath === TASK)?.status).toBe('in_review');
+  }, 90_000);
+});

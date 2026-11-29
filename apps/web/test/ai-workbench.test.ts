@@ -310,10 +310,21 @@ describe('Phase 6 AI apply guard', () => {
     workspaceMode: 'api' as const,
   };
 
-  it('lets admins apply directly', () => {
+  it('lets admins apply directly once they hold the check-out', () => {
     expect(
-      resolveAiApplyMode({ ...base, role: 'admin', userId: 'u-admin' }),
+      resolveAiApplyMode({
+        ...base,
+        role: 'admin',
+        userId: 'u-admin',
+        locks: [{ filePath: 'topics/intro.dita', userId: 'u-admin', userName: '管理员' }],
+      }),
     ).toBe('apply');
+  });
+
+  it('requires an unlocked admin to check out first', () => {
+    expect(resolveAiApplyMode({ ...base, role: 'admin', userId: 'u-admin' })).toBe(
+      'checkout-and-apply',
+    );
   });
 
   it('lets the lock owner apply directly', () => {

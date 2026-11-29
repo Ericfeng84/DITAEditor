@@ -32,6 +32,8 @@ export type {
 } from './types.js';
 
 export {
+  MAP_STRUCTURAL_ATTRIBUTES,
+  computeMapStructuralSignature,
   computeTranslatableDocumentFingerprint,
   extractPlainText,
   extractTranslatableSegments,

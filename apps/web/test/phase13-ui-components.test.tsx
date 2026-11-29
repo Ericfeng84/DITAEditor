@@ -337,6 +337,80 @@ describe('Phase 13 UI components SSR invariants', () => {
     expect(writerHtml).toContain('v1.0');
   });
 
+  it('LockStatusBar asks an admin to check out a free file first', () => {
+    const editability = resolveFileEditability({
+      role: 'admin',
+      userId: ADMIN.id,
+      filePath: TOPIC_PATH,
+      locks: [],
+    });
+    // Admins follow the writer check-out gate: a free file is not editable and holds no lock.
+    expect(editability.state).toBe('unlocked');
+    expect(editability.editable).toBe(false);
+    expect(editability.canForceUnlock).toBe(false);
+    const html = renderToStaticMarkup(
+      React.createElement(LockStatusBar, {
+        filePath: TOPIC_PATH,
+        editability,
+        lock: null,
+        busy: false,
+        canCheckin: false,
+        onCheckout: () => undefined,
+        onRelease: () => undefined,
+        onCancelCheckout: () => undefined,
+        onOpenCheckin: () => undefined,
+        onForceUnlock: () => undefined,
+      }),
+    );
+    expect(html).toContain(ssrT('lock.checkout'));
+    expect(html).toContain(ssrT('lock.state.unlocked'));
+    // An admin on a free file must not be offered owner verbs or force unlock.
+    expect(html).not.toContain(ssrT('lock.checkin'));
+    expect(html).not.toContain(ssrT('lock.cancelCheckout'));
+    expect(html).not.toContain(ssrT('lock.release'));
+    expect(html).not.toContain(ssrT('lock.force'));
+    // No lock held: open padlock, not the closed one.
+    expect(html).toContain('lucide-lock-open');
+  });
+
+  it('LockStatusBar offers Check In / Cancel Check-out / Release to an admin holding a lock', () => {
+    const lock = makeLock(TOPIC_PATH, ADMIN);
+    const editability = resolveFileEditability({
+      role: 'admin',
+      userId: ADMIN.id,
+      filePath: TOPIC_PATH,
+      locks: [lock],
+    });
+    // An admin's own check-out is an ordinary owned lock now.
+    expect(editability.state).toBe('owned');
+    expect(editability.editable).toBe(true);
+    expect(editability.canForceUnlock).toBe(false);
+    const html = renderToStaticMarkup(
+      React.createElement(LockStatusBar, {
+        filePath: TOPIC_PATH,
+        editability,
+        lock,
+        busy: false,
+        canCheckin: false,
+        onCheckout: () => undefined,
+        onRelease: () => undefined,
+        onCancelCheckout: () => undefined,
+        onOpenCheckin: () => undefined,
+        onForceUnlock: () => undefined,
+      }),
+    );
+    expect(html).toContain(ssrT('lock.checkin'));
+    expect(html).toContain(ssrT('lock.cancelCheckout'));
+    expect(html).toContain(ssrT('lock.release'));
+    // Holding the lock means no second check-out and no force unlock.
+    expect(html).not.toContain(ssrT('lock.checkout'));
+    expect(html).not.toContain(ssrT('lock.force'));
+    // `canCheckin={false}` still disables check-in and explains why.
+    expect(html).toContain(ssrT('lock.checkinDisabled'));
+    // Locked state: closed padlock in the status icon.
+    expect(html).not.toContain('lucide-lock-open');
+  });
+
   it('LockStatusBar shows Force Unlock for admin on another user lock instead of direct edit', () => {
     const lock = makeLock(TOPIC_PATH, USER_A);
     const editability = resolveFileEditability({
@@ -345,6 +419,9 @@ describe('Phase 13 UI components SSR invariants', () => {
       filePath: TOPIC_PATH,
       locks: [lock],
     });
+    expect(editability.state).toBe('locked-by-other');
+    expect(editability.editable).toBe(false);
+    expect(editability.canForceUnlock).toBe(true);
     const html = renderToStaticMarkup(
       React.createElement(LockStatusBar, {
         filePath: TOPIC_PATH,

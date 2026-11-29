@@ -205,6 +205,8 @@ export class IncrementalSyncService {
   private readonly registry: ManualRegistryService;
   private readonly locks: LockService;
   private readonly drafts: DraftService;
+  /** `git ls-tree` memo keyed by `workDir\u0000commit` (commit trees are immutable). */
+  private readonly treeHashCache = new Map<string, Promise<Map<string, string>>>();
 
   constructor(options: IncrementalSyncServiceOptions) {
     this.db = options.db;
@@ -241,6 +243,79 @@ export class IncrementalSyncService {
   private async treeHashes(workDir: string): Promise<Map<string, string>> {
     const files = await this.git.listTreeFiles(workDir, 'HEAD');
     return new Map(files.map((file) => [file.path, file.blobHash]));
+  }
+
+  /** Blob hashes of a worktree at an arbitrary revision, memoized per commit. */
+  private async treeHashesAt(workDir: string, commit: string): Promise<Map<string, string>> {
+    const key = `${workDir}\u0000${commit}`;
+    const cached = this.treeHashCache.get(key);
+    if (cached) return await cached;
+    if (this.treeHashCache.size >= 64) this.treeHashCache.clear();
+    const pending = this.git
+      .listTreeFiles(workDir, commit)
+      .then((files) => new Map(files.map((file) => [file.path, file.blobHash])));
+    this.treeHashCache.set(key, pending);
+    // Never memoize a failure: a transient Git error must not poison the revision.
+    pending.catch(() => this.treeHashCache.delete(key));
+    return await pending;
+  }
+
+  /** Blob hash of one path at `commit`; `null` when the file did not exist there. */
+  private async blobHashAt(
+    workDir: string,
+    commit: string,
+    filePath: string,
+  ): Promise<string | null> {
+    try {
+      const hashes = await this.treeHashesAt(workDir, commit);
+      return hashes.get(filePath) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Translatable fingerprint of one file at `commit`; `null` when unreadable/missing. */
+  private async fingerprintAt(
+    workDir: string,
+    commit: string,
+    filePath: string,
+  ): Promise<string | null> {
+    try {
+      const content = await this.git.fileAtRevision(workDir, commit, filePath);
+      return content ? computeTranslatableDocumentFingerprint(content) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Phase 17 — has a `ready_for_review` proposal been overtaken by its own source?
+   *
+   * A proposal built from `S1` keeps the file `in_review` no matter what `S2` does. When the source
+   * blob (and, for XML, the translatable fingerprint) moved on, the item is stale: it must be
+   * cancelled so the scan can report `outdated` instead of masking the upstream edit. `in_review`
+   * and `approved_draft` items always belong to a human and are never touched here.
+   */
+  private async isStaleReadyForReviewItem(input: {
+    workDir: string;
+    sourceHead: string;
+    activeItem: TranslationItemRow | null;
+    sourcePath: string;
+    isXml: boolean;
+    headBlobHash: string;
+    headFingerprint: string | null;
+  }): Promise<boolean> {
+    const { activeItem } = input;
+    if (!activeItem || activeItem.status !== 'ready_for_review') return false;
+    const pivot = activeItem.sourceCommit;
+    if (!pivot || pivot === input.sourceHead) return false;
+    const itemBlob = await this.blobHashAt(input.workDir, pivot, input.sourcePath);
+    if (itemBlob === null || itemBlob === input.headBlobHash) return false;
+    // A binary/asset never has a fingerprint to compare: a changed blob is the whole story.
+    if (!input.isXml || !input.headFingerprint) return true;
+    const pivotFingerprint = await this.fingerprintAt(input.workDir, pivot, input.sourcePath);
+    if (pivotFingerprint === null) return true;
+    return pivotFingerprint !== input.headFingerprint;
   }
 
   /** Active workflow items for a link, newest first, keyed by source path. */
@@ -398,6 +473,7 @@ export class IncrementalSyncService {
     const activeByPath = this.loadActiveItems(linkId);
     const now = Date.now();
     const computed: ComputedFileState[] = [];
+    const cancelledItemIds: string[] = [];
     const consumedRowIds = new Set<string>();
     const currentPaths = new Set<string>();
     let createdCount = 0;
@@ -456,7 +532,20 @@ export class IncrementalSyncService {
       }
 
       const activeItem = activeByPath.get(sourcePath) ?? null;
-      const activeStatus = activeItem ? fileStatusForItemStatus(activeItem.status) : null;
+      // Phase 17: cancel a proposal that its own source has overtaken, so `activeStatus` no longer
+      // masks the upstream change. The status write is applied in the same transaction as the scan.
+      const staleReviewItem = await this.isStaleReadyForReviewItem({
+        workDir: source.workDir,
+        sourceHead,
+        activeItem,
+        sourcePath,
+        isXml,
+        headBlobHash: sourceBlobHash,
+        headFingerprint: fingerprint,
+      });
+      if (staleReviewItem && activeItem) cancelledItemIds.push(activeItem.id);
+      const effectiveItem = staleReviewItem ? null : activeItem;
+      const activeStatus = effectiveItem ? fileStatusForItemStatus(effectiveItem.status) : null;
 
       let status: TranslationFileStatus;
       if (activeStatus) {
@@ -486,6 +575,11 @@ export class IncrementalSyncService {
         lastTargetBlobHash = targetBlobHash;
       } else if (previous.lastSourceBlobHash === sourceBlobHash) {
         status = 'synced';
+        // Phase 17 upgrade path: rows written before the map-structural signature existed carry a
+        // fingerprint the current algorithm would never produce. Refreshing it on the (still
+        // truthful) `synced` verdict keeps the next metadata-only edit `outdated_metadata_only`
+        // instead of a false `outdated`.
+        if (fingerprint) lastSourceTranslatableHash = fingerprint;
       } else if (
         fingerprint &&
         previous.lastSourceTranslatableHash &&
@@ -558,6 +652,14 @@ export class IncrementalSyncService {
     }
 
     this.db.transaction((tx) => {
+      // Phase 17: stale `ready_for_review` proposals are retired together with the states that
+      // replaced them — a failed scan must not leave a cancelled item next to an unmoved status.
+      for (const itemId of cancelledItemIds) {
+        tx.update(translationItems)
+          .set({ status: 'cancelled', updatedAt: now })
+          .where(eq(translationItems.id, itemId))
+          .run();
+      }
       for (const entry of computed) {
         if (entry.created) {
           tx.insert(translationFileStates).values(entry.row).run();

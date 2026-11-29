@@ -10,7 +10,7 @@
 
 | 文档 | 说明 |
 | :--- | :--- |
-| [architecture-and-plan.md](./architecture-and-plan.md) | **总架构基线与实施路线图**：系统总体架构、核心难点攻关、技术选型矩阵与 Phase 0–16 演进记录 |
+| [architecture-and-plan.md](./architecture-and-plan.md) | **总架构基线与实施路线图**：系统总体架构、核心难点攻关、技术选型矩阵与 Phase 0–17 演进记录 |
 | [design/versioning-model.md](./design/versioning-model.md) | **版本管理与并发协作模型（现状）**：Git 干净基线 + 个人草稿叠加层、独占锁、签入、合并、回滚与发布溯源 |
 | [design/dita-authoring-compliance.md](./design/dita-authoring-compliance.md) | **DITA 1.3 结构化写作合规实现**：规则单一来源、引导式插入与三处同源结构诊断 |
 | [design/content-reuse-workflow.md](./design/content-reuse-workflow.md) | **内容复用工作流设计**：Warehouse 复用仓库、新建/提取复用片段与全入口插入闭环 |
@@ -48,7 +48,7 @@
 
 ## 五、阶段规划与专项方案归档
 
-位于 [`plans/`](./plans/)，记录各阶段落地前的详细设计蓝图与专项方案。其中 Phase 6–16 **均已实现**（细节演进以源码与上方「现行架构与设计」为准）：
+位于 [`plans/`](./plans/)，记录各阶段落地前的详细设计蓝图与专项方案。其中 Phase 6–17 **均已实现**（细节演进以源码与上方「现行架构与设计」为准）：
 
 | 文档 | 状态 | 覆盖范围 |
 | :--- | :--- | :--- |
@@ -68,3 +68,4 @@
 | [plans/phase16-translation-center-ux.md](./plans/phase16-translation-center-ux.md) | ✅ 已实现 | Phase 16 补充方案：翻译中心场景化工作流重构、图资/结构变动闭环与编辑器 UI 风格统一 |
 | [plans/phase16-translation-dual-ai-qa-strict.md](./plans/phase16-translation-dual-ai-qa-strict.md) | ✅ 已实现 | Phase 16 补充方案：翻译双 AI 独立审查、QA 自动修复、审查模型配置与整批 DITA-OT 严格校验闭环 |
 | [plans/phase16-translation-lineage.md](./plans/phase16-translation-lineage.md) | ✅ 已实现 | Phase 16 补充方案：多级翻译血缘（树形/分支本地化链路）、全家族查询、下游签入重扫与左侧血缘树 UI |
+| [plans/phase17-map-checkout-and-translation-sync.md](./plans/phase17-map-checkout-and-translation-sync.md) | ✅ 已实现 | Phase 17：Map 文件显式签出/签入闭环与翻译中心 Map 结构同步修复 |

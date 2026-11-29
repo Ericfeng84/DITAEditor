@@ -746,6 +746,34 @@ describe('Phase 13 git-store actions & API contract alignment', () => {
     expect(guard.reason).toBe('locked-by-other');
     expect(guard.message).toContain(USER_A.displayName);
   });
+
+  it('checks the file out in ensureFileCheckedOut when an admin holds no lock', async () => {
+    const requests: string[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      requests.push(`${method} ${url}`);
+      const reply = (payload: unknown, status = 200) =>
+        new Response(JSON.stringify(payload), {
+          status,
+          headers: { 'content-type': 'application/json' },
+        });
+      if (url === '/api/locks/checkout' && method === 'POST') {
+        return reply({ lock: makeLock(TOPIC_PATH, ADMIN) });
+      }
+      return reply({});
+    });
+
+    useGitStore.setState({ currentUser: ADMIN, projectId: 'manual-1', locks: [] });
+
+    const guard = await ensureFileCheckedOut(TOPIC_PATH);
+    // Admins no longer bypass the gate: the guard takes a real check-out and reports ownership.
+    expect(requests).toContain('POST /api/locks/checkout');
+    expect(guard.ok).toBe(true);
+    expect(guard.reason).toBe('owned');
+    expect(guard.lock?.userId).toBe(ADMIN.id);
+    expect(guard.lock?.filePath).toBe(TOPIC_PATH);
+  });
 });
 
 describe('Phase 13 publish-store source modes & traceability', () => {

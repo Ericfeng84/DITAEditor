@@ -34,14 +34,18 @@ export interface ResolveAiApplyModeInput {
 
 /**
  * Decide how an AI proposal may reach the editor buffer. The offline demo has no server
- * locks, admins and owners apply directly, an unlocked writer gets a checkout step, and
+ * locks, an owner applies directly, an unlocked writer or admin gets a checkout step, and
  * viewers / files locked by someone else stay preview-only (contract §4).
  */
 export function resolveAiApplyMode(input: ResolveAiApplyModeInput): AiApplyMode {
   if (input.workspaceMode === 'memory') return 'apply';
   const editability = resolveFileEditability(input);
   if (editability.state === 'admin' || editability.state === 'owned') return 'apply';
-  if (editability.state === 'unlocked' && input.role === 'writer' && input.filePath) {
+  if (
+    editability.state === 'unlocked' &&
+    (input.role === 'writer' || input.role === 'admin') &&
+    input.filePath
+  ) {
     return 'checkout-and-apply';
   }
   return 'preview-only';

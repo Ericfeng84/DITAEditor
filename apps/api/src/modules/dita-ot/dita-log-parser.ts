@@ -24,12 +24,23 @@ export interface ParseDitaLogOptions {
   fallbackPath?: string;
 }
 
-const DITA_FILE = String.raw`[^\s:<>"']+?\.(?:dita|ditamap|ditaval|xml)`;
+const DITA_FILE = String.raw`[^\s:<>"']+?\.(?:dita|ditamap|bookmap|ditaval|xml)`;
+/** Absolute-ish file token: optional `file:` URL or Windows drive prefix. */
+const DITA_PATH_TOKEN = String.raw`((?:file:\/{0,3})?(?:[A-Za-z]:[\\/])?${DITA_FILE})`;
 const LOCATION_PATTERNS: RegExp[] = [
   new RegExp(String.raw`(${DITA_FILE})\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)`, 'i'),
   new RegExp(String.raw`(${DITA_FILE})["']?\s*,?\s+line\s+(\d+)(?:\s*(?:,|:)?\s*(?:column\s*)?(\d+))?`, 'i'),
-  new RegExp(String.raw`((?:file:\/{0,3})?(?:[A-Za-z]:[\\/])?${DITA_FILE}):(\d+)(?::(\d+))?`, 'i'),
+  new RegExp(String.raw`${DITA_PATH_TOKEN}:(\d+)(?::(\d+))?`, 'i'),
+  // Java `SAXParseException`: `systemId: file:/tmp/a.dita; lineNumber: 12; columnNumber: 5`
+  new RegExp(
+    String.raw`systemId:\s*${DITA_PATH_TOKEN}\s*;\s*lineNumber:\s*(\d+)(?:\s*;\s*columnNumber:\s*(\d+))?`,
+    'i',
+  ),
 ];
+/** Path token used to recover a file from a standalone diagnostic message. */
+const DITA_PATH_IN_MESSAGE = new RegExp(DITA_PATH_TOKEN, 'i');
+/** DITA-OT wrappers that only introduce the real diagnostics that follow them. */
+const GENERIC_WRAPPER_CODES = new Set(['DOTJ012F', 'DOTJ013E']);
 const CODE_PATTERN = /\[((?:DOT)[A-Z0-9]*?[EWIF])\](?:\[(ERROR|WARN|WARNING|INFO|FATAL)\])?/;
 const SEVERITY_PATTERN = /\b(ERROR|WARN(?:ING)?|FATAL|SEVERE)\b/i;
 
@@ -174,6 +185,24 @@ export function parseDitaLog(
   let pending: PendingHeader | null = null;
   // A function boundary keeps TypeScript from over-narrowing `pending` across loop iterations.
   const readPending = (): PendingHeader | null => pending;
+  // Standalone diagnostics have no location of their own: reuse any DITA path in the message and
+  // fall back to the caller's file, keeping `line: 0, column: 0` like `fallbackDitaDiagnostic`.
+  const pushStandalone = (header: PendingHeader): void => {
+    const extracted = DITA_PATH_IN_MESSAGE.exec(header.message)?.[1] ?? '';
+    const filePath = normalizeDitaPath(
+      extracted || (options.fallbackPath ?? ''),
+      roots,
+    );
+    diagnostics.push({
+      id: `${filePath}:0:0:${header.code ?? 'dita-ot'}`,
+      filePath,
+      line: 0,
+      column: 0,
+      severity: header.severity,
+      message: header.message || 'DITA-OT validation error',
+      code: header.code,
+    });
+  };
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
@@ -208,12 +237,19 @@ export function parseDitaLog(
     }
 
     if (code || SEVERITY_PATTERN.test(line) || /^Cause:\s/i.test(line)) {
-      const effectiveSeverity: 'error' | 'warning' = severity ?? previous?.severity ?? 'error';
-      const message = extractMessage(line, null, previous?.message);
+      const header = readPending();
+      const startsCause = /^Cause:\s/i.test(line);
+      // A new `[DOT...]` header (not a `Cause:` continuation) means the previous header will never
+      // receive a location line: keep it as a standalone diagnostic instead of dropping it.
+      const flushed = Boolean(code && !startsCause && header?.code);
+      if (flushed && header) pushStandalone(header);
+      const inherited = flushed ? null : header;
+      const effectiveSeverity: 'error' | 'warning' = severity ?? inherited?.severity ?? 'error';
+      const message = extractMessage(line, null, inherited?.message);
       // Keep the header so the next line (which usually carries the location) can attach it.
       pending = {
         severity: effectiveSeverity,
-        code: code ?? previous?.code,
+        code: code ?? inherited?.code,
         message,
       };
       continue;
@@ -226,6 +262,13 @@ export function parseDitaLog(
 
   // A parser error that never received a location is still useful, but only when it is the
   // only signal. Callers add a generic fallback diagnostic when the build failed silently.
+  const trailing = readPending();
+  if (
+    trailing?.code &&
+    !(GENERIC_WRAPPER_CODES.has(trailing.code) && diagnostics.length > 0)
+  ) {
+    pushStandalone(trailing);
+  }
   return uniqueDiagnostics(diagnostics);
 }
 

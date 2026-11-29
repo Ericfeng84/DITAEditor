@@ -116,6 +116,9 @@ export function registerStrictValidationRoutes(
         runtimeOptions: options.runtime,
         timeoutMs: options.timeoutMs,
         locale: resolveRequestLocale(req),
+        // A UI validation report must list every broken file, not just the first one DITA-OT hits.
+        // The validator still fails fast: it re-runs the failed batch in `lax` mode and merges both.
+        collectAllErrors: true,
       });
       if (!result.available) {
         throw httpError(503, 'validate.noCliShort', undefined, {

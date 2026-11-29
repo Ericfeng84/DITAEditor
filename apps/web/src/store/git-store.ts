@@ -835,9 +835,7 @@ async function runLockGuard(path: string): Promise<LockGuardResult> {
           : t('lock.checkedOutByOther', { user: holder.userName || holder.userId }),
     };
   }
-  if (currentUser.role === 'admin') {
-    return { ok: true, reason: 'admin', lock: null, message: '' };
-  }
+  // Admins no longer bypass the check-out gate: they take a real check-out just like writers.
   if (currentUser.role === 'viewer') {
     return {
       ok: false,

@@ -13,6 +13,8 @@ export const enCollab = {
   'lock.checkinTitle': 'Review the diff and commit to local Git',
   'lock.checkinDisabled': 'This file has no changes to commit',
   'lock.checkin': 'Check In…',
+  // Compact label shown next to the lock icon on the inline sub-header trigger.
+  'lock.checkinShort': 'Check In',
   'lock.cancelTitle': 'Cancel the check-out and roll back to HEAD',
   'lock.cancelCheckout': 'Cancel Check-out',
   'lock.releaseTitle': 'Release the lock but keep workspace changes',

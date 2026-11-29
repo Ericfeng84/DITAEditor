@@ -11,6 +11,7 @@ import {
   FolderOpen,
   FolderPlus,
   Image as ImageIcon,
+  Lock,
   Network,
   Pencil,
   Search,
@@ -18,6 +19,8 @@ import {
   Users,
 } from 'lucide-react';
 import type { WorkspaceFileNode, WorkspaceMapSummary } from '../services/workspace-api';
+import type { FileLock } from '../services/git-api';
+import { describeLock } from '../services/lock-helpers';
 import { useI18n } from '../i18n/index.js';
 
 export interface FileExplorerPanelProps {
@@ -42,6 +45,12 @@ export interface FileExplorerPanelProps {
   assignmentBadges?: Record<string, AssignmentBadge>;
   /** Phase 10: opens the delegate dialog for this topic (admin/writer, api mode only). */
   onDelegateTopic?: (path: string) => void;
+  /**
+   * Phase 17 — who holds a check-out, so the Files tab can flag `.ditamap` / `.dita` entries that
+   * are held by somebody else before the author clicks them. Omitted in the offline demo.
+   */
+  locks?: readonly FileLock[];
+  currentUserId?: string | null;
 }
 
 export interface AssignmentBadge {
@@ -113,6 +122,8 @@ export function FileExplorerPanel({
   onDeleteFile,
   assignmentBadges,
   onDelegateTopic,
+  locks,
+  currentUserId = null,
 }: FileExplorerPanelProps) {
   const { t } = useI18n();
   const [search, setSearch] = useState('');
@@ -179,6 +190,10 @@ export function FileExplorerPanel({
     const isRootMap = activeRootMapPath === node.path;
     const isMap = node.kind === 'ditamap';
     const titleHint = topicTitles[node.path];
+    // Only lockable documents get a badge: folders, images and `.ditaval` are not checked out.
+    const lockable = isMap || node.kind === 'topic';
+    const lock = lockable ? (locks?.find((item) => item.filePath === node.path) ?? null) : null;
+    const lockOwnedByMe = lock !== null && lock.userId === currentUserId;
 
     if (renamingPath === node.path) {
       return (
@@ -239,6 +254,20 @@ export function FileExplorerPanel({
           >
             {t('files.setRoot')}
           </button>
+        ) : null}
+
+        {lock ? (
+          <span
+            data-testid="file-lock-badge"
+            data-lock-owner={lockOwnedByMe ? 'me' : 'other'}
+            title={describeLock(lock, currentUserId)}
+            aria-label={describeLock(lock, currentUserId)}
+            className={`inline-flex shrink-0 items-center rounded px-0.5 ${
+              lockOwnedByMe ? 'text-emerald-600' : 'text-rose-500'
+            }`}
+          >
+            <Lock className="h-3 w-3" aria-hidden="true" />
+          </span>
         ) : null}
 
         {assignmentBadges?.[node.path] ? (

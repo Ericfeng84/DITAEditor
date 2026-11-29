@@ -13,6 +13,8 @@ export const zhCNCollab = {
   'lock.checkinTitle': '预览差异并提交本地 Git',
   'lock.checkinDisabled': '当前文件没有需要提交的改动',
   'lock.checkin': '签入…',
+  // Compact label shown next to the lock icon on the inline sub-header trigger.
+  'lock.checkinShort': '签入',
   'lock.cancelTitle': '取消检出并回滚到 HEAD 版本',
   'lock.cancelCheckout': '取消检出',
   'lock.releaseTitle': '仅释放锁，保留工作区改动',

@@ -24,14 +24,16 @@ fi
 input=""
 format="html5"
 output=""
+mode="strict"
 for arg in "$@"; do
   case "$arg" in
     --input=*) input="\${arg#--input=}" ;;
     --format=*) format="\${arg#--format=}" ;;
     --output=*) output="\${arg#--output=}" ;;
+    --processing-mode=*) mode="\${arg#--processing-mode=}" ;;
   esac
 done
-echo "fake-dita: input=$input format=$format"
+echo "fake-dita: input=$input format=$format mode=$mode"
 echo "fake-dita: validating with DITA 1.3 DTD/RNG"
 if grep -q "CONKEY" "$input" 2>/dev/null; then
   echo "Error: $input:4:9: [DOTJ046E] The @conkeyref attribute value 'missing/key' cannot be resolved." >&2
@@ -39,6 +41,9 @@ fi
 if grep -q "DITA_STALE" "$input" 2>/dev/null; then
   echo "[DOTJ013E][ERROR] Failed to parse input" >&2
   echo "$input:12:5: [DOTX0120E][ERROR] Element \\"foo\\" not allowed. DITA_STALE" >&2
+  if [ "$mode" = "lax" ]; then
+    echo "$(dirname "$input")/later-broken.dita:7:2: [DOTX0220E][ERROR] Cannot find the link target 'missing-topic.dita'." >&2
+  fi
   exit 1
 fi
 mkdir -p "$output"
@@ -177,6 +182,61 @@ describe('DITA-OT log parser', () => {
     });
     expect(diagnostic?.message).toContain('Element type "acme-tag" must be declared');
   });
+
+  it('parses .bookmap paths reported by DITA-OT', () => {
+    const [diagnostic] = parseDitaLog(
+      'maps/product.bookmap:4:2: [DOTX0120E][ERROR] Element "foo" not allowed.',
+      { roots: [{ absolute: '/tmp/proj', displayPrefix: '' }] },
+    );
+    expect(diagnostic).toMatchObject({
+      filePath: 'maps/product.bookmap',
+      line: 4,
+      column: 2,
+      severity: 'error',
+      code: 'DOTX0120E',
+    });
+  });
+
+  it('parses Java SAXParseException systemId/lineNumber/columnNumber locations', () => {
+    const [diagnostic] = parseDitaLog(
+      'org.xml.sax.SAXParseException; systemId: file:/tmp/proj/topics/a.dita; lineNumber: 12; columnNumber: 5; The element type "bad" must be terminated.',
+      { roots: [{ absolute: '/tmp/proj', displayPrefix: '' }] },
+    );
+    expect(diagnostic).toMatchObject({
+      filePath: 'topics/a.dita',
+      line: 12,
+      column: 5,
+      severity: 'error',
+    });
+    expect(diagnostic?.message).toContain('must be terminated');
+  });
+
+  it('keeps standalone [DOT...] diagnostics that never receive a location line', () => {
+    const diagnostics = parseDitaLog(
+      [
+        "[DOTX0220E][ERROR] Cannot find the link target 'missing.dita'",
+        "[DOTX0300W][WARN] Unresolved key reference 'prod_name'",
+        '[DOTJ013E][ERROR] Failed to parse input',
+      ].join('\n'),
+      { fallbackPath: 'topics/orphan.dita' },
+    );
+
+    expect(diagnostics).toHaveLength(2);
+    expect(diagnostics[0]).toMatchObject({
+      filePath: 'missing.dita',
+      line: 0,
+      column: 0,
+      severity: 'error',
+      code: 'DOTX0220E',
+    });
+    expect(diagnostics[1]).toMatchObject({
+      filePath: 'topics/orphan.dita',
+      line: 0,
+      column: 0,
+      severity: 'warning',
+      code: 'DOTX0300W',
+    });
+  });
 });
 
 describe('Phase 5 DITA-OT validation and publishing', () => {
@@ -263,6 +323,48 @@ describe('Phase 5 DITA-OT validation and publishing', () => {
     expect(viewerRun.json().ok).toBe(true);
 
     await app.close();
+  });
+
+  it('reports every error when DITA-OT strict stops on the first one', async () => {
+    const fixture = createFixture();
+    writeFileSync(
+      path.join(fixture.projectDir, 'concepts', 'broken-topic.dita'),
+      '<?xml version="1.0" encoding="UTF-8"?>\n<topic id="broken"><title>Broken</title><foo>DITA_STALE</foo></topic>\n',
+      'utf8',
+    );
+    const app = createApp(fixture);
+    await app.ready();
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/validate/strict',
+        headers: WRITER,
+        payload: { paths: ['concepts/broken-topic.dita'] },
+      });
+
+      expect(response.statusCode).toBe(200);
+      const body = response.json();
+      expect(body.ok).toBe(false);
+      // The strict pass aborts on the first error; the lax follow-up reports the rest.
+      expect(body.diagnostics).toHaveLength(2);
+      expect(body.diagnostics[0]).toMatchObject({
+        filePath: 'concepts/broken-topic.dita',
+        line: 12,
+        column: 5,
+        severity: 'error',
+      });
+      expect(body.diagnostics[1]).toMatchObject({
+        filePath: 'concepts/later-broken.dita',
+        line: 7,
+        column: 2,
+        severity: 'error',
+      });
+      // Both JVM invocations are visible in the log tail for troubleshooting.
+      expect(body.logTail).toContain('--processing-mode=strict');
+      expect(body.logTail).toContain('--processing-mode=lax');
+    } finally {
+      await app.close();
+    }
   });
 
   it('keeps DITAVAL filters inside the workspace', async () => {

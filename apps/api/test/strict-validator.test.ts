@@ -34,6 +34,16 @@ let inFlight = 0;
 let maxInFlight = 0;
 let runDelayMs = 0;
 let runExitCode = 0;
+/** Per-`--processing-mode` scripted outcome, so a test can distinguish the strict and lax pulls. */
+const modeOutcomes = new Map<string, { exitCode: number; stdout?: string; stderr?: string }>();
+
+function modeOfArgs(args: string[]): string {
+  return (
+    args
+      .find((arg) => arg.startsWith('--processing-mode='))
+      ?.slice('--processing-mode='.length) ?? 'strict'
+  );
+}
 
 vi.mock('../src/modules/dita-ot/dita-runtime.js', () => ({
   detectDitaRuntime: async () => runtimeInfo,
@@ -46,12 +56,13 @@ vi.mock('../src/modules/dita-ot/dita-runtime.js', () => ({
       if (runDelayMs > 0) {
         await new Promise((resolve) => setTimeout(resolve, runDelayMs));
       }
+      const outcome = modeOutcomes.get(modeOfArgs(options.args));
       return {
-        exitCode: runExitCode,
+        exitCode: outcome?.exitCode ?? runExitCode,
         timedOut: false,
         cancelled: false,
-        stdout: '',
-        stderr: '',
+        stdout: outcome?.stdout ?? '',
+        stderr: outcome?.stderr ?? '',
         commandLine: options.command,
       };
     } finally {
@@ -87,6 +98,7 @@ beforeEach(() => {
   maxInFlight = 0;
   runDelayMs = 0;
   runExitCode = 0;
+  modeOutcomes.clear();
 });
 
 afterEach(() => {
@@ -145,6 +157,82 @@ describe('strict validator — DITA-OT invocation', () => {
     expect(result.entryPoint).toBe('wrapper.ditamap');
     expect(runCalls).toHaveLength(1);
     expect(runCalls[0]?.args[0]).toBe(`--input=${join(workDir, 'wrapper.ditamap')}`);
+  });
+});
+
+describe('strict validator — collectAllErrors', () => {
+  it('stays a single strict JVM call when the strict pass succeeds', async () => {
+    write('topic.dita');
+
+    const result = await validateStrict({
+      workDir,
+      paths: ['topic.dita'],
+      collectAllErrors: true,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.diagnostics).toEqual([]);
+    expect(runCalls).toHaveLength(1);
+    expect(modeOf(runCalls[0])).toBe('--processing-mode=strict');
+  });
+
+  it('re-runs a failed strict pass in lax mode and merges every diagnostic', async () => {
+    write('topic.dita');
+    modeOutcomes.set('strict', {
+      exitCode: 1,
+      stderr: [
+        'ERROR: concepts/a.dita:12:5: Element "foo" not allowed.',
+        'concepts/c.dita:9:1: [DOTX0120E][ERROR] Element "baz" not allowed.',
+      ].join('\n'),
+    });
+    modeOutcomes.set('lax', {
+      exitCode: 1,
+      stderr: [
+        // Same place/code as the strict error, but lax downgraded it to a warning.
+        'WARN: concepts/a.dita:12:5: Continued past element "foo" which is not allowed.',
+        // Exact duplicate of a strict diagnostic.
+        'concepts/c.dita:9:1: [DOTX0120E][ERROR] Element "baz" not allowed.',
+        // Only lax reaches this one, because strict aborted on a.dita.
+        'concepts/b.dita:3:2: [DOTX0300W][WARN] Unresolved keyref: prod_name',
+      ].join('\n'),
+    });
+
+    const result = await validateStrict({
+      workDir,
+      paths: ['topic.dita'],
+      collectAllErrors: true,
+    });
+
+    expect(modeOf(runCalls[0])).toBe('--processing-mode=strict');
+    expect(modeOf(runCalls[1])).toBe('--processing-mode=lax');
+    expect(runCalls).toHaveLength(2);
+    expect(result.ok).toBe(false);
+    expect(result.diagnostics.map((diagnostic) => `${diagnostic.filePath}:${diagnostic.line}`)).toEqual([
+      'concepts/a.dita:12',
+      'concepts/c.dita:9',
+      'concepts/b.dita:3',
+    ]);
+    expect(result.diagnostics[0]).toMatchObject({ severity: 'error', column: 5 });
+    expect(result.diagnostics[1]).toMatchObject({ code: 'DOTX0120E', severity: 'error' });
+    expect(result.diagnostics[2]).toMatchObject({ code: 'DOTX0300W', severity: 'warning' });
+    // The lax duplicate of c.dita and its downgraded warning for a.dita must not survive.
+    expect(result.diagnostics).toHaveLength(3);
+    expect(
+      result.diagnostics.some(
+        (diagnostic) => diagnostic.line === 12 && diagnostic.severity === 'warning',
+      ),
+    ).toBe(false);
+  });
+
+  it('keeps the strict pass alone when collectAllErrors is off', async () => {
+    write('topic.dita');
+    runExitCode = 1;
+
+    const result = await validateStrict({ workDir, paths: ['topic.dita'] });
+
+    expect(result.ok).toBe(false);
+    expect(runCalls).toHaveLength(1);
+    expect(modeOf(runCalls[0])).toBe('--processing-mode=strict');
   });
 });
 

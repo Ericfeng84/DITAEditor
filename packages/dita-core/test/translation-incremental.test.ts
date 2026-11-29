@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   assembleTranslatedXml,
+  computeMapStructuralSignature,
   computeTranslatableDocumentFingerprint,
   extractTranslatableSegments,
   findElementByStructuralPath,
@@ -778,5 +779,252 @@ describe('assembleTranslatedXml single inline-element unwrapping', () => {
     expect(result.warnings[0]).toContain('source element is <shortdesc>');
     expect(result.xml).toContain('<shortdesc>摘要</shortdesc>');
     expectLossless(result.xml);
+  });
+});
+
+/**
+ * Phase 17 — map structural signature.
+ *
+ * A DITA map carries almost no prose: `extractTranslatableSegments()` only sees the legacy root
+ * `@title`, `<topicmeta>` titles, `navtitle` attributes and `<keywords>`. Every *structural* edit
+ * (adding, removing or reordering a `<topicref>`, re-pointing `href`, changing `keys`/`keyscope`
+ * or the conditional-processing attributes, adding a `<keydef>`/`<reltable>`) therefore used to
+ * keep the fingerprint identical and the API classified it as `outdated_metadata_only`.
+ */
+const STRUCT_MAP = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE map PUBLIC "-//OASIS//DTD DITA Map//EN" "map.dtd">
+<map id="sm" title="Product Manual" xml:lang="en-US">
+  <topicmeta>
+    <othermeta name="owner" content="docs"/>
+  </topicmeta>
+  <topicref href="topics/install.dita" type="task" processing-role="resource-only"/>
+  <topicref href="topics/configure.dita" keys="configure"/>
+</map>`;
+
+/** Same skeleton, translated: only the root `@title` is prose, so `T0` differs in one segment. */
+const STRUCT_MAP_ZH = STRUCT_MAP.replace('title="Product Manual"', 'title="产品手册"').replace(
+  'xml:lang="en-US"',
+  'xml:lang="zh-CN"',
+);
+
+const STRUCT_MAP_EXTRA_TOPICREF = STRUCT_MAP.replace(
+  '</map>',
+  '  <topicref href="topics/retire.dita" type="task"/>\n</map>',
+);
+
+const STRUCT_MAP_ADDED_KEYDEF = STRUCT_MAP.replace(
+  '</map>',
+  '  <keydef keys="product-name" href="topics/product.dita"/>\n</map>',
+);
+
+const STRUCT_MAP_RELTABLE = STRUCT_MAP.replace(
+  '</map>',
+  '  <reltable>\n    <relrow>\n      <relcell><topicref href="topics/install.dita"/></relcell>\n      <relcell><topicref href="topics/configure.dita"/></relcell>\n    </relrow>\n  </reltable>\n</map>',
+);
+
+describe('map structural signature (Phase 17)', () => {
+  const signatureOf = (xml: string): string => {
+    const root = parseXml(xml, { position: false }).document.documentElement;
+    if (!root) throw new Error('fixture has no root element');
+    return computeMapStructuralSignature(root);
+  };
+
+  it('applies only to DITA maps and bookmaps', () => {
+    expect(signatureOf(S0)).toBe('');
+    expect(signatureOf(ATTR_MAP)).toContain('/map[0]');
+    expect(signatureOf(ATTR_MAP)).toContain('/map[0]/topichead[0]');
+    expect(signatureOf(BOOKMAP)).toContain('/bookmap[0]');
+    expect(signatureOf(BOOKMAP)).toContain('/bookmap[0]/chapter[0]');
+    // Pure function of the tree: stable across parses and independent of attribute order.
+    expect(signatureOf(ATTR_MAP)).toBe(signatureOf(ATTR_MAP));
+    expect(signatureOf(STRUCT_MAP)).toBe(
+      signatureOf(STRUCT_MAP.replace('<map id="sm" title="Product Manual" xml:lang="en-US">', '<map xml:lang="en-US" title="Product Manual" id="sm">')),
+    );
+  });
+
+  it('skips topicmeta/bookmeta subtrees so metadata edits cannot move it', () => {
+    const renamedMetadata = STRUCT_MAP.replace(
+      '<othermeta name="owner" content="docs"/>',
+      '<othermeta name="owner" content="someone-else"/>\n    <data name="d" value="v"/>',
+    );
+    expect(renamedMetadata).not.toBe(STRUCT_MAP);
+    expect(signatureOf(renamedMetadata)).toBe(signatureOf(STRUCT_MAP));
+    // `bookmeta` is the bookmap twin of `topicmeta`.
+    const bookMetaEdit = BOOKMAP.replace(
+      '<booklibrary>DITAEditor Library</booklibrary>',
+      '<booklibrary>DITAEditor Library</booklibrary>\n  <bookmeta><othermeta name="a" content="b"/></bookmeta>',
+    );
+    expect(bookMetaEdit).not.toBe(BOOKMAP);
+    expect(signatureOf(bookMetaEdit)).toBe(signatureOf(BOOKMAP));
+  });
+
+  it('records tree topology and the whitelisted structural attributes', () => {
+    const base = signatureOf(STRUCT_MAP);
+    const structural = [
+      STRUCT_MAP_EXTRA_TOPICREF,
+      STRUCT_MAP_ADDED_KEYDEF,
+      STRUCT_MAP_RELTABLE,
+      // Removal.
+      STRUCT_MAP.replace('  <topicref href="topics/configure.dita" keys="configure"/>\n', ''),
+      // Reorder (same elements, different order).
+      STRUCT_MAP.replace(
+        '  <topicref href="topics/install.dita" type="task" processing-role="resource-only"/>\n  <topicref href="topics/configure.dita" keys="configure"/>',
+        '  <topicref href="topics/configure.dita" keys="configure"/>\n  <topicref href="topics/install.dita" type="task" processing-role="resource-only"/>',
+      ),
+      // Re-pointed href.
+      STRUCT_MAP.replace('href="topics/install.dita"', 'href="topics/install-v2.dita"'),
+      // Key space / key definition attributes.
+      STRUCT_MAP.replace('keys="configure"', 'keys="configure" keyscope="product"'),
+      STRUCT_MAP.replace('href="topics/install.dita"', 'href="topics/install.dita" keyref="install"'),
+      STRUCT_MAP.replace('href="topics/install.dita"', 'href="topics/install.dita" copy-to="install-copy.dita"'),
+      // Navigation/rendering attributes.
+      STRUCT_MAP.replace(
+        'type="task" processing-role="resource-only"',
+        'type="task" processing-role="resource-only" toc="no" chunk="to-content" collection-type="family" linking="none" print="no" search="no" locktitle="yes"',
+      ),
+      // Conditional processing + delivery targeting.
+      STRUCT_MAP.replace(
+        'type="task" processing-role="resource-only"',
+        'type="task" processing-role="resource-only" audience="admin" platform="web" product="editor" props="p1" otherprops="beta"',
+      ),
+      // Conref reuse.
+      STRUCT_MAP.replace(
+        'href="topics/configure.dita" keys="configure"',
+        'conref="shared/configure.dita#configure" conrefend="shared/configure.dita#end" conaction="pushreplace"',
+      ),
+      // An empty or whitespace-only attribute value is not structural information.
+      STRUCT_MAP.replace('keys="configure"', 'keys=""'),
+    ];
+    for (const variant of structural.slice(0, -1)) {
+      expect(variant).not.toBe(STRUCT_MAP);
+      expect(signatureOf(variant)).not.toBe(base);
+    }
+    expect(signatureOf(structural.at(-1) as string)).toBe(
+      signatureOf(STRUCT_MAP.replace(' keys="configure"', '')),
+    );
+  });
+
+  it('ignores comments, PIs, formatting and editorial/metadata attributes', () => {
+    const edited = STRUCT_MAP
+      // Comments and processing instructions are not structure.
+      .replace(
+        '<map id="sm"',
+        '<!-- editorial note -->\n<?xml-model href="map.rng"?>\n<map id="sm"',
+      )
+      .replace('<topicmeta>', '<!-- <topicref href="commented-out.dita"/> -->\n  <topicmeta>')
+      // Re-indentation only.
+      .replace('  <topicref href="topics/install.dita"', '    <topicref href="topics/install.dita"')
+      // Editorial / metadata attributes: `rev`, `status`, `id`, `xml:lang`, `dir`, `translate`,
+      // `class`, `domains`, `xtrf`, `xtrc` never change the map structure.
+      .replace(
+        '<map id="sm" title="Product Manual" xml:lang="en-US">',
+        '<map id="sm-v2" rev="2.0" status="review" dir="ltr" translate="yes" class="- map/map " domains="(map mapgroup-d)" title="Product Manual" xml:lang="en-US">',
+      )
+      .replace(
+        'type="task" processing-role="resource-only"',
+        'type="task" processing-role="resource-only" xtrf="source.ditamap" xtrc="topicref:9"',
+      );
+    expect(edited).not.toBe(STRUCT_MAP);
+    expect(signatureOf(edited)).toBe(signatureOf(STRUCT_MAP));
+    expect(computeTranslatableDocumentFingerprint(edited)).toBe(
+      computeTranslatableDocumentFingerprint(STRUCT_MAP),
+    );
+  });
+});
+
+describe('computeTranslatableDocumentFingerprint map structure (Phase 17)', () => {
+  it('changes for every pure structural map edit', () => {
+    const base = computeTranslatableDocumentFingerprint(STRUCT_MAP);
+    expect(computeTranslatableDocumentFingerprint(STRUCT_MAP_ZH)).not.toBe(base);
+    for (const variant of [
+      STRUCT_MAP_EXTRA_TOPICREF,
+      STRUCT_MAP_ADDED_KEYDEF,
+      STRUCT_MAP_RELTABLE,
+      STRUCT_MAP.replace('href="topics/install.dita"', 'href="topics/install-v2.dita"'),
+      STRUCT_MAP.replace('keys="configure"', 'keyscope="product"'),
+    ]) {
+      expect(computeTranslatableDocumentFingerprint(variant)).not.toBe(base);
+    }
+    // Topics keep the legacy, signature-free hash.
+    expect(computeTranslatableDocumentFingerprint(S0)).toBe(hashText(
+      extractTranslatableSegments(S0)
+        .filter((segment) => segment.protected === false)
+        .map((segment) => `${segment.elementTag}\u0001${segment.structuralPath}\u0001${segment.contentHash}`)
+        .join('\n'),
+    ));
+  });
+
+  it('keeps `metadataOnlyChange` false for a structural map edit and reuses every translation', () => {
+    const plan = planIncrementalTranslation({
+      prevSourceXml: STRUCT_MAP,
+      currSourceXml: STRUCT_MAP_EXTRA_TOPICREF,
+      prevTargetXml: STRUCT_MAP_ZH,
+    });
+
+    expect(plan.metadataOnlyChange).toBe(false);
+    expect(plan.mode).toBe('incremental');
+    expect(plan.structuralDivergence).toBe(false);
+    expect(plan.stats).toEqual({
+      total: 1,
+      unchanged: 1,
+      modified: 0,
+      added: 0,
+      protected: 0,
+      deleted: 0,
+    });
+
+    // No AI token is needed: the translated `@title` is spliced into the new S1 skeleton, which
+    // already carries the added `<topicref>`.
+    const assembled = assembleTranslatedXml({
+      sourceXml: STRUCT_MAP_EXTRA_TOPICREF,
+      targetLang: 'zh-CN',
+      translatedSegments: {},
+      plan,
+    });
+    expect(assembled.warnings).toEqual([]);
+    expect(assembled.xml).toContain('title="产品手册"');
+    expect(assembled.xml).toContain('xml:lang="zh-CN"');
+    expect(assembled.xml).toContain('<topicref href="topics/retire.dita" type="task"/>');
+    expect(assembled.xml).toContain('<topicref href="topics/configure.dita" keys="configure"/>');
+    expect(assembled.xml).not.toContain('Product Manual');
+    expect(checkXmlWellFormed(assembled.xml).ok).toBe(true);
+    expect(serializeXml(parseXml(assembled.xml, { position: false }))).toBe(assembled.xml);
+  });
+
+  it('still reports `metadataOnlyChange` for editorial-only map edits', () => {
+    const editorial = STRUCT_MAP
+      .replace('rev-1', 'rev-1')
+      .replace('<map id="sm" title="Product Manual"', '<!-- reviewed -->\n<map id="sm" rev="1.1" title="Product Manual"');
+    expect(editorial).not.toBe(STRUCT_MAP);
+    expect(computeTranslatableDocumentFingerprint(editorial)).toBe(
+      computeTranslatableDocumentFingerprint(STRUCT_MAP),
+    );
+
+    const plan = planIncrementalTranslation({
+      prevSourceXml: STRUCT_MAP,
+      currSourceXml: editorial,
+      prevTargetXml: STRUCT_MAP_ZH,
+    });
+    expect(plan.metadataOnlyChange).toBe(true);
+    expect(plan.stats.modified).toBe(0);
+    expect(plan.stats.unchanged).toBe(1);
+  });
+
+  it('reports a new `navtitle` as real content, not as metadata', () => {
+    // Adding a `navtitle` adds a translatable attribute segment: it is prose the translator owes.
+    const withNavtitle = STRUCT_MAP.replace(
+      '<topicref href="topics/install.dita"',
+      '<topicref navtitle="Install" href="topics/install.dita"',
+    );
+    const plan = planIncrementalTranslation({
+      prevSourceXml: STRUCT_MAP,
+      currSourceXml: withNavtitle,
+      prevTargetXml: STRUCT_MAP_ZH,
+    });
+    expect(plan.metadataOnlyChange).toBe(false);
+    expect(plan.stats.added).toBe(1);
+    expect(computeTranslatableDocumentFingerprint(withNavtitle)).not.toBe(
+      computeTranslatableDocumentFingerprint(STRUCT_MAP),
+    );
   });
 });

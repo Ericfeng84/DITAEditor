@@ -100,6 +100,105 @@ const MAP_META_TAGS: ReadonlySet<string> = new Set([
 const ATTRIBUTE_PATH_SUFFIX = /^(.*)\/@([A-Za-z_][\w.:-]*)$/;
 
 /**
+ * Attributes that change *what a map mounts* rather than how it reads.
+ *
+ * `<topicref href="install.dita"/>` carries no prose at all, so `computeTranslatableDocumentFingerprint()`
+ * alone cannot see a new/removed/reordered/retargeted topicref — the map then looked
+ * `outdated_metadata_only` and its translation kept a stale TOC. These attributes are the structural
+ * subset the signature hashes; editorial/metadata attributes (`rev`, `status`, `id`, `xml:lang`,
+ * `dir`, `translate`, `class`, `domains`, `ditaarch:*`, `xtrf`, `xtrc`) are deliberately absent so a
+ * metadata-only edit still classifies as `outdated_metadata_only`.
+ */
+export const MAP_STRUCTURAL_ATTRIBUTES: ReadonlySet<string> = new Set([
+  'href',
+  'keys',
+  'keyref',
+  'keyscope',
+  'conref',
+  'conkeyref',
+  'conrefend',
+  'conaction',
+  'copy-to',
+  'format',
+  'scope',
+  'type',
+  'processing-role',
+  'toc',
+  'chunk',
+  'collection-type',
+  'linking',
+  'print',
+  'search',
+  'locktitle',
+  'deliveryTarget',
+  'audience',
+  'platform',
+  'product',
+  'props',
+  'otherprops',
+]);
+
+/**
+ * Map metadata containers whose translatable children `extractTranslatableSegments()` already covers
+ * as segments. The structural signature skips them (element included) so that adding a `<navtitle>`
+ * never counts as a structural change.
+ */
+const MAP_METADATA_CONTAINER_TAGS: ReadonlySet<string> = new Set(['topicmeta', 'bookmeta']);
+
+function isMapRootElement(root: slimdom.Element): boolean {
+  // `.bookmap` is not in `DITA_MAP_ROOT_TAGS` (that set drives the map-tree editor) but it is a map
+  // for translation purposes — the same predicate `extractTranslatableSegments()` uses.
+  return DITA_MAP_ROOT_TAGS.has(root.tagName) || root.tagName === 'bookmap';
+}
+
+/** Sorted, non-empty structural attributes of one map element (`a=1\u0001b=2`). */
+function structuralAttributeText(el: slimdom.Element): string {
+  const entries: string[] = [];
+  for (const attr of Array.from(el.attributes)) {
+    if (!MAP_STRUCTURAL_ATTRIBUTES.has(attr.name)) continue;
+    const value = attr.value.trim();
+    if (value.length === 0) continue;
+    entries.push(`${attr.name}=${value}`);
+  }
+  // Source attribute order is editing noise for a *signature*: sorting keeps a reordered
+  // `href`/`keys` pair from looking like a structural change.
+  entries.sort();
+  return entries.join('\u0001');
+}
+
+/**
+ * Deterministic structural signature of a DITA map (`''` for topics and anything else).
+ *
+ * Records element topology (`tag[index]` path + tagName) and the structural attribute whitelist of
+ * every map element, skipping `<topicmeta>` / `<bookmeta>` subtrees, comments, processing
+ * instructions, whitespace and text — i.e. exactly the things a translator must not be asked about.
+ *
+ * `computeTranslatableDocumentFingerprint()` mixes this into the segment digest for maps, which is
+ * what makes `planIncrementalTranslation().metadataOnlyChange` see a pure structural edit as a real
+ * change (→ `outdated`, zero AI tokens, re-assembled TOC).
+ */
+export function computeMapStructuralSignature(root: slimdom.Element): string {
+  if (!isMapRootElement(root)) return '';
+  const lines: string[] = [];
+  const walk = (el: slimdom.Element, path: string): void => {
+    const tag = el.tagName;
+    if (MAP_METADATA_CONTAINER_TAGS.has(tag)) return;
+    lines.push(`${path}\u0001${tag}\u0001${structuralAttributeText(el)}`);
+    const counters = new Map<string, number>();
+    for (const child of Array.from(el.childNodes)) {
+      if (child.nodeType !== ELEMENT_NODE) continue;
+      const childEl = child as slimdom.Element;
+      const childTag = childEl.tagName;
+      const index = counters.get(childTag) ?? 0;
+      counters.set(childTag, index + 1);
+      walk(childEl, `${path}/${childTag}[${index}]`);
+    }
+  };
+  walk(root, `/${root.tagName}[0]`);
+  return lines.join('\n');
+}
+
+/**
  * Split an attribute segment's structural path (`/map[0]/topichead[0]/@navtitle`) into the owning
  * element path and the attribute name. Returns `null` for ordinary element paths.
  */
@@ -534,7 +633,14 @@ export function computeTranslatableDocumentFingerprint(xml: string): string {
     if (segment.protected) continue;
     lines.push(`${segment.elementTag}\u0001${segment.structuralPath}\u0001${segment.contentHash}`);
   }
-  return hashText(lines.join('\n'));
+  const payload = lines.join('\n');
+  // Phase 17: a map's prose segments alone cannot express its topology — `<topicref href>` carries
+  // no text, so added/removed/reordered/retargeted topicrefs kept the old fingerprint. Mix the
+  // structural signature into the digest (`''` for topics, which keeps their hash byte-identical).
+  const root = parseXml(xml, { position: false }).document.documentElement;
+  const mapSignature = root ? computeMapStructuralSignature(root) : '';
+  if (mapSignature.length === 0) return hashText(payload);
+  return hashText(`${payload}\u0002map-structure-v1\n${mapSignature}`);
 }
 
 /**

@@ -14,12 +14,19 @@ import {
   Heading,
   Layers,
   Link2,
+  Lock,
+  LockKeyhole,
+  LockOpen,
+  MoreHorizontal,
   Network,
   Redo2,
   Search,
   Undo2,
 } from 'lucide-react';
 import type { WorkspaceDitavalSummary, WorkspaceMapSummary } from '../services/workspace-api';
+import type { FileLock } from '../services/git-api';
+import type { IdentityUser } from '../services/identity-api';
+import { resolveFileEditability, type FileEditability } from '../services/lock-helpers';
 import {
   buildCompositeMapTree,
   stripKeydefNodes,
@@ -83,6 +90,21 @@ export interface MapTreePanelProps {
   keyCount: number;
   /** The keyspace panel, hosted here so keys live next to the map that defines them. */
   keyspaceSlot: ReactNode;
+  /**
+   * Phase 17 — explicit Map check-out. All lock props are optional and only supplied in API mode:
+   * the offline demo (and any host that never checked a map out) keeps the panel exactly as it was
+   * and the lock bar is not rendered at all.
+   */
+  locks?: readonly FileLock[];
+  currentUser?: IdentityUser | null;
+  /** Git diff plus in-memory buffers; a map edited in the tree is dirty before it is saved. */
+  dirtyPaths?: ReadonlySet<string>;
+  lockBusy?: boolean;
+  onCheckoutMap?: (mapPath: string) => void;
+  onCheckinMap?: (mapPath: string) => void;
+  onCancelMapCheckout?: (mapPath: string) => void;
+  onReleaseMapLock?: (mapPath: string) => void;
+  onForceUnlockMap?: (mapPath: string) => void;
 }
 
 function useContainerDimensions(ref: React.RefObject<HTMLDivElement | null>) {
@@ -111,6 +133,172 @@ export interface MountMenuTarget {
   mapPath: string;
   parentPath: number[] | null;
   parentLabel: string;
+}
+
+const lockBarStyles: Record<FileEditability['state'], string> = {
+  admin: 'border-blue-200 bg-blue-50/70 text-blue-800',
+  viewer: 'border-slate-200 bg-slate-50 text-slate-600',
+  unlocked: 'border-slate-300 bg-white text-slate-700',
+  owned: 'border-emerald-200 bg-emerald-50/70 text-emerald-800',
+  'locked-by-other': 'border-rose-200 bg-rose-50/70 text-rose-800',
+};
+
+interface MapLockBarProps {
+  mapPath: string;
+  editability: FileEditability;
+  dirty: boolean;
+  busy: boolean;
+  onCheckout: () => void;
+  onCheckin: () => void;
+  onCancelCheckout: () => void;
+  onRelease: () => void;
+  onForceUnlock: () => void;
+}
+
+/**
+ * Compact single-row Map check-out bar under the root-map switcher.
+ *
+ * The left sidebar is only 22% wide, so the four lock verbs cannot be four buttons: the primary
+ * action of the current state stays visible (Check Out / Check In / Admin Force Unlock) and the
+ * destructive pair (Cancel Check-out / Release Lock) hides behind a `…` top-layer menu.
+ */
+function MapLockBar({
+  mapPath,
+  editability,
+  dirty,
+  busy,
+  onCheckout,
+  onCheckin,
+  onCancelCheckout,
+  onRelease,
+  onForceUnlock,
+}: MapLockBarProps) {
+  const { t } = useI18n();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const state = editability.state;
+  const lock = editability.lock;
+  const holder = lock?.userName ?? lock?.userId ?? '';
+
+  return (
+    <div
+      role="group"
+      aria-label={t('mapTree.lock.aria')}
+      aria-busy={busy || undefined}
+      data-testid="map-lock-bar"
+      data-lock-state={state}
+      data-map-path={mapPath}
+      className={`mt-1.5 flex min-w-0 items-center gap-1 rounded-md border px-1.5 py-1 text-[10.5px] font-medium ${lockBarStyles[state]}`}
+    >
+      {state === 'viewer' ? (
+        <>
+          <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">{t('mapTree.lock.statusReadOnly')}</span>
+        </>
+      ) : null}
+
+      {state === 'unlocked' ? (
+        <>
+          <LockOpen className="h-3 w-3 shrink-0 text-slate-500" aria-hidden="true" />
+          <span
+            className="min-w-0 flex-1 truncate text-slate-600"
+            title={editability.reason}
+          >
+            {t('mapTree.lock.statusUnlocked')}
+          </span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onCheckout}
+            className="shrink-0 rounded bg-blue-600 px-1.5 py-0.5 text-[10.5px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            {t('lock.checkout')}
+          </button>
+        </>
+      ) : null}
+
+      {state === 'owned' ? (
+        <>
+          <LockKeyhole className="h-3 w-3 shrink-0 text-emerald-600" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate" title={editability.reason}>
+            {t('mapTree.lock.statusOwned')}
+          </span>
+          {dirty ? (
+            <span
+              data-testid="map-lock-dirty"
+              className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"
+              title={t('mapTree.lock.dirty')}
+              aria-label={t('mapTree.lock.dirty')}
+            />
+          ) : null}
+          <button
+            type="button"
+            disabled={busy || !dirty}
+            onClick={onCheckin}
+            title={dirty ? t('lock.checkinTitle') : t('mapTree.lock.checkinDisabled')}
+            className="shrink-0 rounded bg-emerald-600 px-1.5 py-0.5 text-[10.5px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
+          >
+            {t('lock.checkinShort')}
+          </button>
+          <ToolbarMenu
+            open={menuOpen}
+            onOpenChange={setMenuOpen}
+            ariaLabel={t('mapTree.lock.moreAria')}
+            triggerTitle={t('mapTree.lock.moreAria')}
+            triggerClassName="!px-1 text-emerald-800"
+            triggerContent={<MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              disabled={busy}
+              onClick={() => {
+                setMenuOpen(false);
+                onCancelCheckout();
+              }}
+            >
+              <Undo2 className="dita-ctx-icon text-slate-600" aria-hidden="true" />
+              <span>{t('lock.cancelCheckout')}</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              disabled={busy}
+              onClick={() => {
+                setMenuOpen(false);
+                onRelease();
+              }}
+            >
+              <LockOpen className="dita-ctx-icon text-slate-600" aria-hidden="true" />
+              <span>{t('lock.release')}</span>
+            </button>
+          </ToolbarMenu>
+        </>
+      ) : null}
+
+      {state === 'locked-by-other' ? (
+        <>
+          <Lock className="h-3 w-3 shrink-0 text-rose-600" aria-hidden="true" />
+          <span
+            className="min-w-0 flex-1 truncate"
+            title={editability.reason}
+            data-testid="map-lock-holder"
+          >
+            {t('mapTree.lock.statusLocked', { user: holder })}
+          </span>
+          {editability.canForceUnlock ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onForceUnlock}
+              className="shrink-0 rounded border border-rose-300 bg-white px-1.5 py-0.5 text-[10.5px] font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+            >
+              {t('lock.force')}
+            </button>
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  );
 }
 
 export interface MountMenuProps {
@@ -223,6 +411,15 @@ export function MapTreePanel({
   onChangeViewMode,
   keyCount,
   keyspaceSlot,
+  locks,
+  currentUser = null,
+  dirtyPaths,
+  lockBusy = false,
+  onCheckoutMap,
+  onCheckinMap,
+  onCancelMapCheckout,
+  onReleaseMapLock,
+  onForceUnlockMap,
 }: MapTreePanelProps) {
   const { t } = useI18n();
   const treeHostRef = useRef<HTMLDivElement | null>(null);
@@ -263,6 +460,25 @@ export function MapTreePanel({
   const isRootDirty = Boolean(activeBuffer && activeBuffer.xml !== activeBuffer.baselineXml);
   const canUndo = Boolean(activeBuffer && activeBuffer.undoStack.length > 0);
   const canRedo = Boolean(activeBuffer && activeBuffer.redoStack.length > 0);
+
+  /**
+   * Lock props only exist in API mode; without them the panel renders exactly as before (the
+   * offline demo and every existing test keep their untouched DOM).
+   */
+  const lockMode = locks !== undefined;
+  const mapEditability = useMemo(
+    () =>
+      lockMode
+        ? resolveFileEditability({
+            role: currentUser?.role,
+            userId: currentUser?.id,
+            filePath: rootMapPath,
+            locks: locks ?? [],
+          })
+        : null,
+    [lockMode, currentUser?.role, currentUser?.id, rootMapPath, locks],
+  );
+  const rootMapDirty = Boolean(rootMapPath && dirtyPaths?.has(rootMapPath));
 
   const getMountParentForNode = useCallback(
     (node: CompositeMapTreeNode) => {
@@ -334,6 +550,9 @@ export function MapTreePanel({
             maps={maps}
             open={rootMapMenuOpen}
             onOpenChange={setRootMapMenuOpen}
+            locks={locks}
+            currentUserId={currentUser?.id ?? null}
+            dirtyPaths={dirtyPaths}
             onSelectRootMap={(mapPath) => {
               // Activating a root map reloads buffers and semantics, so it belongs to the store;
               // without a host handler the header still moves the tree selection.
@@ -355,6 +574,23 @@ export function MapTreePanel({
             <span>{t('mapTree.source')}</span>
           </button>
         </div>
+
+        {/* Phase 17 — explicit Map check-out lives directly under the switcher: a `.ditamap` is a
+            file like any topic, so it is checked out / checked in from the map surface the author
+            is already looking at. */}
+        {lockMode && mapEditability ? (
+          <MapLockBar
+            mapPath={rootMapPath}
+            editability={mapEditability}
+            dirty={rootMapDirty}
+            busy={lockBusy}
+            onCheckout={() => onCheckoutMap?.(rootMapPath)}
+            onCheckin={() => onCheckinMap?.(rootMapPath)}
+            onCancelCheckout={() => onCancelMapCheckout?.(rootMapPath)}
+            onRelease={() => onReleaseMapLock?.(rootMapPath)}
+            onForceUnlock={() => onForceUnlockMap?.(rootMapPath)}
+          />
+        ) : null}
       </div>
 
       {/* 2. Structure / Keyspace switch — Keys live with the map that defines them */}
@@ -723,6 +959,16 @@ export function MapTreePanel({
       <MapNodeContextMenu
         target={menuTarget}
         onClose={() => setMenuTarget(null)}
+        locks={locks}
+        currentUserId={currentUser?.id ?? null}
+        currentUserRole={currentUser?.role ?? null}
+        dirtyPaths={dirtyPaths}
+        lockBusy={lockBusy}
+        onCheckoutSubmap={onCheckoutMap}
+        onCheckinSubmap={onCheckinMap}
+        onCancelSubmapCheckout={onCancelMapCheckout}
+        onReleaseSubmapLock={onReleaseMapLock}
+        onForceUnlockSubmap={onForceUnlockMap}
         onOpenTarget={(node) => {
           if (node.resolvedTargetPath) onOpenTopicOrMap(node.resolvedTargetPath);
         }}

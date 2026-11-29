@@ -547,6 +547,21 @@ export class TranslationQueueService {
           finishedAt: null,
         })
         .run();
+      // Phase 17: a new job supersedes any proposal still waiting for review on the same source
+      // file. A lingering `ready_for_review` / `in_review` item otherwise kept the file `in_review`
+      // forever (masking the new source revision) and left the reviewer with a stale draft.
+      for (const item of itemRows) {
+        tx.update(translationItems)
+          .set({ status: 'cancelled', updatedAt: now })
+          .where(
+            and(
+              eq(translationItems.linkId, link.id),
+              eq(translationItems.sourcePath, item.sourcePath),
+              inArray(translationItems.status, ['ready_for_review', 'in_review']),
+            ),
+          )
+          .run();
+      }
       for (const item of itemRows) {
         tx.insert(translationItems).values(item).run();
       }

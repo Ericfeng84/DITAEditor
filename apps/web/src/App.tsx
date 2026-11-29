@@ -61,6 +61,7 @@ import { TopicAssignmentBanner } from './components/TopicAssignmentBanner';
 import { SaveControls } from './components/SaveControls';
 import { WorkbenchAlertBanner } from './workbench/WorkbenchAlertBanner';
 import { ContentConflictBanner } from './workbench/ContentConflictBanner';
+import { DocumentBar } from './workbench/DocumentBar';
 import { TopicInspector, type InspectorTab } from './components/TopicInspector';
 import { WorkbenchHeader } from './components/WorkbenchHeader';
 import { WorkspaceDialog } from './components/WorkspaceDialog';
@@ -623,7 +624,6 @@ export function App({
     () => new Set((gitStatus?.dirtyFiles ?? []).map((file) => file.path)),
     [gitStatus],
   );
-  const activeLockDirty = Boolean(activeTabPath && dirtyPathSet.has(activeTabPath));
   const dirtyPaths = useMemo(() => {
     const dirty = new Set<string>();
     for (const t of openTabs) {
@@ -634,6 +634,23 @@ export function App({
     }
     return Array.from(dirty);
   }, [openTabs, mapBuffers]);
+  /**
+   * The active document counts as dirty when either side says so: the Git diff of the shared
+   * branch, or the in-memory buffer (a map edited in the tree is dirty before it is saved, and its
+   * Check In button must already be enabled at that point).
+   */
+  const activeLockDirty = Boolean(
+    activeTabPath && (dirtyPathSet.has(activeTabPath) || dirtyPaths.includes(activeTabPath)),
+  );
+  /**
+   * One dirty view for the Map panel: the Git diff of the shared branch plus every in-memory
+   * buffer (topics and maps).
+   */
+  const mapPanelDirtyPaths = useMemo(() => {
+    const merged = new Set<string>(dirtyPaths);
+    for (const path of dirtyPathSet) merged.add(path);
+    return merged as ReadonlySet<string>;
+  }, [dirtyPathSet, dirtyPaths]);
   // Phase 10: assignment wiring for the currently open topic.
   const assignableUsers = useMemo(
     () => (identity?.users ?? []).filter((user) => user.role !== 'viewer'),
@@ -1656,17 +1673,15 @@ export function App({
     ? diagnostics.filter((d) => d.filePath === activeTab.path && d.source === 'structure').length
     : 0;
   const showGuideChip = activeTab?.kind === 'topic';
-  // The admin state is always editable and offers no action; the owned state keeps its chip so
-  // check-in / cancel / release stay on the document toolbar. Every read-only state is covered
-  // by the banner above the canvas instead of a chip.
+  // Every editable state keeps the chip so checkout / check-in / cancel / release stay on the
+  // document toolbar — admins included: a free file needs an explicit check-out and a held lock
+  // needs check-in, so hiding the chip for `admin` left admins with no lock verbs at all (Bug 1).
+  // Every read-only state is covered by the banner above the canvas instead of a chip.
   // Read-only states (not checked out / held by somebody else / viewer) get a full-width
   // banner above the canvas instead of the compact chip, so the canvas is never silently inert.
   const showReadOnlyBanner = workspaceMode === 'api' && Boolean(activeTab) && !canEdit;
   const showLockStatus =
-    workspaceMode === 'api' &&
-    Boolean(activeTab) &&
-    editability.editable &&
-    editability.state !== 'admin';
+    workspaceMode === 'api' && Boolean(activeTab) && editability.editable;
   /** In-memory dirty state of the active tab (not the git diff) drives save-active vs save-all. */
   const activeTabDirty = Boolean(activeTab && activeTab.xml !== activeTab.baselineXml);
   // `SaveControls` hides itself when a read-only view has nothing to save, so the element can be
@@ -1684,6 +1699,41 @@ export function App({
       onResetBaseline={resetCurrentToBaseline}
     />
   );
+  /**
+   * Path-based lock verbs, shared by every host (document bar, Map panel lock bar, map-tree
+   * context menu): the caller decides which file to act on, so a map can be checked out, checked
+   * in, cancelled or force-unlocked without first opening it in a tab.
+   */
+  const handleCheckoutPath = useCallback(
+    (filePath: string) => void checkoutFile(filePath),
+    [checkoutFile],
+  );
+  const handleReleasePath = useCallback(
+    (filePath: string) => void releaseFileLock(filePath),
+    [releaseFileLock],
+  );
+  const handleCancelCheckoutPath = useCallback(
+    (filePath: string) => void cancelFileCheckout(filePath),
+    [cancelFileCheckout],
+  );
+  const handleForceUnlockPath = useCallback(
+    (filePath: string) => {
+      const reason = window.prompt(
+        t('app.forceUnlockPrompt', { path: filePath }),
+        t('app.forceUnlockReason'),
+      );
+      if (reason !== null) void forceUnlockFile(filePath, reason);
+    },
+    [forceUnlockFile, t],
+  );
+  /**
+   * Maps edited in the tree live in memory long before they reach disk, so the unified check-in
+   * dialog gets the map path preselected next to the caller's personal drafts.
+   */
+  const handleOpenCheckinForPath = useCallback(
+    (filePath: string) => openCheckin([filePath]),
+    [openCheckin],
+  );
   const lockStatusNode =
     showLockStatus && activeTab ? (
       <LockStatusBar
@@ -1694,24 +1744,19 @@ export function App({
         busy={gitLoading}
         canCheckin={activeLockDirty}
         onCheckout={() => {
-          if (activeTabPath) void checkoutFile(activeTabPath);
+          if (activeTabPath) handleCheckoutPath(activeTabPath);
         }}
         onRelease={() => {
-          if (activeTabPath) void releaseFileLock(activeTabPath);
+          if (activeTabPath) handleReleasePath(activeTabPath);
         }}
         onCancelCheckout={() => {
-          if (activeTabPath) void cancelFileCheckout(activeTabPath);
+          if (activeTabPath) handleCancelCheckoutPath(activeTabPath);
         }}
         onOpenCheckin={() => {
-          if (activeTabPath) openCheckin([activeTabPath]);
+          if (activeTabPath) handleOpenCheckinForPath(activeTabPath);
         }}
         onForceUnlock={() => {
-          if (!activeTabPath) return;
-          const reason = window.prompt(
-            t('app.forceUnlockPrompt', { path: activeTabPath }),
-            t('app.forceUnlockReason'),
-          );
-          if (reason !== null) void forceUnlockFile(activeTabPath, reason);
+          if (activeTabPath) handleForceUnlockPath(activeTabPath);
         }}
       />
     ) : null;
@@ -1749,14 +1794,6 @@ export function App({
     </>
   );
 
-  /**
-   * Source-only / map-overview layouts have no visual sub-header, so their document bar lives
-   * inside `center-workbench-pane`. It only renders when it has something to say — an empty strip
-   * under the tab bar is pure noise.
-   */
-  const showDocumentBar =
-    !showVisualPane &&
-    (showGuideChip || showLockStatus || dirtyCount > 0 || showTopicAssignment || showDelegateButton);
 
   /**
    * Read-only canvas nudge: typing into a non-editable document does nothing, so the banner's
@@ -1837,6 +1874,19 @@ export function App({
                     onUndoMap={undoMap}
                     onRedoMap={redoMap}
                     onOpenPublish={() => setPublishOpen(true)}
+                    {...(workspaceMode === 'api'
+                      ? {
+                          locks,
+                          currentUser,
+                          dirtyPaths: mapPanelDirtyPaths,
+                          lockBusy: gitLoading,
+                          onCheckoutMap: handleCheckoutPath,
+                          onCheckinMap: handleOpenCheckinForPath,
+                          onCancelMapCheckout: handleCancelCheckoutPath,
+                          onReleaseMapLock: handleReleasePath,
+                          onForceUnlockMap: handleForceUnlockPath,
+                        }
+                      : {})}
                     viewMode={mapPanelView}
                     onChangeViewMode={setMapPanelView}
                     keyCount={keyCount}
@@ -1901,6 +1951,9 @@ export function App({
                     onRenameFile={(from, to) => void renameWorkspaceFile(from, to)}
                     onDeleteFile={(path) => void deleteWorkspaceFile(path)}
                     assignmentBadges={assignmentBadges}
+                    {...(workspaceMode === 'api'
+                      ? { locks, currentUserId: currentUser?.id ?? null }
+                      : {})}
                     onDelegateTopic={
                       currentUser?.role === 'admin' || currentUser?.role === 'writer'
                         ? (path) =>
@@ -2045,12 +2098,16 @@ export function App({
                         they have no visual sub-header to host the lock and save controls. The
                         authoring-guide chip lives on the footer's right edge (see BreadcrumbBar),
                         so it is never repeated in this strip. */}
-                    {showDocumentBar ? (
-                      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-b border-slate-200 bg-white px-3 py-1">
-                        {topicContextNode}
-                        {saveControlsNode}
-                      </div>
-                    ) : null}
+                    <DocumentBar
+                      showTopicVisual={showTopicVisual}
+                      showGuideChip={showGuideChip}
+                      showLockStatus={showLockStatus}
+                      dirtyCount={dirtyCount}
+                      showTopicAssignment={showTopicAssignment}
+                      showDelegateButton={showDelegateButton}
+                      context={topicContextNode}
+                      saveControls={saveControlsNode}
+                    />
 
                     <div className="min-h-0 flex-1 overflow-hidden">
                       <Group
@@ -2163,6 +2220,8 @@ export function App({
                                             onInspectNode={(mapPath, elementPath) =>
                                               selectMapNode({ mapPath, elementPath }, true)
                                             }
+                                            readOnly={!canEdit}
+                                            onReadOnlyEditAttempt={handleReadOnlyEditAttempt}
                                           />
                                         ) : (
                                           <VisualEditor

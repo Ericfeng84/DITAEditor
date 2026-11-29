@@ -7,10 +7,17 @@ import {
   FolderPlus,
   Layers,
   Link2,
+  Lock,
+  LockKeyhole,
+  LockOpen,
   SlidersHorizontal,
   Trash2,
+  Undo2,
 } from 'lucide-react';
 import type { CompositeMapTreeNode } from './map-tree-utils';
+import type { FileLock } from '../services/git-api';
+import type { IdentityRole } from '../services/identity-api';
+import { resolveFileEditability } from '../services/lock-helpers';
 import { useI18n } from '../i18n/index.js';
 
 export interface MapNodeMenuTarget {
@@ -33,6 +40,22 @@ export interface MapNodeContextMenuProps {
   onInsertStructure: (node: CompositeMapTreeNode, tagName: string) => void;
   onInspectNode: (node: CompositeMapTreeNode) => void;
   onRemoveNode: (node: CompositeMapTreeNode) => void;
+  /**
+   * Phase 17 — a `mapref` is a file of its own, so a sub-map can be checked out / checked in from
+   * the tree without first making it the root map. Omitted (offline demo, read-only hosts) leaves
+   * the menu untouched.
+   */
+  locks?: readonly FileLock[];
+  currentUserId?: string | null;
+  /** Needed for `canForceUnlock`: the helper only grants it to an admin. */
+  currentUserRole?: IdentityRole | null;
+  dirtyPaths?: ReadonlySet<string>;
+  lockBusy?: boolean;
+  onCheckoutSubmap?: (mapPath: string) => void;
+  onCheckinSubmap?: (mapPath: string) => void;
+  onCancelSubmapCheckout?: (mapPath: string) => void;
+  onReleaseSubmapLock?: (mapPath: string) => void;
+  onForceUnlockSubmap?: (mapPath: string) => void;
 }
 
 /**
@@ -54,6 +77,16 @@ export function MapNodeContextMenu({
   onInsertStructure,
   onInspectNode,
   onRemoveNode,
+  locks,
+  currentUserId = null,
+  currentUserRole = null,
+  dirtyPaths,
+  lockBusy = false,
+  onCheckoutSubmap,
+  onCheckinSubmap,
+  onCancelSubmapCheckout,
+  onReleaseSubmapLock,
+  onForceUnlockSubmap,
 }: MapNodeContextMenuProps) {
   const { t } = useI18n();
   const anchorRef = useRef<HTMLDivElement | null>(null);
@@ -242,6 +275,32 @@ export function MapNodeContextMenu({
     node !== null &&
     (node.isSubmapRef || ['topicref', 'topichead', 'topicgroup'].includes(node.tagName));
 
+  // Sub-map lock section: only for a `mapref` that actually resolves to a map, and only when the
+  // host supplied lock plumbing (API mode).
+  const submapPath = node?.isSubmapRef && node.resolvedTargetPath ? node.resolvedTargetPath : null;
+  const submapEditability =
+    submapPath && locks
+      ? resolveFileEditability({
+          role: currentUserRole,
+          userId: currentUserId,
+          filePath: submapPath,
+          locks,
+        })
+      : null;
+  const submapDirty = Boolean(submapPath && (dirtyPaths?.has(submapPath) ?? false));
+  const submapLockedBy = submapEditability?.lock?.userName ?? submapEditability?.lock?.userId ?? '';
+  const showSubmapLock =
+    submapPath !== null &&
+    submapEditability !== null &&
+    (onCheckoutSubmap !== undefined ||
+      onCheckinSubmap !== undefined ||
+      onCancelSubmapCheckout !== undefined ||
+      onReleaseSubmapLock !== undefined ||
+      onForceUnlockSubmap !== undefined);
+  const submapTarget = (action: ((mapPath: string) => void) | undefined) => (n: CompositeMapTreeNode) => {
+    if (n.resolvedTargetPath) action?.(n.resolvedTargetPath);
+  };
+
   return (
     <>
       <div
@@ -350,6 +409,82 @@ export function MapNodeContextMenu({
             <Trash2 className="dita-ctx-icon text-rose-500" aria-hidden="true" />
             <span>{t('mapMenu.remove')}</span>
           </button>
+
+          {/* Phase 17 — the `mapref` target is its own file: lock verbs live here so a sub-map can
+              be checked in from the tree it appears in, without promote-to-root first. */}
+          {showSubmapLock && submapEditability ? (
+            <>
+              <hr />
+              {submapEditability.state === 'unlocked' ? (
+                <button
+                  type="button"
+                  disabled={lockBusy || !onCheckoutSubmap}
+                  onPointerMove={handlePointerMoveItem}
+                  onClick={(ev) => runAction(ev, submapTarget(onCheckoutSubmap))}
+                >
+                  <LockOpen className="dita-ctx-icon text-blue-600" aria-hidden="true" />
+                  <span>{t('mapTree.submapCheckout')}</span>
+                </button>
+              ) : null}
+
+              {submapEditability.state === 'owned' ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={lockBusy || !submapDirty || !onCheckinSubmap}
+                    title={submapDirty ? t('lock.checkinTitle') : t('mapTree.submapCheckinDisabled')}
+                    onPointerMove={handlePointerMoveItem}
+                    onClick={(ev) => runAction(ev, submapTarget(onCheckinSubmap))}
+                  >
+                    <LockKeyhole className="dita-ctx-icon text-emerald-600" aria-hidden="true" />
+                    <span>{t('mapTree.submapCheckin')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={lockBusy || !onCancelSubmapCheckout}
+                    onPointerMove={handlePointerMoveItem}
+                    onClick={(ev) => runAction(ev, submapTarget(onCancelSubmapCheckout))}
+                  >
+                    <Undo2 className="dita-ctx-icon text-slate-600" aria-hidden="true" />
+                    <span>{t('mapTree.submapCancelCheckout')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={lockBusy || !onReleaseSubmapLock}
+                    onPointerMove={handlePointerMoveItem}
+                    onClick={(ev) => runAction(ev, submapTarget(onReleaseSubmapLock))}
+                  >
+                    <LockOpen className="dita-ctx-icon text-slate-600" aria-hidden="true" />
+                    <span>{t('mapTree.submapRelease')}</span>
+                  </button>
+                </>
+              ) : null}
+
+              {submapEditability.state === 'locked-by-other' ? (
+                <>
+                  <p
+                    data-testid="map-menu-lock-holder"
+                    className="px-2 py-1 text-[11px] font-medium text-rose-700"
+                  >
+                    <Lock className="mr-1 inline h-3 w-3 align-[-2px]" aria-hidden="true" />
+                    {t('mapTree.submapLockedBy', { user: submapLockedBy })}
+                  </p>
+                  {submapEditability.canForceUnlock ? (
+                    <button
+                      type="button"
+                      className="text-rose-600"
+                      disabled={lockBusy || !onForceUnlockSubmap}
+                      onPointerMove={handlePointerMoveItem}
+                      onClick={(ev) => runAction(ev, submapTarget(onForceUnlockSubmap))}
+                    >
+                      <Lock className="dita-ctx-icon text-rose-500" aria-hidden="true" />
+                      <span>{t('mapTree.submapForceUnlock')}</span>
+                    </button>
+                  ) : null}
+                </>
+              ) : null}
+            </>
+          ) : null}
         </div>
       </div>
     </>

@@ -599,6 +599,24 @@ export function registerGitRoutes(app: FastifyInstance, options: GitRouteOptions
         user: scope.user,
         locale: resolveRequestLocale(req),
       });
+      // Phase 17: committing from the Git panel is a check-in too, so it must run the exact same
+      // downstream hooks as `POST /api/locks/checkin`. Without this, a Git-panel commit never
+      // advanced translation watermarks and the link kept reporting a stale `synced` / `in_review`.
+      if (options.onCheckin) {
+        await options.onCheckin({ scope, paths });
+      }
+      // Phase 13: a draft rename only becomes a real path change once the baseline commits it.
+      if (options.onRenameCommitted) {
+        const manualId = scope.manualId ?? scope.projectId;
+        for (const rename of result.renames) {
+          await options.onRenameCommitted({
+            manualId,
+            branch: scope.branch,
+            fromPath: rename.from,
+            toPath: rename.to,
+          });
+        }
+      }
       await notifyBaselineChanged(scope, { writtenPaths: paths });
       return {
         ...result,

@@ -230,6 +230,7 @@ interface FileStateRowLite {
   renamed_from_path: string | null;
   localized_asset_override: number;
   last_source_commit: string | null;
+  last_target_commit: string | null;
   last_source_blob_hash: string | null;
   last_source_translatable_hash: string | null;
 }
@@ -239,7 +240,7 @@ function fileStateRow(dbPath: string, linkId: string, sourcePath: string): FileS
   try {
     return db
       .prepare(
-        'select status, renamed_from_path, localized_asset_override, last_source_commit, last_source_blob_hash, last_source_translatable_hash from translation_file_states where link_id = ? and source_path = ?',
+        'select status, renamed_from_path, localized_asset_override, last_source_commit, last_target_commit, last_source_blob_hash, last_source_translatable_hash from translation_file_states where link_id = ? and source_path = ?',
       )
       .get(linkId, sourcePath) as FileStateRowLite | undefined;
   } finally {
@@ -1699,4 +1700,279 @@ describe('Phase 16 family graph helpers', () => {
       'zh-CN',
     ]);
   });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Phase 17: map structural sync & active-item lifecycle                       */
+/* -------------------------------------------------------------------------- */
+
+/** Raw write helper for seeding historical `translation_items` rows the queue never writes here. */
+function sqliteRun(dbPath: string, sql: string, params: unknown[] = []): void {
+  const db = new Database(dbPath);
+  try {
+    db.prepare(sql).run(...params);
+  } finally {
+    db.close();
+  }
+}
+
+/** Seeds one pending proposal built from `sourceCommit` (the revision the reviewer saw). */
+function seedReviewItem(
+  dbPath: string,
+  row: {
+    id: string;
+    linkId: string;
+    sourcePath: string;
+    targetPath: string;
+    status: string;
+    sourceCommit: string;
+  },
+): void {
+  sqliteRun(
+    dbPath,
+    `INSERT INTO translation_items
+       (id, job_id, link_id, source_path, target_path, status, source_commit, qa_report_json,
+        reused_segments, translated_segments, retry_count, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, 0, 0, ?)`,
+    [
+      row.id,
+      `job-${row.id}`,
+      row.linkId,
+      row.sourcePath,
+      row.targetPath,
+      row.status,
+      row.sourceCommit,
+      Date.now(),
+    ],
+  );
+}
+
+function itemStatusRow(dbPath: string, itemId: string): { status: string } | undefined {
+  const db = new Database(dbPath, { readonly: true });
+  try {
+    return db
+      .prepare('select status from translation_items where id = ?')
+      .get(itemId) as { status: string } | undefined;
+  } finally {
+    db.close();
+  }
+}
+
+function setFileStateStatus(dbPath: string, linkId: string, sourcePath: string, status: string): void {
+  sqliteRun(
+    dbPath,
+    'update translation_file_states set status = ? where link_id = ? and source_path = ?',
+    [status, linkId, sourcePath],
+  );
+}
+
+/** A source/target pair already `synced` on the root map and the install topic. */
+async function syncedPair(app: App, fixture: Fixture) {
+  const source = await createSourceManual(app);
+  const created = await createLink(app, { sourceManualId: source.id, targetLang: 'zh-CN' });
+  expect(created.statusCode).toBe(201);
+  const link = (
+    created.json() as { link: { id: string; targetBranch: string; targetManual: ManualLite } }
+  ).link;
+  writeFileSync(
+    path.join(link.targetManual.rootDir, ROOT_MAP),
+    rootMap('zh-CN').replace('<title>Product Manual</title>', '<title>产品手册</title>'),
+    'utf8',
+  );
+  writeFileSync(
+    path.join(link.targetManual.rootDir, TOPIC_INSTALL),
+    topic('install', '安装', 'zh-CN'),
+    'utf8',
+  );
+  commitAll(link.targetManual.rootDir, 'translation: first pass');
+  const seeded = await scan(app, link.id);
+  expect(byPath(seeded.files, ROOT_MAP)?.status).toBe('synced');
+  expect(byPath(seeded.files, TOPIC_INSTALL)?.status).toBe('synced');
+  expect(existsSync(fixture.dbPath)).toBe(true);
+  return { source, link };
+}
+
+describe('Phase 17 — map structural sync and active item lifecycle', () => {
+  it('auto-cancels a stale ready_for_review item so a structural map edit is never masked', async () => {
+    const { fixture, app } = boot();
+    const { source, link } = await syncedPair(app, fixture);
+    const c1 = git(source.rootDir, 'rev-parse HEAD');
+    const blobC1 = git(source.rootDir, `rev-parse ${c1}:${ROOT_MAP}`);
+    const fpC1 = fileStateRow(fixture.dbPath, link.id, ROOT_MAP)?.last_source_translatable_hash;
+    expect(fpC1).toBeTruthy();
+
+    // A reviewer's proposal is parked on C1 and the file therefore reports `in_review`.
+    const itemId = 'item-stale-map';
+    seedReviewItem(fixture.dbPath, {
+      id: itemId,
+      linkId: link.id,
+      sourcePath: ROOT_MAP,
+      targetPath: ROOT_MAP,
+      status: 'ready_for_review',
+      sourceCommit: c1,
+    });
+    setFileStateStatus(fixture.dbPath, link.id, ROOT_MAP, 'in_review');
+
+    // C2 adds a whole new topicref: pure structure, no new prose for the translator.
+    writeFileSync(path.join(source.rootDir, 'topics/extras.dita'), topic('extras', 'Extras'), 'utf8');
+    writeFileSync(
+      path.join(source.rootDir, ROOT_MAP),
+      rootMap().replace('</map>', '  <topicref href="topics/extras.dita"/>\n</map>'),
+      'utf8',
+    );
+    commitAll(source.rootDir, 'docs: add extras topic');
+    expect(git(source.rootDir, 'rev-parse HEAD')).not.toBe(c1);
+
+    const after = await scan(app, link.id);
+    // The zombie proposal used to keep this file `in_review`; it must report `outdated` instead.
+    expect(byPath(after.files, ROOT_MAP)?.status).toBe('outdated');
+    expect(itemStatusRow(fixture.dbPath, itemId)?.status).toBe('cancelled');
+
+    const row = fileStateRow(fixture.dbPath, link.id, ROOT_MAP);
+    expect(row?.status).toBe('outdated');
+    // Source watermarks stay pinned to the revision the stored translation came from.
+    expect(row?.last_source_commit).toBe(c1);
+    expect(row?.last_source_blob_hash).toBe(blobC1);
+    expect(row?.last_source_translatable_hash).toBe(fpC1);
+    // Auto-cancel never starts AI work and never touches the shared worktree.
+    expect(jobCount(fixture.dbPath)).toBe(0);
+    expect(porcelain(source.rootDir)).toBe('');
+  }, 60_000);
+
+  it('keeps a ready_for_review item when the newer source only changed comments', async () => {
+    const { fixture, app } = boot();
+    const { source, link } = await syncedPair(app, fixture);
+    const c1 = git(source.rootDir, 'rev-parse HEAD');
+    const itemId = 'item-metadata-map';
+    seedReviewItem(fixture.dbPath, {
+      id: itemId,
+      linkId: link.id,
+      sourcePath: ROOT_MAP,
+      targetPath: ROOT_MAP,
+      status: 'ready_for_review',
+      sourceCommit: c1,
+    });
+    setFileStateStatus(fixture.dbPath, link.id, ROOT_MAP, 'in_review');
+
+    writeFileSync(
+      path.join(source.rootDir, ROOT_MAP),
+      rootMap().replace(
+        `  <topicref href="${TOPIC_INSTALL}"/>`,
+        `  <!-- reviewer note -->\n  <topicref href="${TOPIC_INSTALL}"/>`,
+      ),
+      'utf8',
+    );
+    commitAll(source.rootDir, 'docs: comment only');
+
+    const after = await scan(app, link.id);
+    // The blob moved but the translatable fingerprint did not: the proposal is still valid.
+    expect(byPath(after.files, ROOT_MAP)?.status).toBe('in_review');
+    expect(itemStatusRow(fixture.dbPath, itemId)?.status).toBe('ready_for_review');
+  }, 60_000);
+
+  it('refreshes a legacy synced watermark instead of reporting a false outdated', async () => {
+    const { fixture, app } = boot();
+    const { link } = await syncedPair(app, fixture);
+    const head = fileStateRow(fixture.dbPath, link.id, ROOT_MAP);
+    expect(head?.status).toBe('synced');
+    // Simulate a row written before the map structural signature existed: the blob is right, the
+    // translatable hash is a digest the current algorithm would never produce.
+    sqliteRun(
+      fixture.dbPath,
+      'update translation_file_states set last_source_translatable_hash = ? where link_id = ? and source_path = ?',
+      ['legacy-topic-only-digest', link.id, ROOT_MAP],
+    );
+
+    const after = await scan(app, link.id);
+    expect(byPath(after.files, ROOT_MAP)?.status).toBe('synced');
+    const row = fileStateRow(fixture.dbPath, link.id, ROOT_MAP);
+    expect(row?.status).toBe('synced');
+    expect(row?.last_source_translatable_hash).not.toBe('legacy-topic-only-digest');
+    expect(row?.last_source_blob_hash).toBe(head?.last_source_blob_hash);
+    expect(row?.last_source_commit).toBe(head?.last_source_commit);
+  }, 60_000);
+
+  it('POST /api/git/commit advances translation watermarks like a lock check-in', async () => {
+    const { fixture, app } = boot();
+    const { source, link } = await syncedPair(app, fixture);
+    const headers = manualHeaders(link.targetManual.id, link.targetBranch);
+    const checkout = await app.inject({
+      method: 'POST',
+      url: '/api/locks/checkout',
+      headers,
+      payload: { path: TOPIC_INSTALL },
+    });
+    expect(checkout.statusCode).toBe(200);
+    const saved = await app.inject({
+      method: 'PUT',
+      url: '/api/files/content',
+      headers,
+      payload: { path: TOPIC_INSTALL, content: topic('install', '安装指南', 'zh-CN') },
+    });
+    expect(saved.statusCode).toBe(200);
+    // A plain content save keeps the state; the watermark only moves when the commit lands.
+    const before = fileStateRow(fixture.dbPath, link.id, TOPIC_INSTALL);
+    expect(before?.status).toBe('synced');
+
+    const commit = await app.inject({
+      method: 'POST',
+      url: '/api/git/commit',
+      headers,
+      payload: { paths: [TOPIC_INSTALL], message: 'translation: commit via git route' },
+    });
+    expect(commit.statusCode).toBe(200);
+    const hash = (commit.json() as { commit: { hash: string } }).commit.hash;
+    expect(hash).toMatch(/^[0-9a-f]{40}$/);
+
+    const row = fileStateRow(fixture.dbPath, link.id, TOPIC_INSTALL);
+    // Without the Phase 17 hook this stayed `draft_ready` until somebody pressed "scan".
+    expect(row?.status).toBe('synced');
+    expect(row?.last_target_commit).toBe(hash);
+    expect(row?.last_target_commit).not.toBe(before?.last_target_commit);
+    expect(row?.last_source_commit).toBe(git(source.rootDir, 'rev-parse HEAD'));
+    expect(porcelain(link.targetManual.rootDir)).toBe('');
+  }, 60_000);
+
+  it('POST /api/git/commit rescans the outgoing translation links of the committed source', async () => {
+    const { fixture, app } = boot();
+    const { source, link } = await syncedPair(app, fixture);
+    const headers = manualHeaders(source.id, 'main');
+    const checkout = await app.inject({
+      method: 'POST',
+      url: '/api/locks/checkout',
+      headers,
+      payload: { path: ROOT_MAP },
+    });
+    expect(checkout.statusCode).toBe(200);
+    // Reordering two topicrefs is a pure structural change: same prose, different navigation.
+    const saved = await app.inject({
+      method: 'PUT',
+      url: '/api/files/content',
+      headers,
+      payload: {
+        path: ROOT_MAP,
+        content: rootMap().replace(
+          `  <topicref href="${TOPIC_INSTALL}"/>\n  <topicref href="${TOPIC_CONFIGURE}"/>`,
+          `  <topicref href="${TOPIC_CONFIGURE}"/>\n  <topicref href="${TOPIC_INSTALL}"/>`,
+        ),
+      },
+    });
+    expect(saved.statusCode).toBe(200);
+
+    const commit = await app.inject({
+      method: 'POST',
+      url: '/api/git/commit',
+      headers,
+      payload: { paths: [ROOT_MAP], message: 'docs: reorder navigation' },
+    });
+    expect(commit.statusCode).toBe(200);
+
+    // No explicit scan call: the check-in hook is what rescans the link.
+    const mapRow = fileStateRow(fixture.dbPath, link.id, ROOT_MAP);
+    expect(mapRow?.status).toBe('outdated');
+    expect(mapRow?.last_source_commit).not.toBe(git(source.rootDir, 'rev-parse HEAD'));
+    expect(fileStateRow(fixture.dbPath, link.id, TOPIC_INSTALL)?.status).toBe('synced');
+    expect(jobCount(fixture.dbPath)).toBe(0);
+    expect(porcelain(source.rootDir)).toBe('');
+  }, 60_000);
 });

@@ -29,8 +29,9 @@ export interface ResolveEditabilityInput {
 
 /**
  * Pure client-side projection of the server check-out rules:
- * - admins may edit anything they hold or that is free, but must force-unlock a file locked by
- *   another identity (the API answers `409 locks.heldByOther` for a silent overwrite);
+ * - admins must check a file out before editing, exactly like writers, but keep the explicit
+ *   force-unlock escape hatch on somebody else's check-out (the API answers
+ *   `409 locks.heldByOther` for a silent overwrite);
  * - viewers are read-only;
  * - writers may only edit files they have checked out.
  */
@@ -42,24 +43,17 @@ export function resolveFileEditability({
 }: ResolveEditabilityInput): FileEditability {
   const lock = filePath ? (locks.find((item) => item.filePath === filePath) ?? null) : null;
   const heldByOther = lock !== null && lock.userId !== userId;
-  if (role === 'admin') {
-    if (lock && heldByOther) {
-      return {
-        editable: false,
-        state: 'locked-by-other',
-        reason: translate(getCurrentLocale(), 'lock.adminHeldByOther', {
-          user: lock.userName ?? lock.userId,
-        }),
-        lock,
-        canForceUnlock: true,
-      };
-    }
+  // Phase 13: admins keep the explicit force-unlock escape hatch on somebody else's
+  // check-out, but otherwise follow the writer gate below (no free pass).
+  if (role === 'admin' && lock && heldByOther) {
     return {
-      editable: true,
-      state: 'admin',
-      reason: translate(getCurrentLocale(), 'lock.adminEditableAll'),
+      editable: false,
+      state: 'locked-by-other',
+      reason: translate(getCurrentLocale(), 'lock.adminHeldByOther', {
+        user: lock.userName ?? lock.userId,
+      }),
       lock,
-      canForceUnlock: false,
+      canForceUnlock: true,
     };
   }
   if (role === 'viewer') {
