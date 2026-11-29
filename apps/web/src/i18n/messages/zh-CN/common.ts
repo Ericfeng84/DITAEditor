@@ -90,6 +90,10 @@ export const zhCNCommon = {
   'header.settings.help': '帮助中心',
   'header.settings.title': '界面设置：语言与偏好',
   'header.settings.language': '界面语言',
+  'header.settings.version': '版本',
+  'header.settings.versionTitle': '在 GitHub 查看 {version} 发布说明',
+  'header.settings.updateAvailable': '有更新',
+  'header.settings.updateAvailableTitle': '有新版本 {version}，点击查看',
 
   // --- left sidebar -------------------------------------------------------
   'sidebar.aria': '项目导航工作区',

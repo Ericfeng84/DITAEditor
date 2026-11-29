@@ -9,6 +9,7 @@ import {
   isDesktopApp,
   type DesktopDirInspection,
   type DesktopRuntimeStatus,
+  type DesktopUpdateState,
   type DitaDesktopBridge,
   type RuntimeEnvironmentReport,
 } from '../src/services/desktop-bridge';
@@ -26,6 +27,7 @@ const DEFAULT_DIR = '/Users/tester/Library/Application Support/DITAEditor';
 const PICKED_DIR = '/Volumes/Data/DITAEditor';
 
 const STATUS: DesktopRuntimeStatus = {
+  appVersion: '1.9.0',
   dataDir: DATA_DIR,
   defaultDataDir: DEFAULT_DIR,
   isCustomDataDir: false,
@@ -33,6 +35,7 @@ const STATUS: DesktopRuntimeStatus = {
   ditaHome: null,
   notoFontDir: null,
   pluginGuideDismissed: false,
+  autoCheckUpdates: true,
   platform: 'darwin',
   paths: {
     workspaceDir: `${DATA_DIR}/workspace`,
@@ -50,6 +53,23 @@ const CUSTOM_STATUS: DesktopRuntimeStatus = {
 };
 
 const CHECKED_AT = '2026-11-27T10:00:00.000Z';
+
+const IDLE_UPDATE_STATE: DesktopUpdateState = {
+  status: 'idle',
+  currentVersion: '1.9.0',
+  latestVersion: null,
+  latestTag: null,
+  releaseName: null,
+  releaseUrl: null,
+  downloadUrl: null,
+  assetName: null,
+  assetSize: null,
+  publishedAt: null,
+  releaseNotes: null,
+  checkedAt: null,
+  dismissedVersion: null,
+  error: null,
+};
 
 function buildEnv(overrides: Partial<RuntimeEnvironmentReport> = {}): RuntimeEnvironmentReport {
   return {
@@ -141,6 +161,12 @@ function installBridge(overrides: Partial<DitaDesktopBridge> = {}): DitaDesktopB
     updatePreferences: vi.fn(async () => STATUS),
     openPath: vi.fn(async () => ''),
     onOpenDesktopSettings: vi.fn(() => () => {}),
+    appVersion: '1.9.0',
+    getUpdateState: vi.fn(async () => IDLE_UPDATE_STATE),
+    checkForUpdates: vi.fn(async () => IDLE_UPDATE_STATE),
+    dismissUpdate: vi.fn(async () => IDLE_UPDATE_STATE),
+    openExternal: vi.fn(async () => {}),
+    onUpdateStateChanged: vi.fn(() => () => {}),
     ...overrides,
   };
   window.ditaDesktop = bridge;

@@ -12,6 +12,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ExternalLink, Maximize2, Search, X } from 'lucide-react';
 import { useI18n } from '../../i18n/index.js';
+import { getAppVersionTag } from '../../lib/app-version.js';
 import {
   buildHelpSections,
   filterHelpSections,
@@ -272,9 +273,18 @@ export function HelpCenterDialog({ open, onClose }: HelpCenterDialogProps) {
       >
         <nav aria-label={t('help.ariaLabel')} className="hidden w-52 shrink-0 flex-col border-r border-slate-200 bg-slate-50/70 sm:flex">
           <div className="border-b border-slate-200 px-4 py-3">
-            <h2 id={titleId} className="text-sm font-semibold text-slate-900">
-              {t('help.title')}
-            </h2>
+            <div className="flex items-center gap-1.5">
+              <h2 id={titleId} className="text-sm font-semibold text-slate-900">
+                {t('help.title')}
+              </h2>
+              <span
+                data-testid="help-version-pill"
+                title={t('header.settings.versionTitle', { version: getAppVersionTag() })}
+                className="rounded-full border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[9px] font-semibold text-slate-400"
+              >
+                {getAppVersionTag()}
+              </span>
+            </div>
             <p className="mt-1 text-[11px] leading-relaxed text-slate-500">{t('help.subtitle')}</p>
           </div>
           <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-2">

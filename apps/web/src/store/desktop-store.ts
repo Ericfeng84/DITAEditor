@@ -1,15 +1,17 @@
 import { create } from 'zustand';
+import { getAppVersion } from '../lib/app-version.js';
 import {
   getDesktopBridge,
   type DataDirSwitchMode,
   type DesktopPreferencesPatch,
   type DesktopRuntimeStatus,
+  type DesktopSettingsTab,
+  type DesktopUpdateState,
   type RuntimeEnvironmentReport,
   fetchRuntimeEnvironment,
 } from '../services/desktop-bridge.js';
 
-/** Two panes of the desktop settings dialog. */
-export type DesktopSettingsTab = 'storage' | 'plugins';
+export type { DesktopSettingsTab, DesktopUpdateState, DesktopUpdateStatus } from '../services/desktop-bridge.js';
 
 export interface DesktopState {
   dialogOpen: boolean;
@@ -22,6 +24,10 @@ export interface DesktopState {
   envError: string | null;
   busy: boolean;
   actionError: string | null;
+  /** Latest updater snapshot broadcast by the shell (`null` before the first read / in a browser). */
+  updateState: DesktopUpdateState | null;
+  /** True while this renderer is waiting on an explicit "Check for updates" round-trip. */
+  updateChecking: boolean;
   openDialog: (tab?: DesktopSettingsTab) => void;
   closeDialog: () => void;
   setActiveTab: (tab: DesktopSettingsTab) => void;
@@ -30,12 +36,57 @@ export interface DesktopState {
   changeDataDir: (input: { targetDir: string | null; mode: DataDirSwitchMode }) => Promise<boolean>;
   updatePreferences: (patch: DesktopPreferencesPatch) => Promise<boolean>;
   dismissPluginBanner: () => Promise<void>;
+  setUpdateState: (state: DesktopUpdateState | null) => void;
+  refreshUpdateState: () => Promise<void>;
+  checkForUpdates: () => Promise<void>;
+  dismissUpdate: (version: string | null) => Promise<void>;
   reset: () => void;
 }
 
 function toMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error);
+}
+
+/** Blank snapshot used before the first IPC read and when synthesising an error state. */
+export function emptyDesktopUpdateState(currentVersion = getAppVersion()): DesktopUpdateState {
+  return {
+    status: 'idle',
+    currentVersion,
+    latestVersion: null,
+    latestTag: null,
+    releaseName: null,
+    releaseUrl: null,
+    downloadUrl: null,
+    assetName: null,
+    assetSize: null,
+    publishedAt: null,
+    releaseNotes: null,
+    checkedAt: null,
+    dismissedVersion: null,
+    error: null,
+  };
+}
+
+/**
+ * Whether a newer release deserves a badge / banner.
+ *
+ * Skipping a version must not mute the *next* one, so the dismissal is compared against the
+ * currently advertised `latestVersion` instead of being a permanent "hide updates" flag.
+ */
+export function hasPendingDesktopUpdate(state: DesktopUpdateState | null | undefined): boolean {
+  if (!state) return false;
+  if (state.status !== 'available') return false;
+  if (!state.latestVersion) return false;
+  return state.dismissedVersion !== state.latestVersion;
+}
+
+function withUpdateError(state: DesktopUpdateState | null, message: string): DesktopUpdateState {
+  return {
+    ...(state ?? emptyDesktopUpdateState()),
+    status: 'error',
+    error: message,
+  };
 }
 
 const EMPTY = {
@@ -45,10 +96,12 @@ const EMPTY = {
   envError: null,
   busy: false,
   actionError: null,
+  updateState: null,
+  updateChecking: false,
 } satisfies Partial<DesktopState>;
 
 /**
- * Desktop-only runtime state (data folder + plugin readiness).
+ * Desktop-only runtime state (data folder + plugin readiness + updater).
  *
  * Everything degrades to a no-op in the browser: `getDesktopBridge()` is `null`, so `refresh*`
  * clears instead of probing and the mutating actions return `false` without touching `fetch`.
@@ -64,11 +117,14 @@ export const useDesktopStore = create<DesktopState>((set, get) => ({
   envError: null,
   busy: false,
   actionError: null,
+  updateState: null,
+  updateChecking: false,
 
   openDialog: (tab = 'storage') => {
     set({ dialogOpen: true, activeTab: tab, actionError: null });
     void get().refreshStatus();
     void get().refreshEnvironment(false);
+    void get().refreshUpdateState();
   },
 
   closeDialog: () => set({ dialogOpen: false, actionError: null }),
@@ -132,6 +188,57 @@ export const useDesktopStore = create<DesktopState>((set, get) => ({
 
   dismissPluginBanner: async () => {
     await get().updatePreferences({ pluginGuideDismissed: true });
+  },
+
+  setUpdateState: (state) => set({ updateState: state, updateChecking: state?.status === 'checking' }),
+
+  refreshUpdateState: async () => {
+    const bridge = getDesktopBridge();
+    if (!bridge?.getUpdateState) {
+      set({ updateState: null, updateChecking: false });
+      return;
+    }
+    try {
+      const state = await bridge.getUpdateState();
+      get().setUpdateState(state ?? null);
+    } catch (error) {
+      set({ updateChecking: false, updateState: withUpdateError(get().updateState, toMessage(error)) });
+    }
+  },
+
+  checkForUpdates: async () => {
+    const bridge = getDesktopBridge();
+    if (!bridge?.checkForUpdates) return;
+    set({
+      updateChecking: true,
+      actionError: null,
+      updateState: { ...(get().updateState ?? emptyDesktopUpdateState()), status: 'checking', error: null },
+    });
+    try {
+      await bridge.checkForUpdates();
+      // The main process owns the truth (and broadcasts it); re-read so the tab never guesses.
+      await get().refreshUpdateState();
+    } catch (error) {
+      set({ updateState: withUpdateError(get().updateState, toMessage(error)) });
+    } finally {
+      set({ updateChecking: false });
+    }
+  },
+
+  dismissUpdate: async (version) => {
+    const bridge = getDesktopBridge();
+    if (!bridge?.dismissUpdate) return;
+    const previous = get().updateState;
+    // Optimistic: the banner disappears immediately, then the broadcast confirms the value.
+    set({
+      updateState: previous ? { ...previous, dismissedVersion: version } : previous,
+    });
+    try {
+      await bridge.dismissUpdate(version);
+      await get().refreshUpdateState();
+    } catch (error) {
+      set({ updateState: withUpdateError(previous, toMessage(error)) });
+    }
   },
 
   reset: () =>

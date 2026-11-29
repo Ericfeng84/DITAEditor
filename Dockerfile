@@ -27,8 +27,11 @@ RUN pnpm install --frozen-lockfile --filter @dita/core --filter @dita/web --filt
 COPY . .
 ARG VITE_BASE=/
 ENV VITE_BASE=${VITE_BASE}
+# Release version injected by CI (`--build-arg APP_VERSION=...`); empty for local builds so the
+# workbench falls back to the versions resolved from package.json at build time.
+ARG APP_VERSION=
 # The marketing site is deployed separately (CDN): keep the workbench image lean.
-RUN pnpm --filter @dita/core --filter @dita/web --filter @dita/api build
+RUN VITE_APP_VERSION="${APP_VERSION}" pnpm --filter @dita/core --filter @dita/web --filter @dita/api build
 
 # ---------------------------------------------------------------------------
 # 2. Java 21 runtime (DITA-OT 4.x supports LTS Java)
@@ -42,6 +45,8 @@ FROM node:22-bookworm-slim AS runtime
 
 ARG DITA_OT_VERSION=4.2.1
 ARG DITA_BASE_PATH=
+# Release version reported by `GET /health` (GitHub Release tag injected by CI).
+ARG APP_VERSION=
 # Phase 14: opt-in, lightweight Microsoft MarkItDown CLI (`markitdown[all]`) for
 # Office / EPUB / CSV / HTML / text-PDF ingest. The default `false` keeps the image
 # byte-for-byte as lean as before (no Python runtime, no extra dependencies).
@@ -51,6 +56,7 @@ ENV NODE_ENV=production \
     HOME=/home/node \
     PORT=3001 \
     DITA_BASE_PATH=${DITA_BASE_PATH} \
+    DITA_APP_VERSION=${APP_VERSION} \
     DITA_OT_VERSION=${DITA_OT_VERSION} \
     DITA_OT_HOME=/opt/dita-ot \
     DITAEDITOR_PDF_PLUGIN_DIR=/app/dita-ot-plugins/com.ditaeditor.pdf-cjk \

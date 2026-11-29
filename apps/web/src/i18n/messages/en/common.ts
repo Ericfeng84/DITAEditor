@@ -92,6 +92,10 @@ export const enCommon = {
   'header.settings.help': 'Help center',
   'header.settings.title': 'Interface settings: language and preferences',
   'header.settings.language': 'Language',
+  'header.settings.version': 'Version',
+  'header.settings.versionTitle': 'View {version} release notes on GitHub',
+  'header.settings.updateAvailable': 'Update',
+  'header.settings.updateAvailableTitle': 'Version {version} is available — click for details',
 
   // --- left sidebar -------------------------------------------------------
   'sidebar.aria': 'Project navigation',

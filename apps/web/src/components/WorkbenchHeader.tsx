@@ -20,6 +20,7 @@ import type { EditorViewMode, OpenEditorTab } from '../store/editor-store';
 import type { IdentityResponse, IdentityUser } from '../services/identity-api';
 import type { ManualLanguageEdition } from '../workbench/manual-language-families.js';
 import { useI18n } from '../i18n/index.js';
+import { getAppVersionTag } from '../lib/app-version.js';
 import { DesktopSettingsButton } from '../desktop/DesktopSettingsDialog.js';
 import { SessionSettingsMenu } from './SessionSettingsMenu';
 
@@ -143,8 +144,15 @@ export function WorkbenchHeader({
               D
             </div>
             <div className="hidden leading-tight xl:block">
-              <div className="text-xs font-bold tracking-tight text-slate-900">
-                {manualName ?? 'DITAEditor'}
+              <div className="flex items-center gap-1 text-xs font-bold tracking-tight text-slate-900">
+                <span className="truncate">{manualName ?? 'DITAEditor'}</span>
+                <span
+                  data-testid="workbench-version-pill"
+                  title={t('header.settings.versionTitle', { version: getAppVersionTag() })}
+                  className="shrink-0 font-mono text-[9px] font-semibold text-slate-400"
+                >
+                  {getAppVersionTag()}
+                </span>
               </div>
               <div className="text-[10px] font-medium text-slate-400">
                 {manualName ? t('header.manualSubtitle') : t('header.brandSubtitle')}

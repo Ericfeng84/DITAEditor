@@ -117,6 +117,45 @@ describe('saveDesktopSettings', () => {
     expect(saved).toEqual({ pluginGuideDismissed: true });
     expect(existsSync(path.join(userDataDir, DESKTOP_SETTINGS_FILENAME))).toBe(true);
   });
+
+  it('persists and clears the updater preferences independently', () => {
+    const userDataDir = makeTempDir('dita-settings-updates-');
+
+    const first = saveDesktopSettings(userDataDir, {
+      dismissedUpdateVersion: ' v1.10.0 ',
+      autoCheckUpdates: false,
+    });
+    expect(first).toEqual({ dismissedUpdateVersion: 'v1.10.0', autoCheckUpdates: false });
+    expect(loadDesktopSettings(userDataDir)).toEqual(first);
+
+    // Flipping the auto-check switch must not forget the skipped version.
+    const second = saveDesktopSettings(userDataDir, { autoCheckUpdates: true });
+    expect(second).toEqual({ dismissedUpdateVersion: 'v1.10.0', autoCheckUpdates: true });
+    expect(loadDesktopSettings(userDataDir)).toEqual(second);
+
+    // `null` (or blank) restores the reminder; auto-check stays as it was.
+    const third = saveDesktopSettings(userDataDir, { dismissedUpdateVersion: null });
+    expect(third).toEqual({ autoCheckUpdates: true });
+    expect(loadDesktopSettings(userDataDir)).toEqual(third);
+
+    saveDesktopSettings(userDataDir, { dismissedUpdateVersion: '1.11.0' });
+    const cleared = saveDesktopSettings(userDataDir, { dismissedUpdateVersion: '   ' });
+    expect(cleared).toEqual({ autoCheckUpdates: true });
+    expect(loadDesktopSettings(userDataDir)).toEqual(cleared);
+  });
+
+  it('ignores wrongly typed updater preferences instead of failing to load', () => {
+    const userDataDir = makeTempDir('dita-settings-updates-invalid-');
+    writeFileSync(
+      path.join(userDataDir, DESKTOP_SETTINGS_FILENAME),
+      JSON.stringify({
+        dismissedUpdateVersion: 7,
+        autoCheckUpdates: 'yes',
+        pluginGuideDismissed: true,
+      }),
+    );
+    expect(loadDesktopSettings(userDataDir)).toEqual({ pluginGuideDismissed: true });
+  });
 });
 
 interface FixturePaths {

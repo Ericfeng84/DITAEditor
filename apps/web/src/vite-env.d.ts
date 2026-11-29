@@ -9,6 +9,8 @@ interface ImportMetaEnv {
   readonly VITE_SITE_URL?: string;
   /** Project home / source repository URL shown in the help center. */
   readonly VITE_REPO_URL?: string;
+  /** Build-time application version injected by `vite.config.ts` (`define`), e.g. `1.9.0`. */
+  readonly VITE_APP_VERSION: string;
 }
 
 interface ImportMeta {

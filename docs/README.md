@@ -69,3 +69,4 @@
 | [plans/phase16-translation-dual-ai-qa-strict.md](./plans/phase16-translation-dual-ai-qa-strict.md) | ✅ 已实现 | Phase 16 补充方案：翻译双 AI 独立审查、QA 自动修复、审查模型配置与整批 DITA-OT 严格校验闭环 |
 | [plans/phase16-translation-lineage.md](./plans/phase16-translation-lineage.md) | ✅ 已实现 | Phase 16 补充方案：多级翻译血缘（树形/分支本地化链路）、全家族查询、下游签入重扫与左侧血缘树 UI |
 | [plans/phase17-map-checkout-and-translation-sync.md](./plans/phase17-map-checkout-and-translation-sync.md) | ✅ 已实现 | Phase 17：Map 文件显式签出/签入闭环与翻译中心 Map 结构同步修复 |
+| [plans/release-version-and-desktop-update.md](./plans/release-version-and-desktop-update.md) | ✅ 已实现 | Release 版本号展示、发版自动同步（CI + 脚本）与桌面端更新下载提醒 |

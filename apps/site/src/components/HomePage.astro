@@ -13,7 +13,7 @@ import {
 } from '../i18n/locales.js';
 import { CAPABILITIES } from '../data/features.js';
 import { versionedAsset } from '../lib/assets.js';
-import { SITE } from '../lib/site.js';
+import { SITE, DESKTOP } from '../lib/site.js';
 
 interface Props {
   locale: Locale;
@@ -50,6 +50,7 @@ const jsonLd = {
   name: 'DITAEditor',
   applicationCategory: 'DeveloperApplication',
   operatingSystem: 'Web, Docker',
+  softwareVersion: DESKTOP.version,
   description: dict.meta.homeDescription,
   url: SITE.url,
   license: SITE.licenseUrl,

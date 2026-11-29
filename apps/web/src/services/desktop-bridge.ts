@@ -13,6 +13,35 @@ import { requestJson } from './workspace-api.js';
 /** How `changeDataDir` treats whatever already sits in the selected folder. */
 export type DataDirSwitchMode = 'migrate' | 'use-existing' | 'fresh';
 
+/** Tabs of the desktop settings dialog (storage → plugins → updates). */
+export type DesktopSettingsTab = 'storage' | 'plugins' | 'updates';
+
+/** Coarse phase of the desktop update check (matches `apps/desktop/src/updater.ts`). */
+export type DesktopUpdateStatus = 'idle' | 'checking' | 'up-to-date' | 'available' | 'error';
+
+/**
+ * Snapshot of the desktop updater, broadcast by the main process on every transition.
+ *
+ * The renderer never talks to GitHub itself: it reads this state, asks for a non-silent
+ * re-check, and opens the release page / installer asset through `openExternal`.
+ */
+export interface DesktopUpdateState {
+  status: DesktopUpdateStatus;
+  currentVersion: string;
+  latestVersion: string | null;
+  latestTag: string | null;
+  releaseName: string | null;
+  releaseUrl: string | null;
+  downloadUrl: string | null;
+  assetName: string | null;
+  assetSize: number | null;
+  publishedAt: string | null;
+  releaseNotes: string | null;
+  checkedAt: string | null;
+  dismissedVersion: string | null;
+  error: string | null;
+}
+
 /** Result of inspecting a candidate data folder before switching to it. */
 export interface DesktopDirInspection {
   path: string;
@@ -25,6 +54,8 @@ export interface DesktopDirInspection {
 }
 
 export interface DesktopRuntimeStatus {
+  /** Version of the running desktop shell (`--dita-app-version` from the main process). */
+  appVersion: string;
   dataDir: string;
   defaultDataDir: string;
   isCustomDataDir: boolean;
@@ -32,6 +63,8 @@ export interface DesktopRuntimeStatus {
   ditaHome: string | null;
   notoFontDir: string | null;
   pluginGuideDismissed: boolean;
+  /** Whether the shell checks for updates on launch. */
+  autoCheckUpdates: boolean;
   platform: string;
   paths: {
     workspaceDir: string;
@@ -45,11 +78,14 @@ export interface DesktopPreferencesPatch {
   ditaHome?: string | null;
   notoFontDir?: string | null;
   pluginGuideDismissed?: boolean;
+  autoCheckUpdates?: boolean;
 }
 
 export interface DitaDesktopBridge {
   readonly isDesktop: true;
   readonly platform: string;
+  /** Version baked into the packaged shell; the renderer prefers it over its own bundle version. */
+  readonly appVersion: string;
   pickDirectory: (defaultPath?: string) => Promise<string | null>;
   getStatus: () => Promise<DesktopRuntimeStatus>;
   inspectDataDir: (targetDir: string) => Promise<DesktopDirInspection>;
@@ -59,7 +95,17 @@ export interface DitaDesktopBridge {
   }) => Promise<DesktopRuntimeStatus>;
   updatePreferences: (patch: DesktopPreferencesPatch) => Promise<DesktopRuntimeStatus>;
   openPath: (targetPath: string) => Promise<string>;
-  onOpenDesktopSettings: (listener: () => void) => () => void;
+  /** Latest updater snapshot (cheap: the main process keeps it in memory). */
+  getUpdateState: () => Promise<DesktopUpdateState>;
+  /** Non-silent update check; the main process broadcasts the result via `onUpdateStateChanged`. */
+  checkForUpdates: () => Promise<DesktopUpdateState>;
+  /** Hide an available version until a newer one shows up (`null` restores the reminder). */
+  dismissUpdate: (version: string | null) => Promise<DesktopUpdateState>;
+  /** Open an `http(s)` URL in the OS browser (release page, installer asset). */
+  openExternal: (url: string) => Promise<void>;
+  onUpdateStateChanged: (listener: (state: DesktopUpdateState) => void) => () => void;
+  /** `tab` is optional so an older main process that opens the dialog still lands on storage. */
+  onOpenDesktopSettings: (listener: (tab?: DesktopSettingsTab) => void) => () => void;
 }
 
 /** One probed binary (`git --version`, `java -version`, …). */

@@ -1,6 +1,8 @@
 name: Deploy to GCP Cloud Run
 
 on:
+  release:
+    types: [published]
   push:
     branches: [main]
     paths:
@@ -93,6 +95,7 @@ jobs:
           build-args: |
             VITE_BASE=${{ env.GCP_VITE_BASE }}
             DITA_BASE_PATH=${{ env.GCP_BASE_PATH }}
+            APP_VERSION=${{ github.event.release.tag_name }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

@@ -20,13 +20,25 @@ import {
 } from './paths.js';
 import { migrateDesktopDataDir } from './migration.js';
 import { loadDesktopSettings, saveDesktopSettings, type DesktopSettings } from './settings.js';
-import type { DataDirSwitchMode, DesktopRuntimeStatus } from './preload.js';
+import { checkForDesktopUpdate, createInitialUpdateState } from './updater.js';
+import type {
+  DataDirSwitchMode,
+  DesktopRuntimeStatus,
+  DesktopSettingsTab,
+  DesktopUpdateState,
+} from './preload.js';
 
 type ApiServer = ReturnType<typeof createServer>;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
 const VALID_SWITCH_MODES: readonly DataDirSwitchMode[] = ['migrate', 'use-existing', 'fresh'];
+const UPDATE_STATE_CHANNEL = 'dita:update-state';
+const OPEN_SETTINGS_CHANNEL = 'dita:open-desktop-settings';
+/** Delay before the launch-time silent update check (keeps startup and first paint fast). */
+const UPDATE_INITIAL_DELAY_MS = 4_000;
+/** Background re-check cadence while the shell stays open. */
+const UPDATE_POLL_INTERVAL_MS = 12 * 60 * 60 * 1000;
 
 // Finder/Start-Menu launches inherit a minimal PATH; enrich it before any child process
 // (`git`, `java`, `dita`, `docling`, `markitdown`) is spawned by the embedded server.
@@ -40,6 +52,11 @@ let isShuttingDown = false;
 
 let activeSettings: DesktopSettings = {};
 let activePaths: DesktopRuntimePaths;
+/** Cached updater snapshot broadcast to the renderer and served by `dita:get-update-state`. */
+let updateState: DesktopUpdateState = createInitialUpdateState('', null);
+/** In-flight check, so a menu click plus a renderer click only hit GitHub once. */
+let updateCheckPromise: Promise<DesktopUpdateState> | null = null;
+let updatePollTimer: NodeJS.Timeout | null = null;
 /**
  * Mutable runtime options shared with the embedded server. `createServer` keeps this object
  * by reference, so mutating it in place makes new `ditaHome` / `notoFontDir` visible to
@@ -89,6 +106,7 @@ function applyRuntimeOptions(): void {
 function buildStatus(): DesktopRuntimeStatus {
   const fallbackDataDir = defaultDataDir();
   return {
+    appVersion: currentAppVersion(),
     dataDir: activePaths.dataDir,
     defaultDataDir: fallbackDataDir,
     isCustomDataDir:
@@ -97,6 +115,7 @@ function buildStatus(): DesktopRuntimeStatus {
     ditaHome: ditaRuntimeOptions.ditaHome ?? null,
     notoFontDir: ditaRuntimeOptions.notoFontDir ?? null,
     pluginGuideDismissed: activeSettings.pluginGuideDismissed === true,
+    autoCheckUpdates: activeSettings.autoCheckUpdates !== false,
     platform: process.platform,
     paths: {
       workspaceDir: activePaths.workspaceDir,
@@ -107,10 +126,132 @@ function buildStatus(): DesktopRuntimeStatus {
   };
 }
 
-function openDesktopSettingsFromMenu(): void {
+function openDesktopSettingsFromMenu(tab?: DesktopSettingsTab): void {
   const target = BrowserWindow.getFocusedWindow() ?? mainWindow;
   if (!target || target.isDestroyed()) return;
-  target.webContents.send('dita:open-desktop-settings');
+  target.webContents.send(OPEN_SETTINGS_CHANNEL, tab);
+}
+
+function currentAppVersion(): string {
+  try {
+    const version = app.getVersion();
+    return typeof version === 'string' ? version : '';
+  } catch {
+    return '';
+  }
+}
+
+function applyAboutPanelOptions(): void {
+  if (typeof app.setAboutPanelOptions !== 'function') return;
+  try {
+    app.setAboutPanelOptions({
+      applicationName: 'DITAEditor',
+      applicationVersion: currentAppVersion(),
+      copyright: 'Copyright © DITAEditor Contributors',
+    });
+  } catch {
+    // The about panel is cosmetic: never let it block startup.
+  }
+}
+
+/** Pushes the cached snapshot to the renderer; a closed window simply skips the broadcast. */
+function broadcastUpdateState(): void {
+  const win = mainWindow;
+  if (!win || win.isDestroyed()) return;
+  win.webContents.send(UPDATE_STATE_CHANNEL, updateState);
+}
+
+/**
+ * Runs one update check and caches the result.
+ *
+ * Silent (background) checks never surface an offline/rate-limit error over an already clean
+ * snapshot, so a laptop waking up without network cannot flash an error banner.
+ */
+async function performUpdateCheck(silent: boolean): Promise<DesktopUpdateState> {
+  const previous = updateState;
+  if (!silent) {
+    updateState = { ...updateState, status: 'checking', error: null };
+    broadcastUpdateState();
+  }
+
+  let result: DesktopUpdateState;
+  try {
+    result = await checkForDesktopUpdate({
+      currentVersion: previous.currentVersion || currentAppVersion(),
+      dismissedVersion: activeSettings.dismissedUpdateVersion ?? null,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    result = {
+      ...previous,
+      status: 'error',
+      error: message,
+      checkedAt: new Date().toISOString(),
+    };
+  }
+
+  if (silent && result.status === 'error') {
+    return previous;
+  }
+
+  updateState = {
+    ...result,
+    dismissedVersion: activeSettings.dismissedUpdateVersion ?? null,
+  };
+  broadcastUpdateState();
+  return updateState;
+}
+
+/** Deduplicates concurrent checks (menu click + renderer button + background timer). */
+function runUpdateCheck(options: { silent: boolean }): Promise<DesktopUpdateState> {
+  if (updateCheckPromise) return updateCheckPromise;
+  updateCheckPromise = performUpdateCheck(options.silent).finally(() => {
+    updateCheckPromise = null;
+  });
+  return updateCheckPromise;
+}
+
+function dismissUpdate(rawVersion: unknown): DesktopUpdateState {
+  if (rawVersion !== null && rawVersion !== undefined && typeof rawVersion !== 'string') {
+    throw new Error('version must be a string or null.');
+  }
+  const trimmed = typeof rawVersion === 'string' ? rawVersion.trim() : '';
+  const version = trimmed.length > 0 ? trimmed : null;
+  activeSettings = saveDesktopSettings(app.getPath('userData'), {
+    dismissedUpdateVersion: version,
+  });
+  updateState = { ...updateState, dismissedVersion: version };
+  broadcastUpdateState();
+  return updateState;
+}
+
+/**
+ * Schedules the launch check (4 s after the first successful load) plus a 12 h poll.
+ * `DITA_DISABLE_UPDATE_CHECK=1` disables both, which packaged/offline CI images rely on.
+ */
+function scheduleAutomaticUpdateChecks(): void {
+  if (process.env.DITA_DISABLE_UPDATE_CHECK === '1') return;
+  if (updatePollTimer) {
+    clearInterval(updatePollTimer);
+    updatePollTimer = null;
+  }
+
+  const win = mainWindow;
+  if (win && !win.isDestroyed()) {
+    win.webContents.once('did-finish-load', () => {
+      const timer = setTimeout(() => {
+        if (activeSettings.autoCheckUpdates === false) return;
+        void runUpdateCheck({ silent: true });
+      }, UPDATE_INITIAL_DELAY_MS);
+      timer.unref();
+    });
+  }
+
+  updatePollTimer = setInterval(() => {
+    if (activeSettings.autoCheckUpdates === false) return;
+    void runUpdateCheck({ silent: true });
+  }, UPDATE_POLL_INTERVAL_MS);
+  updatePollTimer.unref();
 }
 
 function buildApplicationMenu(): Menu {
@@ -122,6 +263,14 @@ function buildApplicationMenu(): Menu {
       openDesktopSettingsFromMenu();
     },
   };
+  const checkForUpdatesItem: MenuItemConstructorOptions = {
+    label: 'Check for Updates…',
+    click: () => {
+      // Mirror the web "version & updates" tab, then start a visible check right away.
+      openDesktopSettingsFromMenu('updates');
+      void runUpdateCheck({ silent: false });
+    },
+  };
   const template: MenuItemConstructorOptions[] = [
     ...(isMac
       ? [
@@ -129,6 +278,7 @@ function buildApplicationMenu(): Menu {
             label: app.name,
             submenu: [
               { role: 'about' as const },
+              checkForUpdatesItem,
               { type: 'separator' as const },
               settingsItem,
               { type: 'separator' as const },
@@ -147,7 +297,7 @@ function buildApplicationMenu(): Menu {
       label: 'File',
       submenu: isMac
         ? [{ role: 'close' }]
-        : [settingsItem, { type: 'separator' }, { role: 'quit' }],
+        : [settingsItem, checkForUpdatesItem, { type: 'separator' }, { role: 'quit' }],
     },
     {
       label: 'Edit',
@@ -216,6 +366,8 @@ async function startEmbeddedServer(): Promise<string> {
     ditaRuntime: ditaRuntimeOptions,
     htmlThemesDir: paths.htmlThemesDir,
     pdfThemesDir: paths.pdfThemesDir,
+    // `GET /health` reports the packaged shell version (module A contract).
+    appVersion: currentAppVersion(),
     logger: !app.isPackaged,
   });
 
@@ -298,6 +450,8 @@ function createMainWindow(targetUrl: string): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // A sandboxed preload has no `app` module; carry the shell version on the command line.
+      additionalArguments: [`--dita-app-version=${currentAppVersion()}`],
     },
   });
 
@@ -452,6 +606,7 @@ function updatePreferences(rawPatch: unknown): DesktopRuntimeStatus {
     ditaHome?: string | null;
     notoFontDir?: string | null;
     pluginGuideDismissed?: boolean;
+    autoCheckUpdates?: boolean;
   } = {};
   if ('ditaHome' in record) {
     patch.ditaHome =
@@ -465,6 +620,9 @@ function updatePreferences(rawPatch: unknown): DesktopRuntimeStatus {
   }
   if (typeof record.pluginGuideDismissed === 'boolean') {
     patch.pluginGuideDismissed = record.pluginGuideDismissed;
+  }
+  if (typeof record.autoCheckUpdates === 'boolean') {
+    patch.autoCheckUpdates = record.autoCheckUpdates;
   }
 
   activeSettings = saveDesktopSettings(app.getPath('userData'), patch);
@@ -506,6 +664,26 @@ function registerIpcHandlers(): void {
   ipcMain.handle('dita:open-path', async (_event, targetPath?: unknown) => {
     const resolved = requireString(targetPath, 'targetPath');
     return shell.openPath(resolved);
+  });
+
+  ipcMain.handle('dita:get-update-state', () => updateState);
+
+  ipcMain.handle('dita:check-for-updates', () => runUpdateCheck({ silent: false }));
+
+  ipcMain.handle('dita:dismiss-update', (_event, version?: unknown) => dismissUpdate(version));
+
+  ipcMain.handle('dita:open-external', async (_event, url?: unknown) => {
+    const target = requireString(url, 'url');
+    let parsed: URL;
+    try {
+      parsed = new URL(target);
+    } catch {
+      throw new Error('Invalid URL.');
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error('Only http(s) URLs can be opened externally.');
+    }
+    await shell.openExternal(target);
   });
 }
 
@@ -558,6 +736,7 @@ if (!hasSingleInstanceLock) {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0 && serverUrl) {
       mainWindow = createMainWindow(serverUrl);
+      scheduleAutomaticUpdateChecks();
     }
   });
 
@@ -566,12 +745,18 @@ if (!hasSingleInstanceLock) {
     .then(async () => {
       // Preferences always live in `userData`, never inside the (possibly custom) dataDir.
       activeSettings = loadDesktopSettings(app.getPath('userData'));
+      updateState = createInitialUpdateState(
+        currentAppVersion(),
+        activeSettings.dismissedUpdateVersion ?? null,
+      );
       activePaths = computeDesktopPaths();
       applyRuntimeOptions();
+      applyAboutPanelOptions();
       Menu.setApplicationMenu(buildApplicationMenu());
       registerIpcHandlers();
       const url = await startEmbeddedServer();
       mainWindow = createMainWindow(url);
+      scheduleAutomaticUpdateChecks();
     })
     .catch((error: unknown) => {
       const detail = error instanceof Error ? error.stack || error.message : String(error);

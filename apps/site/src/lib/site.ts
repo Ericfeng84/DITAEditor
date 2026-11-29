@@ -8,17 +8,23 @@ const site = (import.meta.env.SITE || 'https://ditaeditor.dev').replace(/\/$/, '
 const repo = 'https://github.com/Ericfeng84/DITAEditor';
 
 /**
- * Desktop installers live on GitHub Releases. Bump `desktopVersion` together with
- * `apps/desktop/package.json` when publishing a release.
- *
- * Download URLs deliberately target `/releases/latest/download/<asset>`: CI builds the
- * installers only after the GitHub Release is published, so pinning a tag (and its byte
- * sizes) would leave the site broken between the version bump and the finished build.
- * GitHub resolves the `latest` redirect to the newest non-draft, non-prerelease assets.
+ * Release version injected at build time by `astro.config.ts` (`vite.define`) from
+ * `RELEASE_VERSION` / `SITE_RELEASE_VERSION` or the root `package.json`. Desktop installers and
+ * the web workbench share this single value, so a GitHub Release never needs a manual site bump.
  */
-const desktopTag = 'v1.9.0';
-const desktopVersion = desktopTag.replace(/^v/, '');
+const releaseVersion =
+  typeof __DITA_RELEASE_VERSION__ === 'string' && __DITA_RELEASE_VERSION__
+    ? __DITA_RELEASE_VERSION__.replace(/^v/i, '')
+    : '0.0.0';
+const desktopTag = `v${releaseVersion}`;
+const desktopVersion = releaseVersion;
 
+/**
+ * Download URLs deliberately target `/releases/latest/download/<asset>`: CI builds the
+ * installers only after the GitHub Release is published, so pinning a tag (and its byte sizes)
+ * would leave the site broken between the version bump and the finished build. GitHub resolves
+ * the `latest` redirect to the newest non-draft, non-prerelease assets.
+ */
 function releaseAsset(name: string) {
   return {
     name,
@@ -42,6 +48,9 @@ export const DESKTOP = {
 
 export const SITE = {
   name: 'DITAEditor',
+  /** Release version without a leading `v`, shared with the desktop/web builds. */
+  version: releaseVersion,
+  tag: desktopTag,
   tagline: {
     zh: '开源 Web DITA 1.3 结构化写作工作台',
     en: 'Open-source web workbench for DITA 1.3 structured authoring',

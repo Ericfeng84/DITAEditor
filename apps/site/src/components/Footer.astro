@@ -1,7 +1,7 @@
 ---
 import { getDictionary } from '../i18n/index.js';
 import { type Locale, docsIndexPath, docsPath, homePath, localePath } from '../i18n/locales.js';
-import { SITE } from '../lib/site.js';
+import { SITE, DESKTOP } from '../lib/site.js';
 
 export interface Props {
   locale: Locale;
@@ -79,8 +79,26 @@ const columns = [
     <div class="site-footer__bottom">
       <span>© {year} DITAEditor</span>
       <span>MIT License</span>
+      <a class="site-footer__version" href={DESKTOP.releaseUrl} title={`Release ${DESKTOP.tag}`}>
+        {DESKTOP.tag}
+      </a>
       <span style="margin-left:auto">{dict.footer.madeWith}</span>
       <span>Edition {SITE.edition}</span>
     </div>
   </div>
 </footer>
+
+<style>
+  .site-footer__version {
+    font-family: var(--font-mono);
+    color: var(--color-muted);
+    text-decoration: none;
+    border-bottom: 1px solid transparent;
+    transition: color 140ms ease, border-color 140ms ease;
+  }
+
+  .site-footer__version:hover {
+    color: var(--color-ink);
+    border-bottom-color: currentColor;
+  }
+</style>

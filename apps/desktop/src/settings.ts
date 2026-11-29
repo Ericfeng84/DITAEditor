@@ -15,6 +15,10 @@ export interface DesktopSettings {
   notoFontDir?: string;
   /** The web workbench hides the DITA-OT plugin setup guide once this is true. */
   pluginGuideDismissed?: boolean;
+  /** Version tag the user skipped in the update banner; absent = no dismissal. */
+  dismissedUpdateVersion?: string;
+  /** Whether the shell checks GitHub Releases on launch (absent = enabled). */
+  autoCheckUpdates?: boolean;
 }
 
 /** Patch accepted by `saveDesktopSettings`; `null`/`undefined` deletes optional keys. */
@@ -23,6 +27,9 @@ export interface DesktopSettingsPatch {
   ditaHome?: string | null;
   notoFontDir?: string | null;
   pluginGuideDismissed?: boolean;
+  /** `null` clears the skipped version (the update reminder comes back). */
+  dismissedUpdateVersion?: string | null;
+  autoCheckUpdates?: boolean;
 }
 
 export const DESKTOP_SETTINGS_FILENAME = 'desktop-settings.json';
@@ -33,7 +40,7 @@ export function desktopSettingsPath(userDataDir: string): string {
   return path.join(path.resolve(userDataDir), DESKTOP_SETTINGS_FILENAME);
 }
 
-function readPathSetting(record: Record<string, unknown>, key: string): string | undefined {
+function readTrimmedString(record: Record<string, unknown>, key: string): string | undefined {
   const value = record[key];
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
@@ -65,11 +72,18 @@ export function loadDesktopSettings(userDataDir: string): DesktopSettings {
   const record = parsed as Record<string, unknown>;
   const settings: DesktopSettings = {};
   for (const key of OPTIONAL_PATH_KEYS) {
-    const value = readPathSetting(record, key);
+    const value = readTrimmedString(record, key);
     if (value) settings[key] = value;
   }
   if (typeof record.pluginGuideDismissed === 'boolean') {
     settings.pluginGuideDismissed = record.pluginGuideDismissed;
+  }
+  const dismissedUpdateVersion = readTrimmedString(record, 'dismissedUpdateVersion');
+  if (dismissedUpdateVersion) {
+    settings.dismissedUpdateVersion = dismissedUpdateVersion;
+  }
+  if (typeof record.autoCheckUpdates === 'boolean') {
+    settings.autoCheckUpdates = record.autoCheckUpdates;
   }
   return settings;
 }
@@ -100,6 +114,18 @@ export function saveDesktopSettings(
   }
   if (typeof patch.pluginGuideDismissed === 'boolean') {
     next.pluginGuideDismissed = patch.pluginGuideDismissed;
+  }
+  if ('dismissedUpdateVersion' in patch) {
+    const value = patch.dismissedUpdateVersion;
+    const trimmed = typeof value === 'string' ? value.trim() : '';
+    if (trimmed.length === 0) {
+      delete next.dismissedUpdateVersion;
+    } else {
+      next.dismissedUpdateVersion = trimmed;
+    }
+  }
+  if (typeof patch.autoCheckUpdates === 'boolean') {
+    next.autoCheckUpdates = patch.autoCheckUpdates;
   }
 
   const targetPath = desktopSettingsPath(userDataDir);

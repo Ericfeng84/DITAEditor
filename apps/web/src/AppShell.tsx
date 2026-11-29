@@ -1,10 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { App } from './App';
+import { DesktopSettingsDialog } from './desktop/DesktopSettingsDialog.js';
+import { DesktopUpdateBanner } from './desktop/DesktopUpdateBanner.js';
 import { t } from './i18n/index.js';
 import { hubPath, navigate, useAppRoute } from './router/app-router.js';
 import { clearActiveScope, setActiveScope } from './services/active-scope';
+import { isDesktopApp } from './services/desktop-bridge.js';
 import { fetchManual, type Manual } from './services/manuals-api.js';
 import { useAssignmentStore } from './store/assignment-store';
+import { useDesktopStore } from './store/desktop-store.js';
 import { usePublishStore } from './store/publish-store';
 import { useWorkbenchStore } from './store/workbench-store';
 import { BilingualReviewPage } from './translation/BilingualReviewPage.js';
@@ -36,6 +40,51 @@ export function AppShell() {
   const assignmentId = route.name === 'editor' ? route.assignmentId : null;
 
   const [editor, setEditor] = useState<EditorState>({ status: 'loading' });
+
+  /**
+   * Desktop update plumbing lives here, once for every route.
+   *
+   * The hub and the editor each mount their own `<DesktopSettingsDialog>` (they need to wire
+   * `onOpenParserSettings`), so a listener registered there would double-fire on `CmdOrCtrl+,`
+   * when both routes are mounted during a transition. `AppShell` never unmounts, so this is the
+   * only place that listens for the shell's update broadcasts and menu shortcut.
+   */
+  const desktop = isDesktopApp();
+  const openDesktopDialog = useDesktopStore((state) => state.openDialog);
+  const refreshUpdateState = useDesktopStore((state) => state.refreshUpdateState);
+
+  useEffect(() => {
+    if (!desktop) return;
+    void refreshUpdateState();
+    const bridge = window.ditaDesktop;
+    if (!bridge) return;
+    const offUpdateState = bridge.onUpdateStateChanged?.((state) => {
+      useDesktopStore.getState().setUpdateState(state);
+    });
+    const offSettings = bridge.onOpenDesktopSettings?.((tab) => {
+      openDesktopDialog(tab ?? 'storage');
+    });
+    return () => {
+      offUpdateState?.();
+      offSettings?.();
+    };
+  }, [desktop, openDesktopDialog, refreshUpdateState]);
+
+  /**
+   * Chrome for the routes that do not mount the desktop dialog themselves: the update ribbon on
+   * top plus the dialog (so `CmdOrCtrl+,` still works there). The hub and the editor must NOT use
+   * this — they render their own wired dialog, and two dialogs would stack.
+   */
+  const chrome = (content: ReactNode) =>
+    desktop ? (
+      <>
+        <DesktopUpdateBanner compact />
+        {content}
+        <DesktopSettingsDialog />
+      </>
+    ) : (
+      content
+    );
 
   useEffect(() => {
     if (!manualId) return;
@@ -86,26 +135,26 @@ export function AppShell() {
     // Translation screens are cross-manual by nature (source + target pair), so the
     // editor scope headers must be dropped before they fire their own requests.
     if (!OFFLINE) clearActiveScope();
-    return (
+    return chrome(
       <TranslationCenterPage
         manualId={route.manualId}
         branch={route.branch}
         linkId={route.linkId}
         tab={route.tab}
-      />
+      />,
     );
   }
 
   if (route.name === 'translation-review') {
     if (!OFFLINE) clearActiveScope();
-    return (
-      <BilingualReviewPage manualId={route.manualId} itemId={route.itemId} branch={route.branch} />
+    return chrome(
+      <BilingualReviewPage manualId={route.manualId} itemId={route.itemId} branch={route.branch} />,
     );
   }
 
   if (route.name === 'glossaries') {
     if (!OFFLINE) clearActiveScope();
-    return <GlossaryManagerPage glossaryId={route.glossaryId} />;
+    return chrome(<GlossaryManagerPage glossaryId={route.glossaryId} />);
   }
 
   if (!manualId) {

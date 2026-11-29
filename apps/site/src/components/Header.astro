@@ -10,7 +10,7 @@ import {
   localePath,
   switchLocalePath,
 } from '../i18n/locales.js';
-import { SITE } from '../lib/site.js';
+import { SITE, DESKTOP } from '../lib/site.js';
 
 export interface Props {
   locale: Locale;
@@ -39,6 +39,13 @@ const navItems = [
     <a href={homePath(locale, SITE.base)} class="brand" aria-label={locale === 'zh' ? 'DITAEditor 首页' : 'DITAEditor home'}>
       <span class="brand__mark">D</span>
       <span>DITAEditor</span>
+    </a>
+    <a
+      href={localePath(locale, '/#desktop', SITE.base)}
+      class="brand-version"
+      title={locale === 'zh' ? `下载 ${DESKTOP.tag} 桌面版` : `Download desktop ${DESKTOP.tag}`}
+    >
+      {DESKTOP.tag}
     </a>
 
     <nav class="nav" id="site-nav" aria-label={locale === 'zh' ? '主导航' : 'Main'}>
@@ -111,6 +118,31 @@ const navItems = [
 </script>
 
 <style>
+  .brand-version {
+    align-self: center;
+    margin-left: 8px;
+    padding: 2px 7px;
+    border: 1px solid var(--color-hairline);
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    line-height: 1.5;
+    letter-spacing: 0.01em;
+    color: var(--color-muted);
+    transition: color 140ms ease, border-color 140ms ease;
+  }
+
+  .brand-version:hover {
+    color: var(--color-ink);
+    border-color: var(--color-ink-2);
+  }
+
+  @media (max-width: 700px) {
+    .brand-version {
+      display: none;
+    }
+  }
+
   .search-trigger__label {
     display: inline;
   }

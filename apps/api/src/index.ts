@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import cors from '@fastify/cors';
@@ -143,9 +144,45 @@ export interface CreateServerOptions {
   basePath?: string;
   logger?: boolean;
   aiModelFactory?: AiModelFactory;
+  /**
+   * Release version reported by `GET /health` (and shown by desktop/web UIs). Defaults to
+   * `DITA_APP_VERSION`, then this package's `package.json` version, so a release build can
+   * override it without touching the source tree.
+   */
+  appVersion?: string;
+}
+
+const APP_VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+
+/** Strip an optional leading `v` and reject empty/garbage versions. */
+function normalizeAppVersion(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim().replace(/^v/i, '');
+  return APP_VERSION_PATTERN.test(trimmed) ? trimmed : null;
+}
+
+/** `apps/api/package.json` version, resolved from both `src/` (tsx) and `dist/`. */
+function packageJsonAppVersion(): string | null {
+  try {
+    const raw = readFileSync(new URL('../package.json', import.meta.url), 'utf8');
+    const parsed = JSON.parse(raw) as { version?: unknown };
+    return normalizeAppVersion(parsed.version);
+  } catch {
+    return null;
+  }
+}
+
+function resolveAppVersion(override?: string): string {
+  return (
+    normalizeAppVersion(override) ??
+    normalizeAppVersion(process.env.DITA_APP_VERSION) ??
+    packageJsonAppVersion() ??
+    '0.0.0'
+  );
 }
 
 export function createServer(options: CreateServerOptions = {}) {
+  const appVersion = resolveAppVersion(options.appVersion);
   const normalizedBasePath = (options.basePath ?? process.env.DITA_BASE_PATH ?? '')
     .trim()
     .replace(/\/+$/, '');
@@ -395,6 +432,7 @@ export function createServer(options: CreateServerOptions = {}) {
 
   app.get('/health', async () => ({
     status: 'ok',
+    version: appVersion,
     coreVersion: DITA_CORE_VERSION,
     workspaceDir: workspace.getRootDir(),
     defaultRootDir: workspace.defaultRootDir,

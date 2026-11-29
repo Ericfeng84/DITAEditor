@@ -61,6 +61,9 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build workbench packages
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          VITE_APP_VERSION: ${{ steps.version.outputs.version }}
         run: pnpm --filter @dita/core --filter @dita/web --filter @dita/api build
 
       - name: Package desktop installer (${{ matrix.target }})

@@ -6,13 +6,15 @@
  */
 
 import { useEffect, type ReactNode } from 'react';
-import { FolderCog, Loader2, PlugZap, Settings2, X } from 'lucide-react';
+import { FolderCog, Loader2, PlugZap, RefreshCw, Settings2, X } from 'lucide-react';
 import { useI18n } from '../i18n/index.js';
 import type { MessageKey } from '../i18n/messages/index.js';
+import { getAppVersion } from '../lib/app-version.js';
 import { getDesktopBridge, hasMissingCoreTools, isDesktopApp } from '../services/desktop-bridge.js';
-import { useDesktopStore, type DesktopSettingsTab } from '../store/desktop-store.js';
+import { hasPendingDesktopUpdate, useDesktopStore, type DesktopSettingsTab } from '../store/desktop-store.js';
 import { DesktopStorageTab } from './DesktopStorageTab.js';
 import { DesktopPluginGuideTab } from './DesktopPluginGuideTab.js';
+import { DesktopUpdatesTab } from './DesktopUpdatesTab.js';
 
 export interface DesktopSettingsDialogProps {
   /** Opens `AiSettingsDialog` on its parser tab (CLI commands, docling-serve URL). */
@@ -22,19 +24,22 @@ export interface DesktopSettingsDialogProps {
 const TABS: readonly { id: DesktopSettingsTab; icon: typeof FolderCog; labelKey: MessageKey }[] = [
   { id: 'storage', icon: FolderCog, labelKey: 'desktop.tab.storage' },
   { id: 'plugins', icon: PlugZap, labelKey: 'desktop.tab.plugins' },
+  { id: 'updates', icon: RefreshCw, labelKey: 'desktop.tab.updates' },
 ];
 
 /**
  * Compact header entry point (desktop shell only).
  *
  * The dot is the only ambient signal: amber when a core dependency (Git, DITA-OT or the Noto CJK
- * fonts) is missing — exactly when publishing / check-in would fail later — blue for a custom
- * data folder. In the browser this renders nothing at all.
+ * fonts) is missing — exactly when publishing / check-in would fail later — emerald when a newer
+ * release is pending, blue for a custom data folder. A pending update makes the button land on the
+ * "Version & updates" tab instead of storage. In the browser this renders nothing at all.
  */
 export function DesktopSettingsButton({ className = '' }: { className?: string }) {
   const { t } = useI18n();
   const status = useDesktopStore((state) => state.status);
   const env = useDesktopStore((state) => state.env);
+  const updateState = useDesktopStore((state) => state.updateState);
   const openDialog = useDesktopStore((state) => state.openDialog);
   const desktop = isDesktopApp();
 
@@ -43,19 +48,27 @@ export function DesktopSettingsButton({ className = '' }: { className?: string }
     const state = useDesktopStore.getState();
     if (!state.status && !state.statusLoading) void state.refreshStatus();
     if (!state.env && !state.envLoading) void state.refreshEnvironment(false);
+    if (!state.updateState) void state.refreshUpdateState();
   }, [desktop]);
 
   if (!desktop) return null;
 
   const missing = hasMissingCoreTools(env);
-  const decorated = Boolean(status?.isCustomDataDir || missing);
+  const pendingUpdate = hasPendingDesktopUpdate(updateState);
+  const pendingVersion = updateState?.latestVersion ?? '';
+  const decorated = Boolean(status?.isCustomDataDir || missing || pendingUpdate);
+  const title = missing
+    ? t('desktop.headerButtonMissing')
+    : pendingUpdate
+      ? t('desktop.headerButtonUpdate', { version: pendingVersion })
+      : t('desktop.headerButtonAria');
 
   return (
     <button
       type="button"
-      onClick={() => openDialog('storage')}
-      aria-label={t('desktop.headerButtonAria')}
-      title={missing ? t('desktop.headerButtonMissing') : t('desktop.headerButtonAria')}
+      onClick={() => openDialog(pendingUpdate ? 'updates' : 'storage')}
+      aria-label={title}
+      title={title}
       data-testid="desktop-settings-button"
       className={`relative inline-flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-[11px] font-medium transition-colors ${
         missing
@@ -72,8 +85,9 @@ export function DesktopSettingsButton({ className = '' }: { className?: string }
       {decorated ? (
         <span
           aria-hidden="true"
+          data-testid={pendingUpdate ? 'desktop-settings-button-update-dot' : 'desktop-settings-button-dot'}
           className={`absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full ring-2 ring-white ${
-            missing ? 'bg-amber-500' : 'bg-blue-500'
+            missing ? 'bg-amber-500' : pendingUpdate ? 'bg-emerald-500' : 'bg-blue-500'
           }`}
         />
       ) : null}
@@ -131,10 +145,15 @@ export function DesktopBrowseButton({
 function TabButton({
   active,
   onClick,
+  dot = false,
+  testId,
   children,
 }: {
   active: boolean;
   onClick: () => void;
+  /** Subtle "something is waiting here" marker (pending update on the updates tab). */
+  dot?: boolean;
+  testId?: string;
   children: ReactNode;
 }) {
   return (
@@ -143,6 +162,7 @@ function TabButton({
       role="tab"
       aria-selected={active}
       onClick={onClick}
+      data-testid={testId}
       className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-[11.5px] font-medium transition-colors ${
         active
           ? 'border-blue-600 text-blue-700'
@@ -150,6 +170,9 @@ function TabButton({
       }`}
     >
       {children}
+      {dot ? (
+        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-blue-500" data-testid="desktop-settings-updates-dot" />
+      ) : null}
     </button>
   );
 }
@@ -163,6 +186,8 @@ export function DesktopSettingsDialog({ onOpenParserSettings }: DesktopSettingsD
   const busy = useDesktopStore((state) => state.busy);
   const status = useDesktopStore((state) => state.status);
   const statusLoading = useDesktopStore((state) => state.statusLoading);
+  const updateState = useDesktopStore((state) => state.updateState);
+  const appVersion = status?.appVersion || getAppVersion();
 
   useEffect(() => {
     if (!open) return;
@@ -198,6 +223,13 @@ export function DesktopSettingsDialog({ onOpenParserSettings }: DesktopSettingsD
             <p className="mt-0.5 text-[10.5px] text-slate-500">{t('desktop.subtitle')}</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            <span
+              data-testid="desktop-settings-version"
+              title={t('desktop.version.title', { version: `v${appVersion}` })}
+              className="rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[9.5px] text-slate-500"
+            >
+              v{appVersion}
+            </span>
             {statusLoading ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" aria-hidden="true" />
             ) : null}
@@ -223,6 +255,8 @@ export function DesktopSettingsDialog({ onOpenParserSettings }: DesktopSettingsD
               key={tab.id}
               active={activeTab === tab.id}
               onClick={() => setActiveTab(tab.id)}
+              dot={tab.id === 'updates' && hasPendingDesktopUpdate(updateState)}
+              testId={`desktop-settings-tab-${tab.id}`}
             >
               <tab.icon className="h-3.5 w-3.5" aria-hidden="true" />
               {t(tab.labelKey)}
@@ -233,8 +267,10 @@ export function DesktopSettingsDialog({ onOpenParserSettings }: DesktopSettingsD
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3" data-testid="desktop-settings-body">
           {activeTab === 'storage' ? (
             <DesktopStorageTab />
-          ) : (
+          ) : activeTab === 'plugins' ? (
             <DesktopPluginGuideTab onOpenParserSettings={onOpenParserSettings} />
+          ) : (
+            <DesktopUpdatesTab />
           )}
         </div>
       </div>

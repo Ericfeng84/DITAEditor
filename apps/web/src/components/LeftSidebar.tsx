@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { ChevronDown, ChevronLeft, FolderOpen, PanelLeftClose } from 'lucide-react';
 import type { LeftSidebarTab } from '../store/editor-store';
 import { useI18n } from '../i18n/index.js';
+import { getAppVersionTag } from '../lib/app-version.js';
 
 export interface LeftSidebarProps {
   activeTab: LeftSidebarTab;
@@ -139,8 +140,15 @@ export function LeftSidebar({
           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-900 font-mono text-xs font-bold text-white shadow-xs">
             D
           </div>
-          <div className="hidden truncate text-xs font-bold tracking-tight text-slate-900 @min-[240px]:block">
-            DITAEditor
+          <div className="hidden min-w-0 items-center gap-1 text-xs font-bold tracking-tight text-slate-900 @min-[240px]:flex">
+            <span className="truncate">DITAEditor</span>
+            <span
+              data-testid="sidebar-version-pill"
+              title={t('header.settings.versionTitle', { version: getAppVersionTag() })}
+              className="hidden shrink-0 font-mono text-[9px] font-semibold text-slate-400 @min-[300px]:inline"
+            >
+              {getAppVersionTag()}
+            </span>
           </div>
         </div>
         <div className="flex min-w-0 shrink-0 items-center gap-1">

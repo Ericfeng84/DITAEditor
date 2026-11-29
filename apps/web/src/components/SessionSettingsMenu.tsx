@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { CircleHelp, Settings } from 'lucide-react';
 import type { IdentityResponse, IdentityUser } from '../services/identity-api';
+import { isDesktopApp } from '../services/desktop-bridge.js';
 import { useHelpCenterStore } from '../store/help-center-store';
+import { hasPendingDesktopUpdate, useDesktopStore } from '../store/desktop-store.js';
 import { useI18n } from '../i18n/index.js';
+import { getAppVersionTag, getReleaseUrl } from '../lib/app-version.js';
+import { HELP_OFFLINE } from '../lib/help-links.js';
 import { IdentitySwitcher } from './IdentitySwitcher';
 import { LocaleSwitcher } from './LocaleSwitcher';
 
@@ -34,8 +38,33 @@ export function SessionSettingsMenu({
 }: SessionSettingsMenuProps) {
   const { t } = useI18n();
   const openHelp = useHelpCenterStore((state) => state.open);
+  const openDesktopDialog = useDesktopStore((state) => state.openDialog);
+  const updateState = useDesktopStore((state) => state.updateState);
+  const desktop = isDesktopApp();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const versionTag = getAppVersionTag();
+  const pendingUpdateVersion = hasPendingDesktopUpdate(updateState) ? updateState?.latestVersion : null;
+  const versionTitle = pendingUpdateVersion
+    ? t('header.settings.updateAvailableTitle', { version: pendingUpdateVersion })
+    : t('header.settings.versionTitle', { version: versionTag });
+  const versionRowClass =
+    'flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-[11px] font-medium text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-700';
+  const versionRowBody = (
+    <>
+      <span className="truncate">DITAEditor</span>
+      <span className="font-mono text-[10px] text-slate-400">{versionTag}</span>
+      {pendingUpdateVersion ? (
+        <span
+          data-testid="session-settings-update-pill"
+          title={t('header.settings.updateAvailableTitle', { version: pendingUpdateVersion })}
+          className="ml-auto shrink-0 rounded-full bg-blue-50 px-1.5 py-[1px] text-[9px] font-semibold text-blue-700"
+        >
+          {t('header.settings.updateAvailable')}
+        </span>
+      ) : null}
+    </>
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -109,6 +138,37 @@ export function SessionSettingsMenu({
             <CircleHelp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             {t('header.settings.help')}
           </button>
+          <div className="my-1 h-px bg-slate-100" aria-hidden="true" />
+          {desktop ? (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="session-settings-version"
+              title={versionTitle}
+              onClick={() => {
+                setOpen(false);
+                openDesktopDialog('updates');
+              }}
+              className={versionRowClass}
+            >
+              {versionRowBody}
+            </button>
+          ) : HELP_OFFLINE ? (
+            <div data-testid="session-settings-version" title={versionTitle} className={versionRowClass}>
+              {versionRowBody}
+            </div>
+          ) : (
+            <a
+              data-testid="session-settings-version"
+              href={getReleaseUrl()}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={versionTitle}
+              className={versionRowClass}
+            >
+              {versionRowBody}
+            </a>
+          )}
         </div>
       ) : null}
     </div>

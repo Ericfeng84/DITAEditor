@@ -71,6 +71,7 @@ import { AiDiffDialog } from './ai/AiDiffDialog';
 import { AiSettingsDialog } from './ai/AiSettingsDialog';
 import { DocumentIngestDialog } from './ingest/DocumentIngestDialog';
 import { DesktopSettingsDialog } from './desktop/DesktopSettingsDialog.js';
+import { DesktopUpdateBanner } from './desktop/DesktopUpdateBanner.js';
 import { isDesktopApp } from './services/desktop-bridge.js';
 import { useDesktopStore } from './store/desktop-store.js';
 import type { IngestMountContext } from './ingest/types';
@@ -486,12 +487,9 @@ export function App({
     setAiSettingsOpen(true);
   }, []);
 
-  useEffect(() => {
-    if (!desktop) return;
-    const bridge = window.ditaDesktop;
-    if (!bridge) return;
-    return bridge.onOpenDesktopSettings(() => openDesktopDialog('storage'));
-  }, [desktop, openDesktopDialog]);
+  // `CmdOrCtrl+,` / the tray menu item are wired once in `AppShell`, which is mounted for every
+  // route; a second listener here would open the same dialog twice per keystroke.
+
   /** Phase 14 — document ingest wizard (targets the current manual). */
   const [ingestOpen, setIngestOpen] = useState(false);
   const [ingestMount, setIngestMount] = useState<IngestMountContext | null>(null);
@@ -1806,7 +1804,11 @@ export function App({
   }, [announce, t]);
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-slate-50 text-slate-900">
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-50 text-slate-900">
+      {/* Desktop-only: "a newer release exists". Renders nothing in a browser, and nothing while
+          the advertised version is skipped, so the column never reserves space for it. */}
+      <DesktopUpdateBanner compact />
+
       {/* Accessible live status region */}
       <p role="status" className="sr-only">
         {statusMessage}
@@ -1814,6 +1816,7 @@ export function App({
 
       {/* Full-height workbench shell: the 项目 / Map navigation column runs to the top
           edge of the window, and collapses back so the header regains the full width. */}
+      <div className="min-h-0 flex-1">
       <Group
         key={`outer-${leftSidebarOpen ? 'L' : 'noL'}`}
         orientation="horizontal"
@@ -2555,6 +2558,7 @@ export function App({
           </div>
         </Panel>
       </Group>
+      </div>
 
       {/* Native Modal Dialogs */}
       <NewTopicDialog

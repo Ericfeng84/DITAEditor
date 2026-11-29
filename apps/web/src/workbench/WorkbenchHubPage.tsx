@@ -17,9 +17,9 @@ import {
 import { AiSettingsDialog } from '../ai/AiSettingsDialog';
 import { DocumentIngestDialog } from '../ingest/DocumentIngestDialog.js';
 import { DesktopPluginBanner } from '../desktop/DesktopPluginBanner.js';
+import { DesktopUpdateBanner } from '../desktop/DesktopUpdateBanner.js';
 import { DesktopSettingsDialog } from '../desktop/DesktopSettingsDialog.js';
 import { isDesktopApp } from '../services/desktop-bridge.js';
-import { useDesktopStore } from '../store/desktop-store.js';
 
 const FOCUS_REFRESH_THROTTLE_MS = 3000;
 
@@ -68,15 +68,9 @@ export function WorkbenchHubPage() {
 
   const lastFocusRefresh = useRef(0);
   const desktop = isDesktopApp();
-  const openDesktopDialog = useDesktopStore((state) => state.openDialog);
 
-  // Electron menu item (CmdOrCtrl+,) must reach this page even when a dialog is on top.
-  useEffect(() => {
-    if (!desktop) return;
-    const bridge = window.ditaDesktop;
-    if (!bridge) return;
-    return bridge.onOpenDesktopSettings(() => openDesktopDialog('storage'));
-  }, [desktop, openDesktopDialog]);
+  // The Electron menu item (CmdOrCtrl+,) is wired once in `AppShell`, which stays mounted across
+  // every route — listening here too would open the dialog twice per keystroke.
 
   const openParserSettings = () => {
     setAiSettingsTab('parsers');
@@ -224,7 +218,8 @@ export function WorkbenchHubPage() {
         </div>
 
         {desktop ? (
-          <div className="mb-3">
+          <div className="mb-3 space-y-2">
+            <DesktopUpdateBanner />
             <DesktopPluginBanner />
           </div>
         ) : null}

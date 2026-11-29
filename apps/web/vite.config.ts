@@ -1,6 +1,8 @@
 import { defineConfig, type Plugin } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 /**
  * slimdom-sax-parser imports `Readable` from Node's `stream` module for its unused `async()` helper.
@@ -26,9 +28,29 @@ function browserStreamStubPlugin(): Plugin {
   };
 }
 
+/**
+ * Version stamped into the bundle. A release build passes the tag it ships (`RELEASE_VERSION`), so
+ * `v1.9.0` here and the Git tag can never drift; otherwise `apps/web/package.json` is the source.
+ */
+function resolveAppVersion(): string {
+  const override = (process.env.VITE_APP_VERSION ?? process.env.RELEASE_VERSION ?? '')
+    .trim()
+    .replace(/^v/i, '');
+  if (override) return override;
+  const pkgPath = fileURLToPath(new URL('./package.json', import.meta.url));
+  const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { version?: string };
+  return (pkg.version ?? '0.0.0').trim().replace(/^v/i, '');
+}
+
+const appVersion = resolveAppVersion();
+
 export default defineConfig({
   base: process.env.VITE_BASE ?? '/',
   plugins: [browserStreamStubPlugin(), tailwindcss(), react()],
+  define: {
+    // Read by `apps/web/src/lib/app-version.ts`; also what Vitest sees, so tests assert real values.
+    'import.meta.env.VITE_APP_VERSION': JSON.stringify(appVersion),
+  },
   server: {
     port: 5173,
     proxy: {

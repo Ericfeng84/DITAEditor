@@ -1,12 +1,16 @@
 name: Deploy site
 
 on:
+  release:
+    types: [published]
   push:
     branches: [main]
     paths:
       - 'apps/site/**'
       - 'apps/web/**'
       - 'packages/dita-core/**'
+      - 'package.json'
+      - 'apps/desktop/package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
       - '.github/workflows/deploy-site.yml'
@@ -51,13 +55,24 @@ jobs:
       - name: Build @dita/core
         run: pnpm --filter @dita/core build
 
+      # A published GitHub Release overrides the version in package.json; manual/push runs keep
+      # the checked-in version (empty here, so astro.config.ts falls back to package.json).
+      - name: Resolve release version
+        id: version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || '' }}
+        run: echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
+
       - name: Build the static site
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: pnpm --filter @dita/site build
 
       - name: Build offline workbench (@dita/web) for GitHub Pages
         env:
           VITE_BASE: ${{ env.SITE_BASE }}workbench/
           VITE_STATIC_DEMO: 'true'
+          VITE_APP_VERSION: ${{ steps.version.outputs.version }}
         run: |
           pnpm --filter @dita/web build
           mkdir -p apps/site/dist/workbench
