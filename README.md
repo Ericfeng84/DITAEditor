@@ -1,16 +1,16 @@
 # DITAEditor
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.11.0-blue.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v1.12.0-blue.svg)](CHANGELOG.md)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-339933.svg)](package.json)
-[![Download macOS](https://img.shields.io/badge/download-macOS%20arm64-1d4ed8.svg)](https://github.com/Ericfeng84/DITAEditor/releases/latest/download/DITAEditor-1.11.0-mac-arm64.dmg)
-[![Download Windows](https://img.shields.io/badge/download-Windows%20x64-1d4ed8.svg)](https://github.com/Ericfeng84/DITAEditor/releases/latest/download/DITAEditor-1.11.0-win-x64.exe)
+[![Download macOS](https://img.shields.io/badge/download-macOS%20arm64-1d4ed8.svg)](https://github.com/Ericfeng84/DITAEditor/releases/latest/download/DITAEditor-1.12.0-mac-arm64.dmg)
+[![Download Windows](https://img.shields.io/badge/download-Windows%20x64-1d4ed8.svg)](https://github.com/Ericfeng84/DITAEditor/releases/latest/download/DITAEditor-1.12.0-win-x64.exe)
 
 **简体中文** · [English](README.en.md)
 
 面向技术文档团队的 **Web DITA 1.3 结构化写作工作台**：ProseMirror 可视化编辑与 CodeMirror 6 XML 源码双模，可折叠**文档大纲视图**与受 DITA 1.3 内容模型约束的拖拽重排，可视化 DITA Map 编排，单一信息源语义引擎（Keyspace 键管理 / Conref / DITAVAL），**干净基线 + 个人草稿叠加层**的本地 Git 版本管理、检出锁与可视化 Diff，**成对翻译与双语审校**，DITA-OT 4.x 权威校验与带主题的 HTML5 / 中文 PDF 发布，AI 片段级辅助，以及手册级 Topic 委派 —— 全部以标准 DITA XML 为唯一事实源，100% 无损往返、最小化 Git Diff。
 
-> **v1.11.0**（Phase 0–17）· [更新日志](CHANGELOG.md) · [MIT 许可](LICENSE) · [架构基线与路线图](docs/architecture-and-plan.md) · [工程约定](AGENTS.md)
+> **v1.12.0**（Phase 0–17）· [更新日志](CHANGELOG.md) · [MIT 许可](LICENSE) · [架构基线与路线图](docs/architecture-and-plan.md) · [工程约定](AGENTS.md)
 
 | 在线体验 | 地址 | 说明 |
 | :--- | :--- | :--- |
@@ -461,7 +461,7 @@ pnpm dev
 
 - **更改默认存储文件夹**：点击顶栏「桌面设置」（或快捷键 `Cmd/Ctrl+,`）打开「存储位置」页签，可一键在系统文件管理器打开当前目录，或通过原生目录选择器更换默认存储位置；切换前会预检目录可写性与嵌套冲突，并支持**迁移当前数据**（自动执行 SQLite WAL 刷盘、重写数据库与 `workspaces.json` 绝对路径并清理旧 worktree 指针）、**直接使用目标目录已有数据**、**初始化全新工作区**及**恢复系统默认位置**。
 - **插件安装与环境引导**：缺失核心依赖时工作台首页会显示可关闭的引导横幅，发布、严格校验与文档导入弹窗也提供直达入口；「插件与运行环境」页签按 macOS / Windows 展示各插件实时状态、一键复制安装命令与官方下载链接，并支持直接通过目录选择器指定已解压的 `DITA_OT_HOME` 或 Noto CJK 字体目录（无需重启即可生效）。
-- **Windows 安装向导（数据目录 + 可选组件）**：NSIS 安装程序在「选择安装位置」之后增加一页，可挑选**数据目录**（默认 `%APPDATA%\DITAEditor`，建议改到短路径盘符以规避 260 字符限制）并勾选 **JRE 21 / DITA-OT 4.2.1 / Noto Sans CJK SC 字体 / Git for Windows**；选择写入 `installer-options.ini`，**首次启动时自动下载解压安装**并在顶部显示进度条（可关闭、可重试，已安装的组件自动跳过）。未勾选的组件仍可在「插件与运行时」中按指引手动安装；PDF CJK 插件与全部 HTML5/PDF 主题始终随程序内置。
+- **Windows 安装向导（数据目录 + 可选组件）**：NSIS 安装程序在「选择安装位置」之后增加一页，可挑选**数据目录**（默认 `%APPDATA%\DITAEditor`，建议改到短路径盘符以规避 260 字符限制）并勾选 **JRE 21 / DITA-OT 4.2.1 / Noto Sans CJK SC 字体 / Git for Windows（自动取最新稳定版）/ MarkItDown（uv + Python 3.12，解锁 Word/PPT/PDF 导入）**；选择写入 `installer-options.ini`，**首次启动时自动下载解压安装**并在顶部显示进度条（可关闭、可重试，已安装的组件自动跳过）。Git 与 MarkItDown 走 GitHub `releases/latest` 解析，离线或 API 限流时回退到内置固定版本；MarkItDown 由 `uv` 引导，所有 Python/uv 状态目录都收在 `<toolsDir>` 下、CLI shim 落在 `<toolsDir>\bin` 并自动加入 `PATH`。未勾选的组件仍可在「插件与运行时」中按指引手动安装；PDF CJK 插件与全部 HTML5/PDF 主题始终随程序内置。
 
 > 未配置商业代码签名证书的开源构建首次启动时：macOS 如遇 Gatekeeper 提示可执行 `xattr -cr /Applications/DITAEditor.app`；Windows SmartScreen 点击「更多信息 → 仍要运行」。
 
@@ -570,7 +570,7 @@ pnpm build && pnpm typecheck && pnpm test            # 或 Turborepo 快捷脚�
 - `@dita/web`（793 项）：ProseMirror ↔ XML 桥接、表格命令、行内气泡栏、块级手柄与变换、顺序引导与结构装饰、CodeMirror DITA 补全（含 `keyref` / `conkeyref` / 条件属性语义补全）、Map 树工具与 DITAVAL 投影、可视化语义装饰无损往返断言、复用属性值组装、Phase 4 身份/锁只读投影、Phase 8 双语目录对称与源码硬编码中文扫描、Phase 10 手册工作台路由与防丢逻辑、文档大纲模型/拖拽重排、Keyspace 键管理与检入校验门禁、Phase 14 导入进度步骤状态测试、桌面端存储切换与插件引导界面测试，以及 Phase 16 翻译中心、语言血缘、双语审校与术语编辑交互，和 Phase 17 Map 签出 / 签入状态条、锁徽标与右键菜单。
 - `@dita/api`（355 项通过 / 1 项跳过）：内置示例项目零错误校验、55 个 Topic + 4 个嵌套子 Map 规模化扫描与安全/上传/断链测试、`/api/semantics/*` Root Map 切换与增量环路诊断、Phase 4 身份/Git/锁/跨分支隔离/强解备份、Phase 5 运行时探测（含 Windows `dita.bat` 调度封装 `resolveDitaSpawn`）、DOTJ/DOTX 日志归一化、严格校验与 HTML5/PDF 发布流水线、Phase 6 AI 配置/掩码/用量/SSE 回归、Phase 8 `x-dita-locale` 双语响应、Phase 10 多手册隔离与任务委派全链路、Phase 13 草稿叠加层/无污染合并/Tag/回滚/审计与检入结构预检、Phase 14 双解析器路由/多角色 Agent/工具化 DITA-OT 修复 Agent 与端到端导入路由测试、Phase 16 配对 / 扫描 / 翻译队列 / 术语库 / 审校应用 / 签入全链路，Phase 17 并发流水线 / 单 JVM 批量校验 / 重命名迁移 / 签入水印对齐与提案作废，以及 `/api/runtime/environment` 统一环境探测测试。
 - `@dita/site`（33 项）：中英双语字典键对称、文档 slug 对称、子路径（`SITE_BASE`）与离线工作台路由辅助，以及 `@dita/core` 预设无损往返。
-- `@dita/desktop`（65 项）：打包态/开发态资源与 `userData` 路径隔离、首次样本拷贝幂等性（跳过 `.git`、不覆盖用户修改）、Release Tag 版本号规范化、GUI `PATH` 增强、目标存储目录预检、`desktop-settings.json` 原子读写、含 `better-sqlite3` 路径重写与 worktree 清理的数据迁移，以及 Windows 安装向导 `installer-options.ini` 解析/一次性消费、组件目录规划、下载解压提升单层根目录、字体安装与「失败不阻断其余组件」的首次启动安装编排。
+- `@dita/desktop`（69 项）：打包态/开发态资源与 `userData` 路径隔离、首次样本拷贝幂等性（跳过 `.git`、不覆盖用户修改）、Release Tag 版本号规范化、GUI `PATH` 增强、目标存储目录预检、`desktop-settings.json` 原子读写、含 `better-sqlite3` 路径重写与 worktree 清理的数据迁移，以及 Windows 安装向导 `installer-options.ini` 解析/一次性消费、组件目录规划、GitHub `releases/latest` 资产解析与固定 URL 回退、下载解压提升单层根目录、字体安装、`uv tool install` 安装 MarkItDown 与「失败不阻断其余组件」的首次启动安装编排。
 
 </details>
 

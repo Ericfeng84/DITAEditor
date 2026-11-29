@@ -3,6 +3,31 @@
 DITAEditor 的重要变更记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.12.0] — 2026-11-29
+
+**Windows 安装向导的组件安装器补齐 Git 最新版与 MarkItDown**。Git for Windows 不再钉死旧版本，安装时解析 GitHub `releases/latest` 的最新 64 位安装包；新增 **MarkItDown** 组件，用 `uv` 引导安装 `markitdown[all]` 与自带 Python 3.12，用户无需预装 Python / pipx 即可解锁 Word / PPT / PDF / Excel 文档导入。
+
+### Added
+
+- **MarkItDown 组件（`apps/desktop/src/bootstrap/`）**：新增 `uv-tool` 安装类型——下载 `astral-sh/uv` 的 Windows 二进制 → 解压到 `<toolsDir>/uv` → 执行 `uv tool install --python 3.12 --force 'markitdown[all]'`，并把 `UV_TOOL_DIR` / `UV_TOOL_BIN_DIR` / `UV_PYTHON_INSTALL_DIR` / `UV_CACHE_DIR` 全部重定向到 `<toolsDir>` 下（卸载只需删一个目录，也不污染用户 profile）；生成 `markitdown.exe` 于 `<toolsDir>/bin`，安装后校验 shim 是否存在，缺失即报错。
+- **安装向导第 5 个复选框**：`MarkItDown（uv + Python 3.12，约 15 MB 引导 + 约 250 MB 依赖）— Word / PPT / PDF 导入`，已安装时默认不勾选；`installer-options.ini` 的 `components` 增加 `markitdown`。
+- **插件页一键安装**：`安装缺失组件` 现在同时覆盖 MarkItDown（仍仅 Windows），装完自动重新探测，`MarkItDown CLI` 卡片立即变为可用。
+- **Git 最新版解析（`apps/desktop/src/bootstrap/latest.ts`）**：安装时请求 `api.github.com/repos/git-for-windows/git/releases/latest`，按 `^Git-<version>-64-bit\.exe$` 选取最新 64 位安装包，并在进度里显示解析到的 tag；GitHub 限流（403/429）、离线或资产改名时静默回退到内置固定版本，绝不因此让安装失败。
+
+### Changed
+
+- `CommandRunner` 支持传入单次命令的环境变量（`UV_*` 需要），`createCommandRunner` 合并到子进程 env。
+- `BootstrapComponentLocations` 增加 `homeDir`，新增 `toolShimPath()`；`isBootstrapComponentInstalled()` 支持平台参数与新组件。
+- `applyRuntimeOptions()` 统一用 `ensureOnProcessPath()` 前置 PATH，新增 `<toolsDir>/bin`（uv 生成的 `markitdown.exe` 所在目录），因此 `markitdown --version` 探测与导入解析器无需重启即可生效。
+- `apps/web/src/services/desktop-bridge.ts` 的 `BootstrapComponentId` 与 `DesktopBootstrapBanner` 标签表、中英文案同步新增 `markitdown`；插件指引补充「安装向导会自动完成 MarkItDown」。
+
+### Verification
+
+- `pnpm -r build` / `pnpm -r typecheck` / `pnpm -r test` 全绿：1571 项通过（1 项跳过；`@dita/core` 321 / `@dita/web` 793 / `@dita/api` 355 / `@dita/site` 33 / `@dita/desktop` 69）。
+- `apps/desktop/test/bootstrap.test.ts` 新增 4 项：最新 release 资产选取、限流/离线/改名回退、下载 URL 确实来自 release、`uv tool install` 参数与 `UV_*` 目录、shim 校验、`markitdown` 已安装探测。
+- `installer.nsh` 增加第 5 个复选框后，用 `makensis -WX`（警告即错误，English + 简体中文）重新验证安装器与卸载器两趟编译均无新增警告。
+- 下载地址已实测：`git-for-windows/git` 最新 `v2.56.1.windows.1` → `Git-2.56.1-64-bit.exe`（66.9 MB）、`astral-sh/uv` 最新 `0.13.10` → `uv-x86_64-pc-windows-msvc.zip`（15.6 MB）。
+
 ## [1.11.0] — 2026-11-29
 
 **Windows 安装向导可以选择数据目录并预装运行时组件**。NSIS 安装程序在「选择安装位置」之后新增一页：挑选数据文件夹，并勾选 **JRE 21 / DITA-OT 4.2.1 / Noto Sans CJK SC 字体 / Git for Windows**；首次启动时由应用自动下载、解压、安装，顶部显示进度与字节数，失败可重试，已安装的组件自动跳过。PDF CJK 插件与全部 HTML5 / PDF 主题仍然随程序内置。
