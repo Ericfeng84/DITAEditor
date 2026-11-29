@@ -340,20 +340,20 @@ export function TranslationCenterPage({
           />
 
           <main className="min-w-0 flex-1 px-4 py-3">
-            <div className="mx-auto w-full max-w-6xl">
+            {/* Left-aligned on purpose: centering inside `flex-1` opened a dead gap next to the
+                lineage sidebar on wide screens, so the working area drifted away from it. */}
+            <div className="w-full max-w-6xl">
               {activeLink ? (
-                <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
+                <div className="flex flex-wrap items-center gap-2 rounded-md border border-slate-200 bg-slate-50/70 px-2.5 py-1.5">
                   <div
                     data-testid="translation-lineage-breadcrumb"
-                    className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px]"
+                    className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5"
                   >
-                    <span className="truncate font-mono font-semibold text-slate-700">
+                    <span className="truncate font-mono text-[13px] font-semibold tracking-tight text-slate-900">
                       {lineagePath.join(' → ')}
                     </span>
-                    <span className="text-slate-300" aria-hidden="true">
-                      ·
-                    </span>
-                    <span className="truncate text-slate-500">
+                    <span className="h-3 w-px shrink-0 bg-slate-200" aria-hidden="true" />
+                    <span className="truncate text-[11.5px] text-slate-500">
                       {t('translation.settings.targetManual', {
                         name: activeLink.targetManual?.name ?? activeLink.targetManualId,
                       })}
