@@ -555,6 +555,41 @@ export function getRowCapabilities(file: TranslationFileStateView): RowCapabilit
   return capabilities;
 }
 
+/**
+ * The review pane a file row can open, or `null` when the pair has never been translated.
+ *
+ * A live workflow item always wins (it holds the proposal under review). Otherwise the newest
+ * `checked_in` record is used, which keeps a `synced` row's path a door into its last bilingual
+ * review instead of dead text — that view is read-only, because the commit already happened.
+ */
+export function reviewItemIdOf(file: TranslationFileStateView): string | null {
+  return file.activeItem?.id ?? file.checkedInItem?.id ?? null;
+}
+
+/** What a click on a row's file path opens. */
+export type PathClickTarget =
+  | { kind: 'review'; itemId: string; readOnly: boolean }
+  | { kind: 'target_editor' }
+  | null;
+
+/**
+ * Click target of the path cell.
+ *
+ * The path is the row's identity, so it is always a link when *something* can be opened: a review
+ * record first, then (for rows that were never translated) the target edition itself. Rows whose
+ * only legal move is another action — a queued job, a staged delete — stay plain text so the cell
+ * never promises a page that does not exist.
+ */
+export function pathClickTarget(file: TranslationFileStateView): PathClickTarget {
+  const itemId = reviewItemIdOf(file);
+  if (itemId) return { kind: 'review', itemId, readOnly: !file.activeItem };
+  const capabilities = getRowCapabilities(file);
+  const opensEditor = [...capabilities.primary, ...capabilities.secondary].includes(
+    'open_target_editor',
+  );
+  return opensEditor ? { kind: 'target_editor' } : null;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Batch capabilities                                                         */
 /* -------------------------------------------------------------------------- */

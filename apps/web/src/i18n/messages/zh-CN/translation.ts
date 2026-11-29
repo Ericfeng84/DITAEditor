@@ -129,6 +129,8 @@ export const zhCNTranslation = {
   'translation.files.alreadySynced':
     '{count} 个文件的译文已在目标基线中，无需再签入，已标记为“已同步”。',
   'translation.files.openReview': '打开审校',
+  'translation.files.openCheckedInReview': '查看最近签入的审校记录（只读）',
+  'translation.files.openTargetEditor': '尚未翻译，打开目标手册',
   'translation.files.translateOne': '翻译此文件',
   'translation.files.selectAll': '全选当前列表',
   'translation.files.selectRow': '选择 {path}',
@@ -376,6 +378,9 @@ export const zhCNTranslation = {
   'translation.review.back': '返回翻译中心',
   'translation.review.title': '双语审校',
   'translation.review.blocks': '段落对照',
+  'translation.review.readOnlyPill': '只读',
+  'translation.review.readOnlyHint':
+    '仅可查看：这条审校记录已签入，或当前账号没有审校权限。',
   'translation.review.xmlDiff': 'XML 差异',
   'translation.review.saveRevisions': '保存修订',
   'translation.review.saving': '保存中…',

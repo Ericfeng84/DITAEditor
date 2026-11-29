@@ -239,7 +239,11 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
     setXmlDirty(false);
   }, [review, seedingKey]);
 
-  const editable = review?.canReview ?? false;
+  /**
+   * A `checked_in` item is history: the Files table still opens it (so a synced pair's path is a
+   * real door), but the commit already happened, so nothing here may be saved or re-applied.
+   */
+  const editable = (review?.canReview ?? false) && review?.item.status !== 'checked_in';
   const segments = useMemo(() => review?.segments ?? [], [review]);
 
   /* ----------------------------------------------------------- live QA */

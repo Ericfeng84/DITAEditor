@@ -705,6 +705,35 @@ describe('TranslationCenterPage', () => {
     );
   });
 
+  it('keeps a synced file path clickable so its last check-in stays reviewable', async () => {
+    // A synced pair owns no `activeItem`, yet the path must still open the bilingual record: the
+    // newest `checked_in` item is the only reviewable history left.
+    const done: TranslationItemView = { ...ACTIVE_ITEM, id: 'item-done', status: 'checked_in' };
+    installFetch((call) => {
+      if (call.path === '/api/translation/links/link-1/files') {
+        return json({
+          files: makeFiles().map((file) =>
+            file.id === 'f-1'
+              ? { ...file, status: 'synced' as const, activeItem: null, checkedInItem: done }
+              : file,
+          ),
+          counts: makeLink().counts,
+        });
+      }
+      return baseHandler(call);
+    });
+    renderCenter();
+
+    const tab = await screen.findByTestId('translation-files-tab');
+    const path = await within(tab).findByTestId('translation-file-open-review-f-1');
+    expect(path.getAttribute('title')).toBe(translate('translation.files.openCheckedInReview'));
+
+    fireEvent.click(path);
+    await waitFor(() =>
+      expect(window.location.pathname).toContain('/translation/review/item-done'),
+    );
+  });
+
   it('scans incremental changes and reports the summary', async () => {
     const calls = installFetch(baseHandler);
     renderCenter();
@@ -2088,6 +2117,32 @@ describe('BilingualReviewPage', () => {
     expect(screen.getByTestId('review-qa-list').textContent).toContain(
       translate('translation.review.qaClean'),
     );
+  });
+
+  it('opens a checked-in record read-only: nothing can be saved or re-applied', async () => {
+    // The Files table keeps a synced pair's path clickable, so the committed record must never
+    // come back as an editable proposal.
+    installFetch((call) => {
+      if (call.path === '/api/translation/items/item-1/review' && call.method === 'GET') {
+        return json(makeReview({ item: { ...ACTIVE_ITEM, status: 'checked_in' } }));
+      }
+      return json({});
+    });
+    renderReview();
+
+    await screen.findByTestId('bilingual-review-page');
+    expect(screen.getByTestId('review-readonly-pill').textContent).toBe(
+      translate('translation.review.readOnlyPill'),
+    );
+    expect(
+      (screen.getByTestId('review-save') as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByTestId('review-apply-draft') as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByTestId('review-checkin') as HTMLButtonElement).disabled,
+    ).toBe(true);
   });
 
   it('saves revisions, applies to the draft and surfaces a lock conflict', async () => {

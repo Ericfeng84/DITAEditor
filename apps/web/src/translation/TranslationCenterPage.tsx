@@ -344,16 +344,41 @@ export function TranslationCenterPage({
                 lineage sidebar on wide screens, so the working area drifted away from it. */}
             <div className="w-full max-w-6xl">
               {activeLink ? (
-                <div className="flex flex-wrap items-center gap-2 rounded-md border border-slate-200 bg-slate-50/70 px-2.5 py-1.5">
+                <div className="flex flex-wrap items-center gap-2 rounded-md border border-blue-200/70 bg-blue-50/40 px-2.5 py-1.5">
                   <div
                     data-testid="translation-lineage-breadcrumb"
                     className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5"
                   >
-                    <span className="truncate font-mono text-[13px] font-semibold tracking-tight text-slate-900">
-                      {lineagePath.join(' → ')}
+                    {/* The pair is the signature of this page: the source stays quiet, the working
+                        target gets the accent chip, and the arrow carries the direction. */}
+                    <span className="flex min-w-0 flex-wrap items-baseline gap-1 font-mono text-[13px] font-semibold tracking-tight">
+                      {lineagePath.map((lang, index) => (
+                        <span
+                          key={`${lang}-${index}`}
+                          className="flex min-w-0 items-baseline gap-1"
+                        >
+                          {index > 0 ? (
+                            <span
+                              className="text-[11px] font-normal text-blue-500/80"
+                              aria-hidden="true"
+                            >
+                              {' → '}
+                            </span>
+                          ) : null}
+                          <span
+                            className={
+                              index === lineagePath.length - 1
+                                ? 'truncate rounded bg-white px-1 text-blue-700 ring-1 ring-blue-200'
+                                : 'truncate text-slate-600'
+                            }
+                          >
+                            {lang}
+                          </span>
+                        </span>
+                      ))}
                     </span>
-                    <span className="h-3 w-px shrink-0 bg-slate-200" aria-hidden="true" />
-                    <span className="truncate text-[11.5px] text-slate-500">
+                    <span className="h-3 w-px shrink-0 bg-blue-200" aria-hidden="true" />
+                    <span className="truncate text-[11.5px] text-slate-600">
                       {t('translation.settings.targetManual', {
                         name: activeLink.targetManual?.name ?? activeLink.targetManualId,
                       })}
@@ -365,7 +390,7 @@ export function TranslationCenterPage({
                     disabled={activeLink.targetManual?.exists === false}
                     data-testid="translation-lineage-breadcrumb-open"
                     title={t('translation.openTargetInEditorTitle', { lang: activeLink.targetLang })}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-medium text-slate-600 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-blue-200 bg-white px-2 py-0.5 text-[10.5px] font-medium text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Pencil className="h-3 w-3" aria-hidden="true" />
                     {t('translation.openTargetInEditor')}

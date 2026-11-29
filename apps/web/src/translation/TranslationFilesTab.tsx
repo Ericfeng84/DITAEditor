@@ -35,6 +35,7 @@ import {
   getRowCapabilities,
   isForeignDraft,
   isSvgAssetPath,
+  pathClickTarget,
   stageOfFile,
   type PipelineStage,
   type ReviewerFilter,
@@ -1210,9 +1211,9 @@ export function TranslationFilesTab({
             {/* Path owns the remaining width — it is the row's identity, everything else is meta. */}
             <col />
             <col className="w-[5.5rem]" />
-            <col className="w-[9.5rem]" />
+            <col className="w-[8.5rem]" />
             <col className="w-[7.5rem]" />
-            <col className="w-[13rem]" />
+            <col className="w-[11.5rem]" />
           </colgroup>
           <thead>
             <tr className="border-b border-slate-200 text-left text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">
@@ -1316,6 +1317,39 @@ export function TranslationFilesTab({
                   ...capabilities.secondary.map((id) => ({ id, tone: ROW_ACTION[id].tone })),
                   ...capabilities.danger.map((id) => ({ id, tone: ROW_ACTION[id].tone })),
                 ];
+                /**
+                 * The path is the row's identity, so the *whole cell* is the review door: a synced
+                 * pair opens its last checked-in record read-only, a never-translated pair opens
+                 * the target edition, and only rows with nothing to open (queued job, staged
+                 * delete) stay plain text.
+                 */
+                const pathTarget = pathClickTarget(file);
+                const pathLines = (
+                  <>
+                    <span
+                      className="block truncate font-mono text-[11px] font-medium text-slate-800"
+                      title={file.sourcePath}
+                    >
+                      {file.sourcePath}
+                    </span>
+                    {file.targetPath !== file.sourcePath ? (
+                      <span
+                        className="block truncate font-mono text-[10.5px] text-slate-400"
+                        title={file.targetPath}
+                      >
+                        → {file.targetPath}
+                      </span>
+                    ) : null}
+                    {file.renamedFromPath ? (
+                      <span
+                        className="block truncate text-[10px] text-indigo-600"
+                        title={file.renamedFromPath}
+                      >
+                        {t('translation.files.renamedFrom', { path: file.renamedFromPath })}
+                      </span>
+                    ) : null}
+                  </>
+                );
                 return (
                   <tr
                     key={file.id}
@@ -1334,36 +1368,32 @@ export function TranslationFilesTab({
                       />
                     </td>
                     <td className="min-w-0 px-1.5 py-1.5 align-top">
-                      {file.activeItem ? (
+                      {pathTarget ? (
                         <button
                           type="button"
-                          data-testid={`translation-file-open-review-${file.id}`}
+                          data-testid={
+                            pathTarget.kind === 'review'
+                              ? `translation-file-open-review-${file.id}`
+                              : `translation-file-open-target-${file.id}`
+                          }
                           onClick={() => {
-                            if (file.activeItem) onOpenReview(file.activeItem.id);
+                            if (pathTarget.kind === 'review') onOpenReview(pathTarget.itemId);
+                            else onOpenTargetEditor();
                           }}
-                          title={t('translation.files.openReview')}
-                          className="block w-full truncate rounded-sm text-left font-mono text-[11px] font-medium text-slate-800 transition-colors hover:text-blue-700 hover:underline hover:underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                          title={
+                            pathTarget.kind === 'review'
+                              ? pathTarget.readOnly
+                                ? t('translation.files.openCheckedInReview')
+                                : t('translation.files.openReview')
+                              : t('translation.files.openTargetEditor')
+                          }
+                          className="block w-full min-w-0 rounded-sm text-left transition-colors hover:text-blue-700 hover:underline hover:underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                         >
-                          {file.sourcePath}
+                          {pathLines}
                         </button>
                       ) : (
-                        <div className="truncate font-mono text-[11px] text-slate-800" title={file.sourcePath}>
-                          {file.sourcePath}
-                        </div>
+                        <div className="min-w-0">{pathLines}</div>
                       )}
-                      {file.targetPath !== file.sourcePath ? (
-                        <div
-                          className="truncate font-mono text-[10.5px] text-slate-400"
-                          title={file.targetPath}
-                        >
-                          → {file.targetPath}
-                        </div>
-                      ) : null}
-                      {file.renamedFromPath ? (
-                        <div className="truncate text-[10px] text-indigo-600" title={file.renamedFromPath}>
-                          {t('translation.files.renamedFrom', { path: file.renamedFromPath })}
-                        </div>
-                      ) : null}
                     </td>
                     <td className="px-1.5 py-1.5 align-top">
                       <span className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-1 py-[1px] text-[10px] font-medium text-slate-600">

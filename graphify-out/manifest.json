@@ -3762,15 +3762,15 @@
     "semantic_hash": ""
   },
   "apps/api/src/modules/translation/sync-service.ts": {
-    "mtime": 1795937266.378647,
-    "seen": 1795937596.589886,
-    "ast_hash": "c10eda396a42e17bef3fa5ce68f57909",
+    "mtime": 1795940070.5993242,
+    "seen": 1795940794.8246558,
+    "ast_hash": "747a6e3c6b0b6fc9f0f88d9a863f725d",
     "semantic_hash": ""
   },
   "apps/api/src/modules/translation/types.ts": {
-    "mtime": 1795937266.378989,
-    "seen": 1795937596.589886,
-    "ast_hash": "a108181808bf47498a1fca1cd2ddd54c",
+    "mtime": 1795940058.3344078,
+    "seen": 1795940794.824657,
+    "ast_hash": "919c20f442bc1368a3d1efaa1988e9e8",
     "semantic_hash": ""
   },
   "apps/api/test/glossary-routes.test.ts": {
@@ -3810,27 +3810,27 @@
     "semantic_hash": ""
   },
   "apps/api/test/translation-review-overlay.test.ts": {
-    "mtime": 1795918715.6201599,
-    "seen": 1795918866.464777,
-    "ast_hash": "236b5c921e3b1e0fcfc661161097eca5",
+    "mtime": 1795940265.6774633,
+    "seen": 1795940794.824683,
+    "ast_hash": "7667ef6417d65536a16d84ddf0a351bd",
     "semantic_hash": ""
   },
   "apps/web/src/i18n/messages/en/translation.ts": {
-    "mtime": 1795938723.1733391,
-    "seen": 1795939192.940911,
-    "ast_hash": "acb4e4c8ae3fa3adb351ab7d549dd37c",
+    "mtime": 1795940298.4347568,
+    "seen": 1795940794.824851,
+    "ast_hash": "445ae2705edcb1e538e4f99108caab72",
     "semantic_hash": ""
   },
   "apps/web/src/i18n/messages/zh-CN/translation.ts": {
-    "mtime": 1795938723.1728566,
-    "seen": 1795939192.940923,
-    "ast_hash": "70381aac60314e7ebe011cd78765d6a4",
+    "mtime": 1795940294.988125,
+    "seen": 1795940794.824862,
+    "ast_hash": "8dc252533cc1c59292d18a35dc538f0d",
     "semantic_hash": ""
   },
   "apps/web/src/services/translation-api.ts": {
-    "mtime": 1795936269.9150028,
-    "seen": 1795937596.590119,
-    "ast_hash": "d092ed9664608580d3675a689f59cfad",
+    "mtime": 1795940073.973101,
+    "seen": 1795940794.8248909,
+    "ast_hash": "d73f3e52966b5edfd4734fb499fa193d",
     "semantic_hash": ""
   },
   "apps/web/src/store/translation-store.ts": {
@@ -3846,9 +3846,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/translation/BilingualReviewPage.tsx": {
-    "mtime": 1795938291.206761,
-    "seen": 1795939192.940969,
-    "ast_hash": "5cbb88a07ec196a86a871dc1429f5554",
+    "mtime": 1795940128.285985,
+    "seen": 1795940794.824909,
+    "ast_hash": "67ca498bfcdce8dd8be000c25e82be8e",
     "semantic_hash": ""
   },
   "apps/web/src/translation/GlossaryManagerPage.tsx": {
@@ -3864,15 +3864,15 @@
     "semantic_hash": ""
   },
   "apps/web/src/translation/TranslationCenterPage.tsx": {
-    "mtime": 1795937621.2372785,
-    "seen": 1795939192.940971,
-    "ast_hash": "41353ffeca5e4996d66935616c6a2c7b",
+    "mtime": 1795940492.6108177,
+    "seen": 1795940794.824911,
+    "ast_hash": "b9ccfc6e665b9c6523fc1b5ec0a6a77d",
     "semantic_hash": ""
   },
   "apps/web/src/translation/TranslationFilesTab.tsx": {
-    "mtime": 1795938933.4987402,
-    "seen": 1795939192.940972,
-    "ast_hash": "f4f5b0db88df903f7b96836d8088f41c",
+    "mtime": 1795940604.0384912,
+    "seen": 1795940794.8249118,
+    "ast_hash": "fabbaa6420b34e38df4702a0a614c4f9",
     "semantic_hash": ""
   },
   "apps/web/src/translation/TranslationQueueTab.tsx": {
@@ -3888,9 +3888,9 @@
     "semantic_hash": ""
   },
   "apps/web/test/phase16-translation-ui.test.tsx": {
-    "mtime": 1795938973.234002,
-    "seen": 1795939192.941028,
-    "ast_hash": "b51f7e9e085bd3cecf352c8788a395a6",
+    "mtime": 1795940304.701646,
+    "seen": 1795940794.824969,
+    "ast_hash": "704b74912904d9a480a1f80ea7fbebc9",
     "semantic_hash": ""
   },
   "apps/web/src/workbench/manual-language-families.ts": {
@@ -3918,9 +3918,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/translation/review/ReviewHeader.tsx": {
-    "mtime": 1795936434.779513,
-    "seen": 1795937596.590146,
-    "ast_hash": "5bbc5e3bca4850cd864cd154e9dce3b6",
+    "mtime": 1795940301.171477,
+    "seen": 1795940794.824919,
+    "ast_hash": "9819ef9d242bea6e97e50235a0b45304",
     "semantic_hash": ""
   },
   "apps/web/src/translation/review/ReviewInspectorPanel.tsx": {
@@ -4008,15 +4008,15 @@
     "semantic_hash": ""
   },
   "apps/web/src/translation/translation-workflow.ts": {
-    "mtime": 1795936301.5633237,
-    "seen": 1795937596.590157,
-    "ast_hash": "083e7bd9a45ee563dd11b2cce48d8494",
+    "mtime": 1795940089.8859828,
+    "seen": 1795940794.8249311,
+    "ast_hash": "806bc64f3daba62445e53240c6b876a4",
     "semantic_hash": ""
   },
   "apps/web/test/translation-workflow.test.ts": {
-    "mtime": 1795936459.7381856,
-    "seen": 1795937596.590206,
-    "ast_hash": "8e850c6ab0d4a9f50c37ed022b07d933",
+    "mtime": 1795940211.3814397,
+    "seen": 1795940794.8249831,
+    "ast_hash": "68716c45a45a067ecc3ff991ad23240a",
     "semantic_hash": ""
   },
   "docs/plans/phase16-translation-center-ux.md": {

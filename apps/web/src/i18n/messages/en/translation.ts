@@ -130,6 +130,8 @@ export const enTranslation = {
   'translation.files.alreadySynced':
     "{count} file(s) already carried this translation in the target baseline — nothing to check in, marked synced.",
   'translation.files.openReview': 'Open review',
+  'translation.files.openCheckedInReview': 'View the last checked-in review (read-only)',
+  'translation.files.openTargetEditor': 'Not translated yet — open the target edition',
   'translation.files.translateOne': 'Translate this file',
   'translation.files.selectAll': 'Select every visible file',
   'translation.files.selectRow': 'Select {path}',
@@ -396,6 +398,9 @@ export const enTranslation = {
   'translation.review.back': 'Back to translation center',
   'translation.review.title': 'Bilingual review',
   'translation.review.blocks': 'Blocks',
+  'translation.review.readOnlyPill': 'Read-only',
+  'translation.review.readOnlyHint':
+    'Viewing only: this review record was already checked in, or this account cannot review.',
   'translation.review.xmlDiff': 'XML diff',
   'translation.review.saveRevisions': 'Save revisions',
   'translation.review.saving': 'Saving…',

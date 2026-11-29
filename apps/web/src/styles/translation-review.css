@@ -262,6 +262,13 @@
   color: #be123c;
 }
 
+/* A checked-in review record is history: the pill says so before the disabled buttons explain it. */
+.review-pill--readonly {
+  border-color: #e2e8f0;
+  background: #f8fafc;
+  color: #64748b;
+}
+
 .review-tag {
   display: inline-block;
   border: 1px solid #e2e8f0;

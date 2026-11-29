@@ -164,6 +164,14 @@ export interface TranslationFileStateView {
   needsHumanReview: boolean;
   updatedAt: string;
   activeItem: TranslationActiveItem | null;
+  /**
+   * Newest `checked_in` item for this path (read-only history).
+   *
+   * A `synced` pair has no active workflow item, so without this the Files table could only print
+   * the path and never reopen the bilingual record of what was actually committed. `null` for a
+   * pair that was never translated or whose item never reached `checked_in`.
+   */
+  checkedInItem?: TranslationActiveItem | null;
   /** Draft overlay owner (`null` when nobody has a draft for `targetPath`). */
   draftOwner?: TranslationDraftOwner | null;
   /** File-level reviewer (`null` = unassigned). Soft assignment, never changes `status`. */

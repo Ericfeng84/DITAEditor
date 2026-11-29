@@ -246,6 +246,15 @@ export function ReviewHeader({
                 {t('translation.review.dirty')}
               </span>
             ) : null}
+            {readOnly ? (
+              <span
+                className="review-pill review-pill--readonly"
+                data-testid="review-readonly-pill"
+                title={t('translation.review.readOnlyHint')}
+              >
+                {t('translation.review.readOnlyPill')}
+              </span>
+            ) : null}
           </div>
           <div
             className="flex min-w-0 items-center gap-1 font-mono text-[10.5px] text-slate-400"

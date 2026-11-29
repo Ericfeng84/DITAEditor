@@ -28,6 +28,8 @@ import {
   getRowCapabilities,
   isForeignDraft,
   isSvgAssetPath,
+  pathClickTarget,
+  reviewItemIdOf,
   stageOfFile,
   type FileStage,
   type ReviewerFilter,
@@ -895,5 +897,60 @@ describe('reviewer filter', () => {
     expect(paths(filterByReviewer(files, filter, ME))).toEqual(['topics/chen.dita']);
     expect(paths(filterByReviewer(files, { userId: 'u-unknown' }, ME))).toEqual([]);
     expect(filterByReviewer([], filter, ME)).toEqual([]);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Path click target                                                          */
+/* -------------------------------------------------------------------------- */
+
+describe('pathClickTarget', () => {
+  it('opens the live workflow item when one exists', () => {
+    const target = pathClickTarget(makeFile('topic', 'in_review', { activeItem: { ...ITEM, id: 'item-live' } }));
+    expect(target).toEqual({ kind: 'review', itemId: 'item-live', readOnly: false });
+  });
+
+  it('opens the last checked-in record read-only for a synced pair', () => {
+    // A synced row owns no `activeItem`; the checked-in record is the only reviewable thing left.
+    const file = makeFile('topic', 'synced', {
+      checkedInItem: { ...ITEM, id: 'item-done', status: 'checked_in' },
+    });
+    expect(reviewItemIdOf(file)).toBe('item-done');
+    expect(pathClickTarget(file)).toEqual({
+      kind: 'review',
+      itemId: 'item-done',
+      readOnly: true,
+    });
+  });
+
+  it('prefers the live item over an older checked-in record', () => {
+    const file = makeFile('topic', 'draft_ready', {
+      activeItem: { ...ITEM, id: 'item-new', status: 'approved_draft' },
+      checkedInItem: { ...ITEM, id: 'item-old', status: 'checked_in' },
+    });
+    expect(pathClickTarget(file)).toEqual({
+      kind: 'review',
+      itemId: 'item-new',
+      readOnly: false,
+    });
+  });
+
+  it('falls back to the target edition when the pair was never translated', () => {
+    expect(pathClickTarget(makeFile('topic', 'untranslated'))).toEqual({ kind: 'target_editor' });
+    expect(pathClickTarget(makeFile('topic', 'outdated'))).toEqual({ kind: 'target_editor' });
+  });
+
+  it('stays plain text when the only legal move is another row action', () => {
+    // A queued job owns the row; a staged delete has no target file to open.
+    expect(pathClickTarget(makeFile('topic', 'in_queue'))).toBeNull();
+    // A synced topic imported without a check-in record has no review to show either.
+    expect(pathClickTarget(makeFile('topic', 'synced'))).toBeNull();
+    expect(
+      pathClickTarget(
+        makeFile('topic', 'draft_ready', {
+          draftOwner: { userId: 'u-1', userName: 'Me', isMine: true, op: 'delete' },
+        }),
+      ),
+    ).toBeNull();
   });
 });

@@ -465,6 +465,9 @@ async function fileStates(app: App, linkId: string, headers: Record<string, stri
       sourcePath: string;
       targetPath: string;
       status: string;
+      activeItem?: { id: string; status: string } | null;
+      /** Phase 18 — newest `checked_in` record, the read-only review entry of a synced pair. */
+      checkedInItem?: { id: string; status: string } | null;
       draftOwner?:
         | { userId: string; userName: string; isMine: boolean; op?: string }
         | null;
@@ -1109,6 +1112,12 @@ describe('apply-draft — Phase 13 overlay and target check-in watermarks', () =
     expect(states.find((file) => file.sourcePath === TASK)?.status).toBe('synced');
     expect(states.find((file) => file.sourcePath === CONCEPT)?.status).toBe('synced');
     expect(states.find((file) => file.sourcePath === CLI)?.status).not.toBe('synced');
+    // Phase 18: a synced pair has no `activeItem`, so the last check-in must stay addressable —
+    // the Files table opens it read-only instead of showing a dead path.
+    expect(states.find((file) => file.sourcePath === TASK)?.activeItem).toBeNull();
+    expect(states.find((file) => file.sourcePath === TASK)?.checkedInItem?.status).toBe(
+      'checked_in',
+    );
 
     const viewer = await app.inject({
       method: 'POST',

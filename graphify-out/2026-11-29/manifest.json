@@ -3906,9 +3906,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/translation/review/HoverReadingView.tsx": {
-    "mtime": 1795938857.8375862,
-    "seen": 1795939192.9409778,
-    "ast_hash": "f66cf67c20242a5c3d5a8bb86fcf22bb",
+    "mtime": 1795939341.4777906,
+    "seen": 1795939593.835723,
+    "ast_hash": "69c371cb106fc721c971195ae7bfecd7",
     "semantic_hash": ""
   },
   "apps/web/src/translation/review/InlineAiRefinePopover.tsx": {

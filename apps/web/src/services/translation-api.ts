@@ -138,6 +138,13 @@ export interface TranslationFileStateView {
   needsHumanReview: boolean;
   updatedAt: string;
   activeItem: TranslationActiveItem | null;
+  /**
+   * Newest `checked_in` item for this path (read-only).
+   *
+   * A synced pair has no `activeItem`, so this is the only door back into its last bilingual
+   * review; absent for pairs that were never translated.
+   */
+  checkedInItem?: TranslationActiveItem | null;
   /** `null`/absent when nobody holds a draft for `targetPath` (treated as checkin-able). */
   draftOwner?: TranslationDraftOwner | null;
   /** `null` when nobody is assigned to review this file. */

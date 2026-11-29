@@ -339,9 +339,32 @@ export class IncrementalSyncService {
     return byPath;
   }
 
+  /**
+   * Newest `checked_in` item per source path, for the read-only review record of a synced pair.
+   *
+   * Separate from `loadActiveItems` on purpose: a committed item must never be adopted as the
+   * file's workflow state, it only stays reachable from the Files table.
+   */
+  private loadCheckedInItems(linkId: string): Map<string, TranslationItemRow> {
+    const rows = this.db
+      .select()
+      .from(translationItems)
+      .where(
+        and(eq(translationItems.linkId, linkId), eq(translationItems.status, 'checked_in')),
+      )
+      .all();
+    const byPath = new Map<string, TranslationItemRow>();
+    for (const row of rows) {
+      const previous = byPath.get(row.sourcePath);
+      if (!previous || row.updatedAt >= previous.updatedAt) byPath.set(row.sourcePath, row);
+    }
+    return byPath;
+  }
+
   private toFileStateView(
     row: TranslationFileStateRow,
     activeItem: TranslationItemRow | null,
+    checkedInItem: TranslationItemRow | null = null,
     draftOwner: TranslationDraftOwner | null = null,
     reviewer: TranslationFileReviewer | null = null,
   ): TranslationFileStateView {
@@ -368,6 +391,15 @@ export class IncrementalSyncService {
             status: activeItem.status,
             reviewerId: activeItem.reviewerId,
             updatedAt: toIso(activeItem.updatedAt),
+          }
+        : null,
+      checkedInItem: checkedInItem
+        ? {
+            id: checkedInItem.id,
+            jobId: checkedInItem.jobId,
+            status: checkedInItem.status,
+            reviewerId: checkedInItem.reviewerId,
+            updatedAt: toIso(checkedInItem.updatedAt),
           }
         : null,
       draftOwner,
@@ -739,6 +771,7 @@ export class IncrementalSyncService {
       .where(eq(translationFileStates.linkId, linkId))
       .all();
     const activeByPath = this.loadActiveItems(linkId);
+    const checkedInByPath = this.loadCheckedInItems(linkId);
     const draftOwners = await this.loadDraftOwners(link, currentUserId);
     const reviewerNames = this.loadUserNames();
 
@@ -765,6 +798,7 @@ export class IncrementalSyncService {
         this.toFileStateView(
           row,
           activeByPath.get(row.sourcePath) ?? null,
+          checkedInByPath.get(row.sourcePath) ?? null,
           draftOwners.get(row.targetPath) ?? null,
           this.toReviewer(row.reviewerId, reviewerNames),
         ),
