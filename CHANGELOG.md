@@ -3,6 +3,31 @@
 DITAEditor 的重要变更记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.11.0] — 2026-11-29
+
+**Windows 安装向导可以选择数据目录并预装运行时组件**。NSIS 安装程序在「选择安装位置」之后新增一页：挑选数据文件夹，并勾选 **JRE 21 / DITA-OT 4.2.1 / Noto Sans CJK SC 字体 / Git for Windows**；首次启动时由应用自动下载、解压、安装，顶部显示进度与字节数，失败可重试，已安装的组件自动跳过。PDF CJK 插件与全部 HTML5 / PDF 主题仍然随程序内置。
+
+### Added
+
+- **安装向导选项页（`apps/desktop/build/installer.nsh`）**：通过 `customInit` / `customPageAfterChangeDir` / `customInstall` 钩子插入一页，数据目录默认 `%APPDATA%\DITAEditor` 并可用系统目录选择器修改；选择只写入 `%APPDATA%\<product>\installer-options.ini`，安装器内不下载任何东西。保持默认目录时**不写** `dataDir`，因此升级不会重置用户已有的自定义数据目录；已存在的组件默认不勾选，避免重复下载约 270 MB。
+- **首次启动组件安装引擎（`apps/desktop/src/bootstrap/`）**：`components.ts` 固定 URL/体积/解压策略与安装位置，`installer-options.ts` 负责 INI 解析与一次性消费，`download.ts` 做带节流的流式下载（失败清理半成品），`system.ts` 用 `Expand-Archive` 解压、提升归档单层根目录、把 CJK 字体复制到当前用户字体目录并写 `HKCU\...\Fonts` 注册表、静默安装 Git，`bootstrap-service.ts` 按组件顺序编排且**单个组件失败不阻断其余组件**。
+- **进度与入口**：新增 `DesktopBootstrapBanner`，在 Hub、编辑器与翻译路由显示下载进度、当前组件、字节数与失败原因，提供「重试」「查看插件状态」「隐藏」；「插件与运行时」新增 **一键安装缺失组件**（仅 Windows，自动跳过已安装项），组件装完后自动重新探测环境，顶部「工具缺失」横幅随之消失。
+- **下载走 Electron `net.fetch`**：尊重系统代理与证书库，企业网络下比 Node 全局 `fetch` 更可靠。
+
+### Changed
+
+- `resolveDesktopPaths()` 新增 `toolsDir`（Windows 为 `%LOCALAPPDATA%\DITAEditor\tools`，其他平台为 `<dataDir>/tools`）与 `installerOptionsPath`；`applyRuntimeOptions()` 在未配置 `ditaHome` 时回退到下载的 DITA-OT，并把下载的 JRE 前置到 `PATH` 且设置 `JAVA_HOME`（用户显式配置优先），装完立即 `resetDitaRuntimeCache()`，无需重启即可发布。
+- `preload.ts` / `apps/web/src/services/desktop-bridge.ts` / `desktop-store.ts` 扩展 `DesktopBootstrapState` 桥接契约（`getBootstrapState` / `runBootstrap` / `onBootstrapStateChanged`），旧版主进程缺方法时界面自动降级。
+- 安装器指定的数据目录在首次启动时会做可写性预检，位于已移除盘符或只读共享时回退默认目录并记录警告，不会让启动变成硬失败。
+- `apps/desktop/scripts/stage.mjs` 打包前校验 `build/installer.nsh` 存在：electron-builder 的 `getResource()` 对缺失的 include 会静默跳过整页，必须显式失败。
+
+### Verification
+
+- `pnpm -r build` / `pnpm -r typecheck` / `pnpm -r test` 全绿：1567 项通过（1 项跳过；`@dita/core` 321 / `@dita/web` 793 / `@dita/api` 355 / `@dita/site` 33 / `@dita/desktop` 65）。
+- 新增 `apps/desktop/test/bootstrap.test.ts`（13 项：INI 契约、已安装探测、归档根目录提升、字体复制、失败隔离、跳过已装、端到端编排）与 `apps/web/test/desktop-settings-ui.test.tsx` 的进度条 / 重试 / Windows-only 一键安装用例。
+- `apps/desktop/build/installer.nsh` 已用 `makensis 3.13` + MUI2 / LogicLib / nsDialogs（English + 简体中文语言表）实际编译验证；4 个下载地址实测返回 `200`（Temurin 49 MB、DITA-OT 55 MB、Noto SC 95 MB、Git 69 MB）。
+- 真实安装向导交互仍需在 Windows 上执行 `pnpm --filter @dita/desktop dist:win` 验收（本仓库只在 Windows runner 上构建 NSIS）。
+
 ## [1.10.0] — 2026-11-29
 
 **Release 版本号统一展示 + 桌面端更新提醒**。Web 工作台、官网、`GET /health` 与 Electron 桌面端现在都显示同一个由 Release Tag 注入的版本号，`pnpm release:bump` / `pnpm release:check` 让 6 个 `package.json` 与 `DITA_CORE_VERSION` 永不漂移；桌面端新增基于 GitHub Releases 的非侵入式更新检查（无需签名的 `electron-updater`，兼容未签名安装包），可一键匹配当前平台的 `.dmg` / `.exe` 安装包下载，并支持「跳过此版本」与自动检查开关。详见 [release-version-and-desktop-update.md](docs/plans/release-version-and-desktop-update.md)。
