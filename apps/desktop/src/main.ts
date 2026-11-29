@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -7,10 +7,23 @@ import {
   dialog,
   ipcMain,
   Menu,
+  net,
   shell,
   type MenuItemConstructorOptions,
 } from 'electron';
 import { createServer, resetDitaRuntimeCache, type DitaRuntimeOptions } from '@dita/api';
+import {
+  parseBootstrapComponentIds,
+  type BootstrapComponentId,
+} from './bootstrap/components.js';
+import { runBootstrap } from './bootstrap/bootstrap-service.js';
+import { consumeInstallerOptions, INSTALLER_OPTIONS_FILENAME } from './bootstrap/installer-options.js';
+import {
+  createBootstrapState,
+  createIdleBootstrapState,
+  type DesktopBootstrapState,
+} from './bootstrap/state.js';
+import { createCommandRunner } from './bootstrap/system.js';
 import {
   augmentDesktopPath,
   ensureInitialWorkspace,
@@ -35,6 +48,7 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
 const VALID_SWITCH_MODES: readonly DataDirSwitchMode[] = ['migrate', 'use-existing', 'fresh'];
 const UPDATE_STATE_CHANNEL = 'dita:update-state';
 const OPEN_SETTINGS_CHANNEL = 'dita:open-desktop-settings';
+const BOOTSTRAP_STATE_CHANNEL = 'dita:bootstrap-state';
 /** Delay before the launch-time silent update check (keeps startup and first paint fast). */
 const UPDATE_INITIAL_DELAY_MS = 4_000;
 /** Background re-check cadence while the shell stays open. */
@@ -64,6 +78,13 @@ let updatePollTimer: NodeJS.Timeout | null = null;
  */
 const ditaRuntimeOptions: DitaRuntimeOptions = { pluginDir: '' };
 
+/** Latest first-launch component run; broadcast on `dita:bootstrap-state`. */
+let bootstrapState: DesktopBootstrapState = createIdleBootstrapState();
+/** Components requested by the setup wizard (or the last retry), reused when `runBootstrap` is called bare. */
+let bootstrapComponents: BootstrapComponentId[] = [];
+let bootstrapPromise: Promise<DesktopBootstrapState> | null = null;
+let bootstrapAbort: AbortController | null = null;
+
 function envDataDirOverride(): string | undefined {
   const value = process.env.DITA_DESKTOP_DATA_DIR?.trim();
   return value ? value : undefined;
@@ -89,10 +110,43 @@ function defaultDataDir(): string {
   }).dataDir;
 }
 
+/** Installed-by-the-app runtimes: `<toolsDir>/jre` and `<toolsDir>/dita-ot`. */
+function bundledToolPaths(): { javaHome: string | null; ditaHome: string | null } {
+  if (!activePaths) return { javaHome: null, ditaHome: null };
+  const javaExecutable = process.platform === 'win32' ? 'java.exe' : 'java';
+  const ditaExecutable = process.platform === 'win32' ? 'dita.bat' : 'dita';
+  const javaHome = path.join(activePaths.toolsDir, 'jre');
+  const ditaHome = path.join(activePaths.toolsDir, 'dita-ot');
+  return {
+    javaHome: existsSync(path.join(javaHome, 'bin', javaExecutable)) ? javaHome : null,
+    ditaHome: existsSync(path.join(ditaHome, 'bin', ditaExecutable)) ? ditaHome : null,
+  };
+}
+
+/**
+ * Puts the downloaded JRE first on PATH and exports JAVA_HOME for every child process
+ * (`dita.bat`, Batik, the ingest parsers). An explicit JAVA_HOME set by the user always wins.
+ */
+function ensureBundledJavaOnPath(javaHome: string): void {
+  if (!process.env.JAVA_HOME) {
+    process.env.JAVA_HOME = javaHome;
+  }
+  const bin = path.join(javaHome, 'bin');
+  const segments = (process.env.PATH ?? '').split(path.delimiter);
+  if (segments.includes(bin)) return;
+  process.env.PATH = [bin, ...segments].join(path.delimiter);
+}
+
 function applyRuntimeOptions(): void {
   ditaRuntimeOptions.pluginDir = activePaths.pluginDir;
-  if (activeSettings.ditaHome) {
-    ditaRuntimeOptions.ditaHome = activeSettings.ditaHome;
+  // A configured folder always wins; otherwise fall back to the runtime the first-launch
+  // bootstrap unpacked, so DITA-OT "just works" without touching the settings dialog.
+  const bundled = bundledToolPaths();
+  const configuredHome = activeSettings.ditaHome?.trim();
+  if (configuredHome) {
+    ditaRuntimeOptions.ditaHome = configuredHome;
+  } else if (bundled.ditaHome) {
+    ditaRuntimeOptions.ditaHome = bundled.ditaHome;
   } else {
     delete ditaRuntimeOptions.ditaHome;
   }
@@ -100,6 +154,9 @@ function applyRuntimeOptions(): void {
     ditaRuntimeOptions.notoFontDir = activeSettings.notoFontDir;
   } else {
     delete ditaRuntimeOptions.notoFontDir;
+  }
+  if (bundled.javaHome) {
+    ensureBundledJavaOnPath(bundled.javaHome);
   }
 }
 
@@ -223,6 +280,129 @@ function dismissUpdate(rawVersion: unknown): DesktopUpdateState {
   updateState = { ...updateState, dismissedVersion: version };
   broadcastUpdateState();
   return updateState;
+}
+
+/** Pushes the latest component-install snapshot; a closed window simply skips the broadcast. */
+function broadcastBootstrapState(): void {
+  const win = mainWindow;
+  if (!win || win.isDestroyed()) return;
+  win.webContents.send(BOOTSTRAP_STATE_CHANNEL, bootstrapState);
+}
+
+/**
+ * `net.fetch` instead of Node's global fetch: it honours the Windows/system proxy settings and
+ * the OS certificate store, which matters on corporate machines behind an inspecting proxy.
+ */
+function netFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const url =
+    typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+  return net.fetch(url, init as Parameters<typeof net.fetch>[1]);
+}
+
+/**
+ * Applies the one-shot choices the Windows installer recorded, before any path is computed.
+ *
+ * `dataDir` is only written when the wizard produced one (the installer skips the key when the
+ * user kept the default), and an explicit `DITA_DESKTOP_DATA_DIR` always wins.
+ */
+function applyInstallerOptions(userDataDir: string, settings: DesktopSettings): DesktopSettings {
+  const options = consumeInstallerOptions(
+    path.join(userDataDir, INSTALLER_OPTIONS_FILENAME),
+    process.platform,
+  );
+  if (!options) return settings;
+
+  bootstrapComponents = options.components;
+  bootstrapState = {
+    ...createIdleBootstrapState(),
+    unknownComponents: options.unknownComponents,
+  };
+
+  if (!options.dataDir || envDataDirOverride()) return settings;
+  const current = path.resolve(settings.dataDir ?? userDataDir);
+  const chosen = path.resolve(options.dataDir);
+  if (current === chosen) return settings;
+  // A folder on a removed drive / read-only share must not turn the first launch into a hard
+  // startup failure: fall back to the default data folder and let the user pick it in-app.
+  try {
+    mkdirSync(chosen, { recursive: true });
+    accessSync(chosen, constants.W_OK);
+  } catch (error) {
+    console.warn(
+      `[desktop] Ignoring the installer data folder "${chosen}": ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+    return settings;
+  }
+  return saveDesktopSettings(userDataDir, { dataDir: chosen });
+}
+
+/**
+ * Downloads + installs the selected runtimes. Idempotent: a second call while a run is in flight
+ * returns the same promise, and selecting nothing simply resets the snapshot to idle.
+ */
+function startBootstrap(ids: readonly BootstrapComponentId[]): Promise<DesktopBootstrapState> {
+  if (bootstrapPromise) return bootstrapPromise;
+
+  const { ids: components, unknown } = parseBootstrapComponentIds([...ids]);
+  bootstrapComponents = components;
+  if (components.length === 0) {
+    bootstrapState = { ...createIdleBootstrapState(), unknownComponents: unknown };
+    broadcastBootstrapState();
+    return Promise.resolve(bootstrapState);
+  }
+
+  const controller = new AbortController();
+  bootstrapAbort = controller;
+  bootstrapState = { ...createBootstrapState(components), unknownComponents: unknown };
+  broadcastBootstrapState();
+
+  bootstrapPromise = runBootstrap({
+    components,
+    toolsDir: activePaths.toolsDir,
+    platform: process.platform,
+    fetchImpl: netFetch as typeof fetch,
+    run: createCommandRunner({
+      onLog: (message) => {
+        if (!app.isPackaged) console.log(`[bootstrap] ${message}`);
+      },
+    }),
+    signal: controller.signal,
+    onState: (state) => {
+      bootstrapState = state;
+      broadcastBootstrapState();
+    },
+    log: (message) => {
+      if (!app.isPackaged) console.log(`[bootstrap] ${message}`);
+    },
+  })
+    .then((state) => {
+      // The new JRE / DITA-OT must be visible to PublishService, validateStrict and the
+      // environment probe without a restart: mutate the shared options and drop the probe cache.
+      applyRuntimeOptions();
+      resetDitaRuntimeCache();
+      bootstrapState = state;
+      broadcastBootstrapState();
+      return state;
+    })
+    .catch((error: unknown) => {
+      bootstrapState = {
+        ...bootstrapState,
+        status: 'error',
+        currentId: null,
+        error: error instanceof Error ? error.message : String(error),
+        finishedAt: new Date().toISOString(),
+      };
+      broadcastBootstrapState();
+      return bootstrapState;
+    })
+    .finally(() => {
+      bootstrapPromise = null;
+      bootstrapAbort = null;
+    });
+
+  return bootstrapPromise;
 }
 
 /**
@@ -685,6 +865,16 @@ function registerIpcHandlers(): void {
     }
     await shell.openExternal(target);
   });
+
+  ipcMain.handle('dita:get-bootstrap-state', () => bootstrapState);
+
+  ipcMain.handle('dita:run-bootstrap', (_event, rawComponents?: unknown) => {
+    // Bare call = retry exactly what the setup wizard (or the last attempt) asked for.
+    if (rawComponents === undefined || rawComponents === null) {
+      return startBootstrap(bootstrapComponents);
+    }
+    return startBootstrap(parseBootstrapComponentIds(rawComponents).ids);
+  });
 }
 
 async function shutdownServer(): Promise<void> {
@@ -719,6 +909,7 @@ if (!hasSingleInstanceLock) {
   });
 
   app.on('before-quit', (event) => {
+    bootstrapAbort?.abort();
     if (!apiServer || isShuttingDown) return;
     event.preventDefault();
     isShuttingDown = true;
@@ -744,7 +935,11 @@ if (!hasSingleInstanceLock) {
     .whenReady()
     .then(async () => {
       // Preferences always live in `userData`, never inside the (possibly custom) dataDir.
-      activeSettings = loadDesktopSettings(app.getPath('userData'));
+      const userDataDir = app.getPath('userData');
+      activeSettings = loadDesktopSettings(userDataDir);
+      // The Windows setup wizard records its one-shot choices here: a data folder and the
+      // optional runtimes to download on this very launch.
+      activeSettings = applyInstallerOptions(userDataDir, activeSettings);
       updateState = createInitialUpdateState(
         currentAppVersion(),
         activeSettings.dismissedUpdateVersion ?? null,
@@ -757,6 +952,9 @@ if (!hasSingleInstanceLock) {
       const url = await startEmbeddedServer();
       mainWindow = createMainWindow(url);
       scheduleAutomaticUpdateChecks();
+      if (bootstrapComponents.length > 0) {
+        void startBootstrap(bootstrapComponents);
+      }
     })
     .catch((error: unknown) => {
       const detail = error instanceof Error ? error.stack || error.message : String(error);

@@ -76,6 +76,10 @@ export const enDesktop = {
   'desktop.plugins.readinessMissing': 'Missing: {tools}',
   'desktop.plugins.redetect': 'Re-detect all',
   'desktop.plugins.redetecting': 'Detecting…',
+  'desktop.plugins.autoInstall': 'Install missing components',
+  'desktop.plugins.autoInstalling': 'Installing…',
+  'desktop.plugins.autoInstallHint':
+    'Downloads and installs JRE, DITA-OT, Noto CJK fonts and Git; already installed components are skipped.',
   'desktop.plugins.os.switcherAria': 'Instruction operating system',
   'desktop.plugins.os.mac': 'macOS',
   'desktop.plugins.os.windows': 'Windows',
@@ -207,6 +211,31 @@ export const enDesktop = {
   'desktop.updates.dismissed': 'Skipped {version}; you will be reminded about a newer release.',
   'desktop.updates.restore': 'Restore reminder',
   'desktop.updates.desktopOnly': 'Update settings are only available in DITAEditor Desktop.',
+
+  // --- first-launch component install -------------------------------------
+  'desktop.bootstrap.title': 'Installing selected components ({done}/{total})',
+  'desktop.bootstrap.body':
+    'Components picked in the setup wizard download automatically on first launch; you can keep editing meanwhile.',
+  'desktop.bootstrap.current': 'Working on {component} · {phase}',
+  'desktop.bootstrap.progressAria': 'Component install progress',
+  'desktop.bootstrap.errorTitle': 'Some components could not be installed',
+  'desktop.bootstrap.errorBody':
+    'Open "Plugins & runtimes" to see what is missing and retry, or install it manually.',
+  'desktop.bootstrap.retry': 'Retry',
+  'desktop.bootstrap.openPlugins': 'View plugin status',
+  'desktop.bootstrap.dismiss': 'Hide',
+  'desktop.bootstrap.unknownSize': 'unknown size',
+  'desktop.bootstrap.unknown': 'The setup wizard requested components this build does not know: {list}',
+  'desktop.bootstrap.phase.pending': 'queued',
+  'desktop.bootstrap.phase.downloading': 'downloading',
+  'desktop.bootstrap.phase.extracting': 'extracting',
+  'desktop.bootstrap.phase.installing': 'installing',
+  'desktop.bootstrap.phase.done': 'done',
+  'desktop.bootstrap.phase.error': 'failed',
+  'desktop.bootstrap.component.jre': 'JRE 21 (Temurin)',
+  'desktop.bootstrap.component.ditaOt': 'DITA-OT 4.2.1',
+  'desktop.bootstrap.component.noto': 'Noto Sans CJK SC fonts',
+  'desktop.bootstrap.component.git': 'Git for Windows',
 
   // --- contextual shortcuts in existing dialogs ---------------------------
   'desktop.shortcut.openGuide': 'Desktop install guide',

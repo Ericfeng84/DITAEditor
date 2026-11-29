@@ -30,9 +30,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/App.tsx": {
-    "mtime": 1795934263.558818,
-    "seen": 1795934688.257819,
-    "ast_hash": "f86b81eca6e6db59b1f7ffbacb5a4c13",
+    "mtime": 1795946370.5464053,
+    "seen": 1795946912.4985542,
+    "ast_hash": "d96458d2384a6dbfd51e3e57fdcab947",
     "semantic_hash": ""
   },
   "apps/web/src/main.tsx": {
@@ -342,9 +342,9 @@
     "semantic_hash": ""
   },
   "AGENTS.md": {
-    "mtime": 1795793181.7578557,
-    "seen": 1795793218.02371,
-    "ast_hash": "ddd45fb0a23c7aa19249048dabb71f8a",
+    "mtime": 1795946492.9964466,
+    "seen": 1795946912.498868,
+    "ast_hash": "ced38fe2d005dc83c5a4391043fb1f50",
     "semantic_hash": ""
   },
   "apps/web/test/decorations-and-inserter.test.ts": {
@@ -636,9 +636,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1795934921.1169946,
-    "seen": 1795937596.5902789,
-    "ast_hash": "27ef60cb5b3b7349b5740d1a9666f057",
+    "mtime": 1795946882.0539172,
+    "seen": 1795946912.498872,
+    "ast_hash": "b8ce8e972475c0ec4da52fcb855dd660",
     "semantic_hash": ""
   },
   "apps/web/src/components/ConrefReusePanel.tsx": {
@@ -2100,9 +2100,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/AppShell.tsx": {
-    "mtime": 1795934295.0045977,
-    "seen": 1795934688.25782,
-    "ast_hash": "f364835f218ef0af9d3c209444cccc25",
+    "mtime": 1795946365.6824262,
+    "seen": 1795946912.498555,
+    "ast_hash": "8b9fd12b5d6e5b0e05dfb22c90cd4a05",
     "semantic_hash": ""
   },
   "apps/web/src/components/DelegateTopicButton.tsx": {
@@ -2232,9 +2232,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/workbench/WorkbenchHubPage.tsx": {
-    "mtime": 1795934239.6001093,
-    "seen": 1795934688.2580101,
-    "ast_hash": "28b91644d2b85c0b77c15784b26330cc",
+    "mtime": 1795946936.189154,
+    "seen": 1795947083.867402,
+    "ast_hash": "f3338a7c2d34733a6ccf3bbb658f6e80",
     "semantic_hash": ""
   },
   "apps/web/test/phase10-router.test.ts": {
@@ -2292,9 +2292,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/electron-builder.yml": {
-    "mtime": 1795521752.6254168,
-    "seen": 1795522847.828026,
-    "ast_hash": "afc33f274f63c3c9526b180907f65184",
+    "mtime": 1795946396.759499,
+    "seen": 1795946912.498503,
+    "ast_hash": "0c505fb5cf63f72a0e63bc42c4f47911",
     "semantic_hash": ""
   },
   "apps/desktop/package.json": {
@@ -2310,27 +2310,27 @@
     "semantic_hash": ""
   },
   "apps/desktop/scripts/stage.mjs": {
-    "mtime": 1795792987.8035736,
-    "seen": 1795793218.0234072,
-    "ast_hash": "fc8454e3bb1cdf8405a9485a501d0db0",
+    "mtime": 1795946966.7444086,
+    "seen": 1795947083.867153,
+    "ast_hash": "bd1b807cf22394eaf232f78661ec3590",
     "semantic_hash": ""
   },
   "apps/desktop/src/main.ts": {
-    "mtime": 1795934466.32876,
-    "seen": 1795934688.25778,
-    "ast_hash": "c542d8c60cde49d0e80b8a2c2b791c6b",
+    "mtime": 1795946873.4707713,
+    "seen": 1795946912.498513,
+    "ast_hash": "ef7b560158ed250b03d5532be47ef9c9",
     "semantic_hash": ""
   },
   "apps/desktop/src/paths.ts": {
-    "mtime": 1795792984.9430847,
-    "seen": 1795793218.0234098,
-    "ast_hash": "046492d09134138e2a54b8d94d7c493b",
+    "mtime": 1795946453.159391,
+    "seen": 1795946912.498514,
+    "ast_hash": "a39a04a94efdedccb75cfa2c5a94266c",
     "semantic_hash": ""
   },
   "apps/desktop/src/preload.ts": {
-    "mtime": 1795934372.1673603,
-    "seen": 1795934688.257782,
-    "ast_hash": "ca6f21918f10b0b6a818394d59083290",
+    "mtime": 1795946301.7707539,
+    "seen": 1795946912.498515,
+    "ast_hash": "02be6342c84c589d86156d49f49552e9",
     "semantic_hash": ""
   },
   "apps/desktop/test/paths.test.ts": {
@@ -3186,9 +3186,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/desktop/DesktopPluginGuideTab.tsx": {
-    "mtime": 1795784080.761324,
-    "seen": 1795784753.8851352,
-    "ast_hash": "3c4e07cacf196c4aa0a7564e8326ef79",
+    "mtime": 1795946725.2054832,
+    "seen": 1795946912.498606,
+    "ast_hash": "fe3137b4e0003b18629328ecb636b23d",
     "semantic_hash": ""
   },
   "apps/web/src/desktop/DesktopSettingsDialog.tsx": {
@@ -3204,33 +3204,33 @@
     "semantic_hash": ""
   },
   "apps/web/src/i18n/messages/en/desktop.ts": {
-    "mtime": 1795934114.95122,
-    "seen": 1795934688.257922,
-    "ast_hash": "248799454f8b3e799df939c4fc8d9280",
+    "mtime": 1795946708.6303678,
+    "seen": 1795946912.498661,
+    "ast_hash": "efcf22c7d634104a15544147375e4000",
     "semantic_hash": ""
   },
   "apps/web/src/i18n/messages/zh-CN/desktop.ts": {
-    "mtime": 1795934109.8743694,
-    "seen": 1795934688.257932,
-    "ast_hash": "f27c12925aa22079bc6a4bdf5572fd2c",
+    "mtime": 1795946708.6301546,
+    "seen": 1795946912.4986722,
+    "ast_hash": "733d6db0e53d7b1b6a9f9abf7e5ff91e",
     "semantic_hash": ""
   },
   "apps/web/src/services/desktop-bridge.ts": {
-    "mtime": 1795934670.1068926,
-    "seen": 1795934688.257958,
-    "ast_hash": "c530c4266c8d4fa6b1b9ffacc48b5906",
+    "mtime": 1795946315.4985929,
+    "seen": 1795946912.498698,
+    "ast_hash": "4033c59ccc76c16aff08de929ab358a5",
     "semantic_hash": ""
   },
   "apps/web/src/store/desktop-store.ts": {
-    "mtime": 1795934096.0591655,
-    "seen": 1795934688.257966,
-    "ast_hash": "790aea1fa87308c4454f4fcd798fc27d",
+    "mtime": 1795946676.1431699,
+    "seen": 1795946912.4987059,
+    "ast_hash": "7ad2aa35538cb4fcf7b391b99ffeb3bc",
     "semantic_hash": ""
   },
   "apps/web/test/desktop-settings-ui.test.tsx": {
-    "mtime": 1795934306.1342168,
-    "seen": 1795934688.258019,
-    "ast_hash": "c65d8ec5718d499861d74934c17fd437",
+    "mtime": 1795946743.94005,
+    "seen": 1795946912.498763,
+    "ast_hash": "b4c342ed3ab87d5f54eb435c667e321e",
     "semantic_hash": ""
   },
   "packages/dita-core/src/semantics/warehouse.ts": {
@@ -4293,6 +4293,54 @@
     "mtime": 1795939175.980447,
     "seen": 1795939192.94116,
     "ast_hash": "ed0fce1b1d47bee4779b9e419c63c0c9",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/bootstrap/bootstrap-service.ts": {
+    "mtime": 1795946223.258914,
+    "seen": 1795946912.498508,
+    "ast_hash": "53826fd051633bc957ddd103b06c6aee",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/bootstrap/components.ts": {
+    "mtime": 1795946893.6276374,
+    "seen": 1795946912.4985092,
+    "ast_hash": "9f866f80d58f6fb52e0f27178cbacdcf",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/bootstrap/download.ts": {
+    "mtime": 1795946200.8953648,
+    "seen": 1795946912.4985101,
+    "ast_hash": "c358917a38f9a6224348ec1fb9061a8e",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/bootstrap/installer-options.ts": {
+    "mtime": 1795946185.5877755,
+    "seen": 1795946912.4985101,
+    "ast_hash": "aef2c410c600f94ef97533a368c312c2",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/bootstrap/state.ts": {
+    "mtime": 1795946185.5877757,
+    "seen": 1795946912.498511,
+    "ast_hash": "d6c4c249d101d43b5de7d3b8230b6769",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/bootstrap/system.ts": {
+    "mtime": 1795946412.4379447,
+    "seen": 1795946912.4985118,
+    "ast_hash": "4c789692bbe59fb0f3901f759f114721",
+    "semantic_hash": ""
+  },
+  "apps/desktop/test/bootstrap.test.ts": {
+    "mtime": 1795946460.4162486,
+    "seen": 1795946912.498517,
+    "ast_hash": "af6204f7c018b70cc27524af0cc171b2",
+    "semantic_hash": ""
+  },
+  "apps/web/src/desktop/DesktopBootstrapBanner.tsx": {
+    "mtime": 1795946555.4783165,
+    "seen": 1795946912.498604,
+    "ast_hash": "9ddf8d8a54632389ca32278ded7cedd2",
     "semantic_hash": ""
   },
   "pnpm-lock.yaml": {

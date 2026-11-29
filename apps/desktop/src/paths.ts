@@ -1,6 +1,7 @@
 import { accessSync, constants, cpSync, existsSync, mkdirSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { INSTALLER_OPTIONS_FILENAME } from './bootstrap/installer-options.js';
 
 export interface DesktopPathInput {
   isPackaged: boolean;
@@ -8,6 +9,10 @@ export interface DesktopPathInput {
   resourcesDir: string;
   repoRoot: string;
   dataDirOverride?: string;
+  /** Defaults to `process.platform`; injectable so path tests can exercise Windows layouts. */
+  platform?: NodeJS.Platform;
+  env?: NodeJS.ProcessEnv;
+  homeDir?: string;
 }
 
 export interface DesktopRuntimePaths {
@@ -22,6 +27,10 @@ export interface DesktopRuntimePaths {
   pluginDir: string;
   htmlThemesDir: string;
   pdfThemesDir: string;
+  /** Writable root for downloaded runtimes (JRE, DITA-OT) and their archives. */
+  toolsDir: string;
+  /** One-shot options file written by the Windows installer (see `bootstrap/installer-options.ts`). */
+  installerOptionsPath: string;
 }
 
 /**
@@ -29,7 +38,13 @@ export interface DesktopRuntimePaths {
  * development (`electron .`) and packaged macOS/Windows desktop builds.
  */
 export function resolveDesktopPaths(input: DesktopPathInput): DesktopRuntimePaths {
-  const dataDir = path.resolve(input.dataDirOverride?.trim() || input.userDataDir);
+  const platform = input.platform ?? process.platform;
+  const env = input.env ?? process.env;
+  const homeDir = input.homeDir ?? os.homedir();
+  // `path.win32` when the caller simulates Windows (tests); on a real Windows host `path` is
+  // already the win32 implementation, so production behaviour is unchanged.
+  const pathApi = platform === 'win32' ? path.win32 : path;
+  const dataDir = pathApi.resolve(input.dataDirOverride?.trim() || input.userDataDir);
   const webDistDir = input.isPackaged
     ? path.join(input.resourcesDir, 'web-dist')
     : path.join(input.repoRoot, 'apps', 'web', 'dist');
@@ -46,6 +61,20 @@ export function resolveDesktopPaths(input: DesktopPathInput): DesktopRuntimePath
     ? path.join(input.resourcesDir, 'dita-ot-plugins', 'pdf-themes')
     : path.join(input.repoRoot, 'dita-ot-plugins', 'pdf-themes');
 
+  // Windows keeps the ~150 MB of downloaded runtimes out of the roaming profile; every other
+  // platform (and the dev shell) parks them next to the data folder.
+  const localAppData = env.LOCALAPPDATA?.trim() || path.win32.join(homeDir, 'AppData', 'Local');
+  const toolsDir =
+    platform === 'win32'
+      ? path.win32.join(localAppData, 'DITAEditor', 'tools')
+      : pathApi.join(dataDir, 'tools');
+  // The installer writes its one-shot choices into `userData`, never into a custom `dataDir`:
+  // this very file carries the dataDir choice.
+  const installerOptionsPath = pathApi.join(
+    pathApi.resolve(input.userDataDir),
+    INSTALLER_OPTIONS_FILENAME,
+  );
+
   return {
     dataDir,
     workspaceDir: path.join(dataDir, 'demo-dita-project'),
@@ -58,6 +87,8 @@ export function resolveDesktopPaths(input: DesktopPathInput): DesktopRuntimePath
     pluginDir,
     htmlThemesDir,
     pdfThemesDir,
+    toolsDir,
+    installerOptionsPath,
   };
 }
 

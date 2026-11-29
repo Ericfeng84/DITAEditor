@@ -81,6 +81,41 @@ export interface DesktopPreferencesPatch {
   autoCheckUpdates?: boolean;
 }
 
+/** Optional runtime components the Windows setup wizard can pre-install on first launch. */
+export type BootstrapComponentId = 'jre' | 'dita-ot' | 'noto-cjk' | 'git';
+
+export type BootstrapPhase =
+  | 'pending'
+  | 'downloading'
+  | 'extracting'
+  | 'installing'
+  | 'done'
+  | 'error';
+
+export interface BootstrapComponentState {
+  id: BootstrapComponentId;
+  phase: BootstrapPhase;
+  percent: number;
+  receivedBytes: number;
+  totalBytes: number;
+  /** `already-installed`, a diagnostic, or an error message. */
+  message: string | null;
+}
+
+export type BootstrapStatus = 'idle' | 'running' | 'done' | 'error';
+
+/** Snapshot of the first-launch component install (matches `apps/desktop/src/bootstrap/state.ts`). */
+export interface DesktopBootstrapState {
+  status: BootstrapStatus;
+  components: BootstrapComponentState[];
+  currentId: BootstrapComponentId | null;
+  overallPercent: number;
+  startedAt: string | null;
+  finishedAt: string | null;
+  error: string | null;
+  unknownComponents: string[];
+}
+
 export interface DitaDesktopBridge {
   readonly isDesktop: true;
   readonly platform: string;
@@ -106,6 +141,12 @@ export interface DitaDesktopBridge {
   onUpdateStateChanged: (listener: (state: DesktopUpdateState) => void) => () => void;
   /** `tab` is optional so an older main process that opens the dialog still lands on storage. */
   onOpenDesktopSettings: (listener: (tab?: DesktopSettingsTab) => void) => () => void;
+  /** Optional on the bridge: shells older than the component installer predate these methods. */
+  getBootstrapState?: () => Promise<DesktopBootstrapState>;
+  runBootstrap?: (
+    components?: readonly BootstrapComponentId[],
+  ) => Promise<DesktopBootstrapState>;
+  onBootstrapStateChanged?: (listener: (state: DesktopBootstrapState) => void) => () => void;
 }
 
 /** One probed binary (`git --version`, `java -version`, …). */

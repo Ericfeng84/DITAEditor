@@ -13,6 +13,7 @@ import {
   CheckCircle2,
   Copy,
   Cpu,
+  Download,
   ExternalLink,
   FileCode2,
   FolderSearch,
@@ -210,6 +211,8 @@ export function DesktopPluginGuideTab({ onOpenParserSettings }: DesktopPluginGui
   const actionError = useDesktopStore((state) => state.actionError);
   const refreshEnvironment = useDesktopStore((state) => state.refreshEnvironment);
   const updatePreferences = useDesktopStore((state) => state.updatePreferences);
+  const bootstrapState = useDesktopStore((state) => state.bootstrapState);
+  const retryBootstrap = useDesktopStore((state) => state.retryBootstrap);
 
   const [os, setOs] = useState<GuideOs>(() =>
     osFromPlatform(status?.platform ?? env?.platform ?? null),
@@ -274,6 +277,9 @@ export function DesktopPluginGuideTab({ onOpenParserSettings }: DesktopPluginGui
   const parsersReady = parserChecks.filter(Boolean).length;
 
   const isMac = os === 'mac';
+  // The auto-install catalog pins Windows x64 artifacts (Temurin JRE, DITA-OT zip, Git setup);
+  // macOS/Linux users keep the copy-paste commands below.
+  const canAutoInstall = Boolean(bridge?.runBootstrap) && (status?.platform ?? env?.platform) === 'win32';
 
   return (
     <div className="space-y-3">
@@ -320,6 +326,25 @@ export function DesktopPluginGuideTab({ onOpenParserSettings }: DesktopPluginGui
               </button>
             ))}
           </div>
+          {canAutoInstall && missingTools.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => void retryBootstrap(['jre', 'dita-ot', 'noto-cjk', 'git'])}
+              disabled={bootstrapState?.status === 'running'}
+              className={SECONDARY_BTN}
+              title={t('desktop.plugins.autoInstallHint')}
+              data-testid="desktop-plugins-auto-install"
+            >
+              {bootstrapState?.status === 'running' ? (
+                <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+              ) : (
+                <Download className="h-3 w-3" aria-hidden="true" />
+              )}
+              {bootstrapState?.status === 'running'
+                ? t('desktop.plugins.autoInstalling')
+                : t('desktop.plugins.autoInstall')}
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => void refreshEnvironment(true)}

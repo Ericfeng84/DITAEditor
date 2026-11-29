@@ -64,6 +64,8 @@ win:
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
+  # Data folder + optional runtime components page (build/installer.nsh).
+  include: installer.nsh
   createDesktopShortcut: true
   createStartMenuShortcut: true
   deleteAppDataOnUninstall: false

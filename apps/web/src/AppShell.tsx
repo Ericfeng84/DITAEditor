@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { App } from './App';
+import { DesktopBootstrapBanner } from './desktop/DesktopBootstrapBanner.js';
 import { DesktopSettingsDialog } from './desktop/DesktopSettingsDialog.js';
 import { DesktopUpdateBanner } from './desktop/DesktopUpdateBanner.js';
 import { t } from './i18n/index.js';
@@ -52,23 +53,29 @@ export function AppShell() {
   const desktop = isDesktopApp();
   const openDesktopDialog = useDesktopStore((state) => state.openDialog);
   const refreshUpdateState = useDesktopStore((state) => state.refreshUpdateState);
+  const refreshBootstrapState = useDesktopStore((state) => state.refreshBootstrapState);
 
   useEffect(() => {
     if (!desktop) return;
     void refreshUpdateState();
+    void refreshBootstrapState();
     const bridge = window.ditaDesktop;
     if (!bridge) return;
     const offUpdateState = bridge.onUpdateStateChanged?.((state) => {
       useDesktopStore.getState().setUpdateState(state);
+    });
+    const offBootstrapState = bridge.onBootstrapStateChanged?.((state) => {
+      useDesktopStore.getState().setBootstrapState(state);
     });
     const offSettings = bridge.onOpenDesktopSettings?.((tab) => {
       openDesktopDialog(tab ?? 'storage');
     });
     return () => {
       offUpdateState?.();
+      offBootstrapState?.();
       offSettings?.();
     };
-  }, [desktop, openDesktopDialog, refreshUpdateState]);
+  }, [desktop, openDesktopDialog, refreshUpdateState, refreshBootstrapState]);
 
   /**
    * Chrome for the routes that do not mount the desktop dialog themselves: the update ribbon on
@@ -79,6 +86,7 @@ export function AppShell() {
     desktop ? (
       <>
         <DesktopUpdateBanner compact />
+        <DesktopBootstrapBanner compact />
         {content}
         <DesktopSettingsDialog />
       </>

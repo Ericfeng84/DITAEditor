@@ -35,6 +35,13 @@ for (const required of requiredPaths) {
   }
 }
 
+// `nsis.include` is resolved through `getResource()`, which returns null for a missing file and
+// silently drops the data-folder / component page — fail loudly instead.
+const windowsInstallerInclude = path.join(DESKTOP_ROOT, 'build', 'installer.nsh');
+if (!existsSync(windowsInstallerInclude)) {
+  throw new Error(`Missing Windows installer include: ${windowsInstallerInclude}`);
+}
+
 // 3. Prepare clean flat staging directory for electron-builder (avoids pnpm symlink issues)
 const desktopPkg = JSON.parse(readFileSync(path.join(DESKTOP_ROOT, 'package.json'), 'utf8'));
 const apiPkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'apps', 'api', 'package.json'), 'utf8'));

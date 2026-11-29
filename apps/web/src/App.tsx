@@ -70,6 +70,7 @@ import { AiAssistantPanel } from './ai/AiAssistantPanel';
 import { AiDiffDialog } from './ai/AiDiffDialog';
 import { AiSettingsDialog } from './ai/AiSettingsDialog';
 import { DocumentIngestDialog } from './ingest/DocumentIngestDialog';
+import { DesktopBootstrapBanner } from './desktop/DesktopBootstrapBanner.js';
 import { DesktopSettingsDialog } from './desktop/DesktopSettingsDialog.js';
 import { DesktopUpdateBanner } from './desktop/DesktopUpdateBanner.js';
 import { isDesktopApp } from './services/desktop-bridge.js';
@@ -1808,6 +1809,7 @@ export function App({
       {/* Desktop-only: "a newer release exists". Renders nothing in a browser, and nothing while
           the advertised version is skipped, so the column never reserves space for it. */}
       <DesktopUpdateBanner compact />
+      <DesktopBootstrapBanner compact />
 
       {/* Accessible live status region */}
       <p role="status" className="sr-only">

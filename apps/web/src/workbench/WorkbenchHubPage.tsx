@@ -16,6 +16,7 @@ import {
 } from './manual-language-families.js';
 import { AiSettingsDialog } from '../ai/AiSettingsDialog';
 import { DocumentIngestDialog } from '../ingest/DocumentIngestDialog.js';
+import { DesktopBootstrapBanner } from '../desktop/DesktopBootstrapBanner.js';
 import { DesktopPluginBanner } from '../desktop/DesktopPluginBanner.js';
 import { DesktopUpdateBanner } from '../desktop/DesktopUpdateBanner.js';
 import { DesktopSettingsDialog } from '../desktop/DesktopSettingsDialog.js';
@@ -220,6 +221,7 @@ export function WorkbenchHubPage() {
         {desktop ? (
           <div className="mb-3 space-y-2">
             <DesktopUpdateBanner />
+            <DesktopBootstrapBanner />
             <DesktopPluginBanner />
           </div>
         ) : null}

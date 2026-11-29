@@ -2,7 +2,9 @@ import { create } from 'zustand';
 import { getAppVersion } from '../lib/app-version.js';
 import {
   getDesktopBridge,
+  type BootstrapComponentId,
   type DataDirSwitchMode,
+  type DesktopBootstrapState,
   type DesktopPreferencesPatch,
   type DesktopRuntimeStatus,
   type DesktopSettingsTab,
@@ -28,6 +30,8 @@ export interface DesktopState {
   updateState: DesktopUpdateState | null;
   /** True while this renderer is waiting on an explicit "Check for updates" round-trip. */
   updateChecking: boolean;
+  /** First-launch component install progress (`null` before the first read / in a browser). */
+  bootstrapState: DesktopBootstrapState | null;
   openDialog: (tab?: DesktopSettingsTab) => void;
   closeDialog: () => void;
   setActiveTab: (tab: DesktopSettingsTab) => void;
@@ -37,6 +41,9 @@ export interface DesktopState {
   updatePreferences: (patch: DesktopPreferencesPatch) => Promise<boolean>;
   dismissPluginBanner: () => Promise<void>;
   setUpdateState: (state: DesktopUpdateState | null) => void;
+  setBootstrapState: (state: DesktopBootstrapState | null) => void;
+  refreshBootstrapState: () => Promise<void>;
+  retryBootstrap: (components?: readonly BootstrapComponentId[]) => Promise<void>;
   refreshUpdateState: () => Promise<void>;
   checkForUpdates: () => Promise<void>;
   dismissUpdate: (version: string | null) => Promise<void>;
@@ -98,6 +105,7 @@ const EMPTY = {
   actionError: null,
   updateState: null,
   updateChecking: false,
+  bootstrapState: null,
 } satisfies Partial<DesktopState>;
 
 /**
@@ -119,12 +127,14 @@ export const useDesktopStore = create<DesktopState>((set, get) => ({
   actionError: null,
   updateState: null,
   updateChecking: false,
+  bootstrapState: null,
 
   openDialog: (tab = 'storage') => {
     set({ dialogOpen: true, activeTab: tab, actionError: null });
     void get().refreshStatus();
     void get().refreshEnvironment(false);
     void get().refreshUpdateState();
+    void get().refreshBootstrapState();
   },
 
   closeDialog: () => set({ dialogOpen: false, actionError: null }),
@@ -191,6 +201,41 @@ export const useDesktopStore = create<DesktopState>((set, get) => ({
   },
 
   setUpdateState: (state) => set({ updateState: state, updateChecking: state?.status === 'checking' }),
+
+  setBootstrapState: (state) => {
+    const previous = get().bootstrapState;
+    set({ bootstrapState: state });
+    // A finished run changes what the machine can do (Java / DITA-OT / fonts / Git): re-probe so
+    // the plugin guide and the header badge stop claiming a tool is missing.
+    if (previous?.status === 'running' && state && state.status !== 'running') {
+      void get().refreshEnvironment(true);
+      void get().refreshStatus();
+    }
+  },
+
+  refreshBootstrapState: async () => {
+    const bridge = getDesktopBridge();
+    if (!bridge?.getBootstrapState) {
+      set({ bootstrapState: null });
+      return;
+    }
+    try {
+      set({ bootstrapState: await bridge.getBootstrapState() });
+    } catch {
+      // A missing snapshot only hides the banner; never surface an IPC hiccup as an error.
+      set({ bootstrapState: null });
+    }
+  },
+
+  retryBootstrap: async (components) => {
+    const bridge = getDesktopBridge();
+    if (!bridge?.runBootstrap) return;
+    try {
+      set({ actionError: null, bootstrapState: await bridge.runBootstrap(components) });
+    } catch (error) {
+      set({ actionError: toMessage(error) });
+    }
+  },
 
   refreshUpdateState: async () => {
     const bridge = getDesktopBridge();

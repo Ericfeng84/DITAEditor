@@ -5,8 +5,10 @@ import { HubHeader } from '../src/workbench/HubHeader';
 import { WorkbenchHeader } from '../src/components/WorkbenchHeader';
 import { DesktopSettingsDialog } from '../src/desktop/DesktopSettingsDialog';
 import { DesktopPluginBanner } from '../src/desktop/DesktopPluginBanner';
+import { DesktopBootstrapBanner } from '../src/desktop/DesktopBootstrapBanner';
 import {
   isDesktopApp,
+  type DesktopBootstrapState,
   type DesktopDirInspection,
   type DesktopRuntimeStatus,
   type DesktopUpdateState,
@@ -136,6 +138,41 @@ const INSPECTION_CONFLICT: DesktopDirInspection = {
   isNestedConflict: true,
 };
 
+/** First-launch component install snapshots used by the bootstrap banner tests. */
+const BOOTSTRAP_IDLE: DesktopBootstrapState = {
+  status: 'idle',
+  components: [],
+  currentId: null,
+  overallPercent: 0,
+  startedAt: null,
+  finishedAt: null,
+  error: null,
+  unknownComponents: [],
+};
+
+function bootstrapState(overrides: Partial<DesktopBootstrapState> = {}): DesktopBootstrapState {
+  return {
+    status: 'running',
+    components: [
+      {
+        id: 'dita-ot',
+        phase: 'downloading',
+        percent: 40,
+        receivedBytes: 22_000_000,
+        totalBytes: 55_091_652,
+        message: null,
+      },
+    ],
+    currentId: 'dita-ot',
+    overallPercent: 40,
+    startedAt: '2026-11-27T10:00:00.000Z',
+    finishedAt: null,
+    error: null,
+    unknownComponents: [],
+    ...overrides,
+  };
+}
+
 /** `requestJson` only needs `ok`, `status` and `text()`. */
 function mockFetch(payload: unknown) {
   const fn = vi.fn(
@@ -167,6 +204,9 @@ function installBridge(overrides: Partial<DitaDesktopBridge> = {}): DitaDesktopB
     dismissUpdate: vi.fn(async () => IDLE_UPDATE_STATE),
     openExternal: vi.fn(async () => {}),
     onUpdateStateChanged: vi.fn(() => () => {}),
+    getBootstrapState: vi.fn(async () => BOOTSTRAP_IDLE),
+    runBootstrap: vi.fn(async () => BOOTSTRAP_IDLE),
+    onBootstrapStateChanged: vi.fn(() => () => {}),
     ...overrides,
   };
   window.ditaDesktop = bridge;
@@ -369,6 +409,31 @@ describe('DesktopSettingsDialog plugin guide tab', () => {
     );
     expect(bridge.pickDirectory).toHaveBeenCalled();
   });
+
+  it('offers one-click component install on Windows only', async () => {
+    const bridge = installBridge({
+      getStatus: vi.fn(async () => ({ ...STATUS, platform: 'win32' })),
+    });
+    mockFetch({ ...MISSING_ENV, platform: 'win32' });
+    useDesktopStore.getState().openDialog('plugins');
+
+    render(<DesktopSettingsDialog />);
+    await screen.findByTestId('desktop-settings-dialog');
+    fireEvent.click(await screen.findByTestId('desktop-plugins-auto-install'));
+
+    await waitFor(() =>
+      expect(bridge.runBootstrap).toHaveBeenCalledWith(['jre', 'dita-ot', 'noto-cjk', 'git']),
+    );
+
+    cleanup();
+    installBridge();
+    mockFetch(MISSING_ENV);
+    useDesktopStore.getState().openDialog('plugins');
+    render(<DesktopSettingsDialog />);
+    await screen.findByTestId('desktop-settings-dialog');
+    await waitFor(() => expect(useDesktopStore.getState().env).not.toBeNull());
+    expect(screen.queryByTestId('desktop-plugins-auto-install')).toBeNull();
+  });
 });
 
 describe('DesktopPluginBanner', () => {
@@ -401,5 +466,79 @@ describe('DesktopPluginBanner', () => {
     mockFetch(ENV);
     render(<DesktopPluginBanner />);
     expect(screen.queryByTestId('desktop-plugin-banner')).toBeNull();
+  });
+});
+
+describe('DesktopBootstrapBanner', () => {
+  it('shows first-launch download progress and links to the plugin guide', () => {
+    installBridge();
+    useDesktopStore.getState().setBootstrapState(bootstrapState());
+
+    render(<DesktopBootstrapBanner />);
+    const banner = screen.getByTestId('desktop-bootstrap-banner');
+    expect(banner.textContent).toContain(t('desktop.bootstrap.component.ditaOt'));
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('40');
+
+    fireEvent.click(screen.getByTestId('desktop-bootstrap-banner-plugins'));
+    expect(useDesktopStore.getState().dialogOpen).toBe(true);
+    expect(useDesktopStore.getState().activeTab).toBe('plugins');
+  });
+
+  it('offers a retry after a failed component and hides a dismissed failure', async () => {
+    const bridge = installBridge();
+    useDesktopStore.getState().setBootstrapState(
+      bootstrapState({
+        status: 'error',
+        overallPercent: 60,
+        finishedAt: '2026-11-27T10:05:00.000Z',
+        error: 'dita-ot: Download failed with HTTP 500',
+        components: [
+          {
+            id: 'dita-ot',
+            phase: 'error',
+            percent: 20,
+            receivedBytes: 0,
+            totalBytes: 55_091_652,
+            message: 'Download failed with HTTP 500',
+          },
+        ],
+      }),
+    );
+
+    render(<DesktopBootstrapBanner />);
+    expect(screen.getByTestId('desktop-bootstrap-banner').textContent).toContain(
+      'Download failed with HTTP 500',
+    );
+
+    fireEvent.click(screen.getByTestId('desktop-bootstrap-banner-retry'));
+    await waitFor(() => expect(bridge.runBootstrap).toHaveBeenCalled());
+
+    cleanup();
+    useDesktopStore.getState().setBootstrapState(
+      bootstrapState({
+        status: 'error',
+        finishedAt: '2026-11-27T10:05:00.000Z',
+        error: 'dita-ot: Download failed with HTTP 500',
+      }),
+    );
+    render(<DesktopBootstrapBanner />);
+    fireEvent.click(screen.getByTestId('desktop-bootstrap-banner-dismiss'));
+    expect(screen.queryByTestId('desktop-bootstrap-banner')).toBeNull();
+  });
+
+  it('stays hidden when everything is installed and in browser mode', () => {
+    installBridge();
+    useDesktopStore
+      .getState()
+      .setBootstrapState(bootstrapState({ status: 'done', overallPercent: 100 }));
+
+    render(<DesktopBootstrapBanner />);
+    expect(screen.queryByTestId('desktop-bootstrap-banner')).toBeNull();
+
+    cleanup();
+    delete window.ditaDesktop;
+    useDesktopStore.getState().setBootstrapState(bootstrapState());
+    render(<DesktopBootstrapBanner />);
+    expect(screen.queryByTestId('desktop-bootstrap-banner')).toBeNull();
   });
 });

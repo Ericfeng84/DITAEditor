@@ -1,4 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { BootstrapComponentId } from './bootstrap/components.js';
+import type { DesktopBootstrapState } from './bootstrap/state.js';
 import type { DesktopDirInspection } from './paths.js';
 
 /** How `changeDataDir` treats the contents of the newly selected folder. */
@@ -90,10 +92,19 @@ export interface DitaDesktopBridge {
    * `tab` is optional so an older main process that opens the dialog still lands on storage.
    */
   onOpenDesktopSettings: (listener: (tab?: DesktopSettingsTab) => void) => () => void;
+  /** First-launch component install snapshot (JRE / DITA-OT / fonts / Git). */
+  getBootstrapState: () => Promise<DesktopBootstrapState>;
+  /**
+   * Re-runs the component install. Omitting `components` retries exactly what the setup wizard
+   * asked for; the main process broadcasts progress through `onBootstrapStateChanged`.
+   */
+  runBootstrap: (components?: readonly BootstrapComponentId[]) => Promise<DesktopBootstrapState>;
+  onBootstrapStateChanged: (listener: (state: DesktopBootstrapState) => void) => () => void;
 }
 
 const OPEN_SETTINGS_CHANNEL = 'dita:open-desktop-settings';
 const UPDATE_STATE_CHANNEL = 'dita:update-state';
+const BOOTSTRAP_STATE_CHANNEL = 'dita:bootstrap-state';
 const APP_VERSION_ARG_PREFIX = '--dita-app-version=';
 
 const VALID_SETTINGS_TABS: readonly DesktopSettingsTab[] = ['storage', 'plugins', 'updates'];
@@ -150,6 +161,18 @@ const bridge: DitaDesktopBridge = {
     ipcRenderer.on(OPEN_SETTINGS_CHANNEL, handler);
     return () => {
       ipcRenderer.removeListener(OPEN_SETTINGS_CHANNEL, handler);
+    };
+  },
+  getBootstrapState: () => ipcRenderer.invoke('dita:get-bootstrap-state'),
+  runBootstrap: (components?: readonly BootstrapComponentId[]) =>
+    ipcRenderer.invoke('dita:run-bootstrap', components ?? null),
+  onBootstrapStateChanged: (listener: (state: DesktopBootstrapState) => void) => {
+    const handler = (_event: unknown, state: DesktopBootstrapState) => {
+      listener(state);
+    };
+    ipcRenderer.on(BOOTSTRAP_STATE_CHANNEL, handler);
+    return () => {
+      ipcRenderer.removeListener(BOOTSTRAP_STATE_CHANNEL, handler);
     };
   },
 };
