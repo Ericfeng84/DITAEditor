@@ -82,7 +82,7 @@ export interface DesktopPreferencesPatch {
 }
 
 /** Optional runtime components the Windows setup wizard can pre-install on first launch. */
-export type BootstrapComponentId = 'jre' | 'dita-ot' | 'noto-cjk' | 'git';
+export type BootstrapComponentId = 'jre' | 'dita-ot' | 'noto-cjk' | 'git' | 'markitdown';
 
 export type BootstrapPhase =
   | 'pending'

@@ -73,7 +73,7 @@ export const zhCNDesktop = {
   'desktop.plugins.autoInstall': '一键安装缺失组件',
   'desktop.plugins.autoInstalling': '正在安装…',
   'desktop.plugins.autoInstallHint':
-    '自动下载并安装 JRE、DITA-OT、Noto CJK 字体与 Git；已安装的组件会被跳过。',
+    '自动下载并安装 JRE、DITA-OT、Noto CJK 字体、Git（最新稳定版）与 MarkItDown；已安装的组件会被跳过。',
   'desktop.plugins.os.switcherAria': '安装说明适用的操作系统',
   'desktop.plugins.os.mac': 'macOS',
   'desktop.plugins.os.windows': 'Windows',
@@ -147,7 +147,7 @@ export const zhCNDesktop = {
   'desktop.ingest.openParserSettings': 'AI 与解析器设置',
   'desktop.ingest.macStep1': '使用 pipx（或 uv tool install）安装转换器：',
   'desktop.ingest.macStep2': '或以 sidecar 方式运行 Docling Serve，并使用默认地址：',
-  'desktop.ingest.winStep1': '在 PowerShell 中使用 pipx 安装转换器：',
+  'desktop.ingest.winStep1': '在 PowerShell 中使用 pipx 安装转换器（Windows 安装向导的组件勾选与「一键安装缺失组件」会自动完成 MarkItDown）：',
   'desktop.ingest.winStep2': '或用 Docker 运行 Docling Serve，并在解析器设置中填写其地址：',
   'desktop.ingest.download': 'Docling 文档',
 
@@ -230,6 +230,7 @@ export const zhCNDesktop = {
   'desktop.bootstrap.component.ditaOt': 'DITA-OT 4.2.1',
   'desktop.bootstrap.component.noto': 'Noto Sans CJK SC 字体',
   'desktop.bootstrap.component.git': 'Git for Windows',
+  'desktop.bootstrap.component.markitdown': 'MarkItDown（uv + Python）',
 
   // --- 现有对话框中的快捷入口 ---------------------------------------------
   'desktop.shortcut.openGuide': '桌面安装指引',

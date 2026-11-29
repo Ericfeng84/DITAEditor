@@ -32,6 +32,7 @@ Var DitaChkJre
 Var DitaChkDitaOt
 Var DitaChkNoto
 Var DitaChkGit
+Var DitaChkMarkitdown
 
 ; Captured on page leave: the dialog handles are invalid once the page is gone.
 Var DitaDataDir
@@ -70,7 +71,6 @@ Var DitaComponentsCsv
 
 Function DitaOptionsPageCreate
   !insertmacro MUI_HEADER_TEXT "数据目录与可选组件 / Data folder & components" "勾选的组件会在首次启动时自动下载安装 / Ticked components install on first launch"
-
   nsDialogs::Create 1018
   Pop $DitaOptionsDialog
   ${If} $DitaOptionsDialog == error
@@ -94,9 +94,10 @@ Function DitaOptionsPageCreate
   !insertmacro DITA_CREATE_COMPONENT_CHECKBOX $DitaChkJre 65 "JRE 21（Temurin，约 50 MB）— DITA-OT 运行前提" "jre" "${DITA_TOOLS_DIR}\jre\bin\java.exe"
   !insertmacro DITA_CREATE_COMPONENT_CHECKBOX $DitaChkDitaOt 77 "DITA-OT 4.2.1（约 55 MB）— HTML5 / PDF 发布与严格校验" "dita-ot" "${DITA_TOOLS_DIR}\dita-ot\bin\dita.bat"
   !insertmacro DITA_CREATE_COMPONENT_CHECKBOX $DitaChkNoto 89 "Noto Sans CJK SC 字体（约 95 MB）— 中日韩 PDF 排版" "noto-cjk" "$LOCALAPPDATA\Microsoft\Windows\Fonts\NotoSansCJK*"
-  !insertmacro DITA_CREATE_COMPONENT_CHECKBOX $DitaChkGit 101 "Git for Windows（约 69 MB）— 分支、签出/签入与合并" "git" "$LOCALAPPDATA\Programs\Git\cmd\git.exe"
+  !insertmacro DITA_CREATE_COMPONENT_CHECKBOX $DitaChkGit 101 "Git for Windows（自动获取最新版，约 67 MB）— 分支、签出/签入与合并" "git" "$LOCALAPPDATA\Programs\Git\cmd\git.exe"
+  !insertmacro DITA_CREATE_COMPONENT_CHECKBOX $DitaChkMarkitdown 113 "MarkItDown（uv + Python 3.12，约 15 MB 引导 + 约 250 MB 依赖）— Word / PPT / PDF 导入" "markitdown" "${DITA_TOOLS_DIR}\bin\markitdown.exe"
 
-  ${NSD_CreateLabel} 0 115u 100% 20u "PDF CJK 插件与全部 HTML5 / PDF 主题已随程序内置，无需勾选；已安装的组件会自动跳过。"
+  ${NSD_CreateLabel} 0 127u 100% 20u "PDF CJK 插件与全部 HTML5 / PDF 主题已随程序内置，无需勾选；已安装的组件会自动跳过。"
   Pop $0
 
   nsDialogs::Show
@@ -115,6 +116,7 @@ Function DitaOptionsPageLeave
   !insertmacro DITA_APPEND_COMPONENT $DitaChkDitaOt "dita-ot"
   !insertmacro DITA_APPEND_COMPONENT $DitaChkNoto "noto-cjk"
   !insertmacro DITA_APPEND_COMPONENT $DitaChkGit "git"
+  !insertmacro DITA_APPEND_COMPONENT $DitaChkMarkitdown "markitdown"
 FunctionEnd
 
 ; Runs after the app files are in place (installSection.nsh).

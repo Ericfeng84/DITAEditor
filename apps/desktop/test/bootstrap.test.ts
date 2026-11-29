@@ -10,6 +10,7 @@ import {
 } from '../src/bootstrap/components.js';
 import { runBootstrap } from '../src/bootstrap/bootstrap-service.js';
 import type { DownloadFileOptions } from '../src/bootstrap/download.js';
+import { resolveLatestGithubAsset } from '../src/bootstrap/latest.js';
 import {
   consumeInstallerOptions,
   parseInstallerOptions,
@@ -175,6 +176,95 @@ describe('component installation state', () => {
     mkdirSync(locations.userFontsDir, { recursive: true });
     writeFileSync(path.join(locations.userFontsDir, 'NotoSansCJKsc-Regular.otf'), '');
     expect(isBootstrapComponentInstalled('noto-cjk', locations)).toBe(true);
+
+    expect(locations.homeDir).toBe(root);
+    expect(isBootstrapComponentInstalled('markitdown', locations, 'win32')).toBe(false);
+    mkdirSync(path.join(root, 'bin'), { recursive: true });
+    writeFileSync(path.join(root, 'bin', 'markitdown.exe'), '');
+    expect(isBootstrapComponentInstalled('markitdown', locations, 'win32')).toBe(true);
+  });
+});
+
+describe('resolveLatestGithubAsset', () => {
+  const request = {
+    repo: 'git-for-windows/git',
+    assetPattern: '^Git-\\d+(?:\\.\\d+)*-64-bit\\.exe$',
+    fallbackUrl: 'https://fallback.example/Git-2.56.1-64-bit.exe',
+    fallbackFileName: 'Git-2.56.1-64-bit.exe',
+    fallbackBytes: 66_870_448,
+  };
+
+  it('picks the newest matching 64-bit asset from the latest release', async () => {
+    const requested: string[] = [];
+    const resolved = await resolveLatestGithubAsset({
+      ...request,
+      fetchImpl: async (input) => {
+        requested.push(String(input));
+        return new Response(
+          JSON.stringify({
+            tag_name: 'v2.56.1.windows.1',
+            assets: [
+              {
+                name: 'Git-2.56.1-arm64.exe',
+                size: 64_405_736,
+                browser_download_url: 'https://dl.example/Git-2.56.1-arm64.exe',
+              },
+              {
+                name: 'Git-2.56.1-64-bit.exe',
+                size: 66_870_448,
+                browser_download_url: 'https://dl.example/Git-2.56.1-64-bit.exe',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      },
+    });
+
+    expect(resolved.source).toBe('github');
+    expect(resolved.url).toBe('https://dl.example/Git-2.56.1-64-bit.exe');
+    expect(resolved.fileName).toBe('Git-2.56.1-64-bit.exe');
+    expect(resolved.sizeBytes).toBe(66_870_448);
+    expect(resolved.version).toBe('v2.56.1.windows.1');
+    expect(requested[0]).toBe(
+      'https://api.github.com/repos/git-for-windows/git/releases/latest',
+    );
+  });
+
+  it('falls back to the pinned URL when GitHub is rate-limited, offline, or renamed', async () => {
+    const rateLimited = await resolveLatestGithubAsset({
+      ...request,
+      fetchImpl: async () => new Response('rate limited', { status: 403 }),
+    });
+    expect(rateLimited).toMatchObject({
+      url: request.fallbackUrl,
+      fileName: request.fallbackFileName,
+      sizeBytes: request.fallbackBytes,
+      version: null,
+      source: 'fallback',
+    });
+    expect(rateLimited.url).toBe(request.fallbackUrl);
+
+    const offline = await resolveLatestGithubAsset({
+      ...request,
+      fetchImpl: async () => {
+        throw new Error('offline');
+      },
+    });
+    expect(offline.source).toBe('fallback');
+
+    const renamed = await resolveLatestGithubAsset({
+      ...request,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            tag_name: 'v9.0.0',
+            assets: [{ name: 'Git-9.0.0-arm64.exe', browser_download_url: 'https://dl.example/arm64' }],
+          }),
+          { status: 200 },
+        ),
+    });
+    expect(renamed.source).toBe('fallback');
   });
 });
 
@@ -192,11 +282,12 @@ describe('archive helpers', () => {
 });
 
 describe('runBootstrap', () => {
-  function fakeDownload(writes: string[] = []) {
+  function fakeDownload(writes: string[] = [], urls: string[] = []) {
     return async (options: DownloadFileOptions) => {
       mkdirSync(path.dirname(options.destPath), { recursive: true });
       writeFileSync(options.destPath, 'archive-bytes');
       writes.push(options.destPath);
+      urls.push(options.url);
       options.onProgress?.({ receivedBytes: 64, totalBytes: 128 });
       return { receivedBytes: 128, totalBytes: 128, contentType: 'application/zip' };
     };
@@ -255,7 +346,7 @@ describe('runBootstrap', () => {
       components: ['noto-cjk', 'jre'],
       toolsDir,
       platform: 'darwin',
-      locations: { toolsDir, userFontsDir, localAppDataDir: toolsDir },
+      locations: { toolsDir, userFontsDir, localAppDataDir: toolsDir, homeDir: toolsDir },
       run,
       download: async (options) => {
         if (options.url.includes('noto-cjk')) return fakeDownload()(options);
@@ -297,6 +388,98 @@ describe('runBootstrap', () => {
     expect(downloads).toBe(0);
     expect(final.status).toBe('done');
     expect(final.components[0]?.message).toBe('already-installed');
+  });
+
+  it('downloads the newest Git release asset instead of the pinned URL', async () => {
+    const toolsDir = makeTempDir('dita-bootstrap-git-');
+    const urls: string[] = [];
+    const run: CommandRunner = async () => {};
+
+    const final = await runBootstrap({
+      components: ['git'],
+      toolsDir,
+      platform: 'win32',
+      env: { LOCALAPPDATA: path.join(toolsDir, 'LocalAppData') },
+      run,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            tag_name: 'v2.99.0.windows.1',
+            assets: [
+              {
+                name: 'Git-2.99.0-64-bit.exe',
+                size: 70_000_000,
+                browser_download_url: 'https://dl.example/Git-2.99.0-64-bit.exe',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      download: fakeDownload([], urls),
+    });
+
+    expect(final.status).toBe('done');
+    expect(urls).toEqual(['https://dl.example/Git-2.99.0-64-bit.exe']);
+    expect(existsSync(path.join(toolsDir, 'downloads', 'Git-2.99.0-64-bit.exe'))).toBe(false);
+  });
+
+  it('installs MarkItDown through uv and verifies the generated shim', async () => {
+    const toolsDir = makeTempDir('dita-bootstrap-markitdown-');
+    const calls: Array<{ file: string; args: readonly string[]; env?: NodeJS.ProcessEnv }> = [];
+
+    const run: CommandRunner = async (file, args, options) => {
+      calls.push({ file, args, ...(options?.env ? { env: options.env } : {}) });
+      if (args[0] === 'tool') {
+        mkdirSync(path.join(toolsDir, 'bin'), { recursive: true });
+        writeFileSync(path.join(toolsDir, 'bin', 'markitdown.exe'), '');
+        return;
+      }
+      // Expand-Archive stand-in: the uv Windows zip is flat.
+      const extract = path.join(toolsDir, 'downloads', 'markitdown-extract');
+      mkdirSync(extract, { recursive: true });
+      writeFileSync(path.join(extract, 'uv.exe'), '');
+    };
+
+    const final = await runBootstrap({
+      components: ['markitdown'],
+      toolsDir,
+      platform: 'win32',
+      env: { LOCALAPPDATA: path.join(toolsDir, 'LocalAppData') },
+      run,
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            tag_name: '0.13.10',
+            assets: [
+              {
+                name: 'uv-x86_64-pc-windows-msvc.zip',
+                size: 15_641_577,
+                browser_download_url: 'https://dl.example/uv-x86_64-pc-windows-msvc.zip',
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      download: fakeDownload(),
+    });
+
+    expect(final.status).toBe('done');
+    expect(existsSync(path.join(toolsDir, 'uv', 'uv.exe'))).toBe(true);
+    expect(existsSync(path.join(toolsDir, 'bin', 'markitdown.exe'))).toBe(true);
+
+    const uvCall = calls.find((call) => call.args[0] === 'tool');
+    expect(uvCall?.args).toEqual([
+      'tool',
+      'install',
+      '--python',
+      '3.12',
+      '--force',
+      'markitdown[all]',
+    ]);
+    // Every uv state directory stays below <toolsDir> so one folder can be deleted on uninstall.
+    expect(uvCall?.env?.UV_TOOL_BIN_DIR).toBe(path.join(toolsDir, 'bin'));
+    expect(uvCall?.env?.UV_PYTHON_INSTALL_DIR).toBe(path.join(toolsDir, 'python'));
+    expect(uvCall?.env?.UV_TOOL_DIR).toBe(path.join(toolsDir, 'uv', 'tools'));
   });
 });
 

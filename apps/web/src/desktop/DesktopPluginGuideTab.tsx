@@ -329,7 +329,9 @@ export function DesktopPluginGuideTab({ onOpenParserSettings }: DesktopPluginGui
           {canAutoInstall && missingTools.length > 0 ? (
             <button
               type="button"
-              onClick={() => void retryBootstrap(['jre', 'dita-ot', 'noto-cjk', 'git'])}
+              onClick={() =>
+                void retryBootstrap(['jre', 'dita-ot', 'noto-cjk', 'git', 'markitdown'])
+              }
               disabled={bootstrapState?.status === 'running'}
               className={SECONDARY_BTN}
               title={t('desktop.plugins.autoInstallHint')}

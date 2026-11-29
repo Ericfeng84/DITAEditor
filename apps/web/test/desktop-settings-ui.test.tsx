@@ -422,7 +422,13 @@ describe('DesktopSettingsDialog plugin guide tab', () => {
     fireEvent.click(await screen.findByTestId('desktop-plugins-auto-install'));
 
     await waitFor(() =>
-      expect(bridge.runBootstrap).toHaveBeenCalledWith(['jre', 'dita-ot', 'noto-cjk', 'git']),
+      expect(bridge.runBootstrap).toHaveBeenCalledWith([
+        'jre',
+        'dita-ot',
+        'noto-cjk',
+        'git',
+        'markitdown',
+      ]),
     );
 
     cleanup();

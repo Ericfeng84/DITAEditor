@@ -28,6 +28,7 @@ const COMPONENT_LABEL_KEYS: Record<BootstrapComponentId, MessageKey> = {
   'dita-ot': 'desktop.bootstrap.component.ditaOt',
   'noto-cjk': 'desktop.bootstrap.component.noto',
   git: 'desktop.bootstrap.component.git',
+  markitdown: 'desktop.bootstrap.component.markitdown',
 };
 
 const PHASE_LABEL_KEYS: Record<BootstrapComponentState['phase'], MessageKey> = {

@@ -2232,9 +2232,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/workbench/WorkbenchHubPage.tsx": {
-    "mtime": 1795934239.6001093,
-    "seen": 1795934688.2580101,
-    "ast_hash": "28b91644d2b85c0b77c15784b26330cc",
+    "mtime": 1795946936.189154,
+    "seen": 1795947083.867402,
+    "ast_hash": "f3338a7c2d34733a6ccf3bbb658f6e80",
     "semantic_hash": ""
   },
   "apps/web/test/phase10-router.test.ts": {
@@ -2310,9 +2310,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/scripts/stage.mjs": {
-    "mtime": 1795792987.8035736,
-    "seen": 1795793218.0234072,
-    "ast_hash": "fc8454e3bb1cdf8405a9485a501d0db0",
+    "mtime": 1795946966.7444086,
+    "seen": 1795947083.867153,
+    "ast_hash": "bd1b807cf22394eaf232f78661ec3590",
     "semantic_hash": ""
   },
   "apps/desktop/src/main.ts": {

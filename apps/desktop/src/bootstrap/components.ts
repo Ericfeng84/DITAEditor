@@ -3,8 +3,9 @@
  *
  * Everything here is data plus cheap filesystem predicates: the installer only records the
  * user's choices, and `@dita/desktop` downloads / unpacks the archives on the first launch
- * (see `bootstrap-service.ts`). URLs are therefore pinned and the byte estimates power the
- * progress banner before the first response header arrives.
+ * (see `bootstrap-service.ts`). Components that ship new versions frequently (`git`,
+ * `markitdown`) carry a `githubRepo` + `assetPattern` so the newest stable release is resolved
+ * at install time; the pinned `url` is the offline / rate-limited fallback.
  */
 
 import { existsSync, readdirSync } from 'node:fs';
@@ -12,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 /** Optional components a Windows install can opt into. */
-export type BootstrapComponentId = 'jre' | 'dita-ot' | 'noto-cjk' | 'git';
+export type BootstrapComponentId = 'jre' | 'dita-ot' | 'noto-cjk' | 'git' | 'markitdown';
 
 /** Display / iteration order of the installer checkboxes. */
 export const BOOTSTRAP_COMPONENT_IDS = [
@@ -20,20 +21,31 @@ export const BOOTSTRAP_COMPONENT_IDS = [
   'dita-ot',
   'noto-cjk',
   'git',
+  'markitdown',
 ] as const satisfies readonly BootstrapComponentId[];
 
 /** How a downloaded artifact is turned into an installed component. */
-export type BootstrapComponentKind = 'zip' | 'user-fonts' | 'silent-installer';
+export type BootstrapComponentKind = 'zip' | 'user-fonts' | 'silent-installer' | 'uv-tool';
 
 export interface BootstrapComponentSpec {
   readonly id: BootstrapComponentId;
   readonly kind: BootstrapComponentKind;
-  /** Pinned download URL; redirects are followed by the downloader. */
+  /** Pinned download URL (fallback when the newest release cannot be resolved). */
   readonly url: string;
   /** Estimate shown before `Content-Length` arrives, in bytes. */
   readonly approxBytes: number;
-  /** File name inside `<toolsDir>/downloads`. */
+  /** File name inside `<toolsDir>/downloads` (fallback layout). */
   readonly fileName: string;
+  /** Resolve `<repo>/releases/latest` and pick the asset matching {@link assetPattern}. */
+  readonly githubRepo?: string;
+  /** RegExp source matched against GitHub release asset names. */
+  readonly assetPattern?: string;
+  /** `uv-tool` payloads: PyPI requirement installed through `uv tool install`. */
+  readonly toolSpec?: string;
+  /** `uv-tool` payloads: managed CPython version (MarkItDown supports 3.10–3.14). */
+  readonly pythonVersion?: string;
+  /** `uv-tool` payloads: executable the install must produce in `<toolsDir>/bin`. */
+  readonly toolBinName?: string;
   /** `zip` payloads: directory under `<toolsDir>` that receives the archive contents. */
   readonly targetDir?: string;
   /** `zip` payloads: the archive wraps everything in one folder that must be hoisted. */
@@ -79,9 +91,13 @@ export const BOOTSTRAP_COMPONENTS: Readonly<
   git: {
     id: 'git',
     kind: 'silent-installer',
-    url: 'https://github.com/git-for-windows/git/releases/download/v2.47.1.windows.1/Git-2.47.1-64-bit.exe',
-    approxBytes: 69_109_976,
-    fileName: 'Git-2.47.1-64-bit.exe',
+    // Git for Windows ships a new 64-bit installer per release; resolve the newest one and fall
+    // back to the pinned URL below when the GitHub API is rate-limited or offline.
+    githubRepo: 'git-for-windows/git',
+    assetPattern: '^Git-\\d+(?:\\.\\d+)*-64-bit\\.exe$',
+    url: 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.1/Git-2.56.1-64-bit.exe',
+    approxBytes: 66_870_448,
+    fileName: 'Git-2.56.1-64-bit.exe',
     // Per-user install, no elevation, nothing added to the system PATH.
     silentArgs: [
       '/VERYSILENT',
@@ -93,16 +109,33 @@ export const BOOTSTRAP_COMPONENTS: Readonly<
       '/COMPONENTS=icons,ext\\reg\\shellhere,assoc,assoc_sh',
     ],
   },
+  markitdown: {
+    id: 'markitdown',
+    kind: 'uv-tool',
+    // MarkItDown needs Python 3.10–3.14; instead of asking the user to install Python + pipx we
+    // bootstrap it with `uv` (single binary, downloads a managed CPython) and run
+    // `uv tool install 'markitdown[all]'`.
+    githubRepo: 'astral-sh/uv',
+    assetPattern: '^uv-x86_64-pc-windows-msvc\\.zip$',
+    url: 'https://github.com/astral-sh/uv/releases/download/0.13.10/uv-x86_64-pc-windows-msvc.zip',
+    approxBytes: 15_641_577,
+    fileName: 'uv-x86_64-pc-windows-msvc.zip',
+    toolSpec: 'markitdown[all]',
+    pythonVersion: '3.12',
+    toolBinName: 'markitdown',
+  },
 };
 
 /** Where the components land; derived once per run so tests can point it at a temp folder. */
 export interface BootstrapComponentLocations {
-  /** Writable root for extracted runtimes (`<toolsDir>/jre`, `<toolsDir>/dita-ot`). */
+  /** Writable root for extracted runtimes (`<toolsDir>/jre`, `<toolsDir>/dita-ot`, `<toolsDir>/uv`). */
   toolsDir: string;
   /** Per-user font directory (`%LOCALAPPDATA%\Microsoft\Windows\Fonts` on Windows). */
   userFontsDir: string;
   /** `%LOCALAPPDATA%` — Git for Windows defaults to `Programs\Git` below it. */
   localAppDataDir: string;
+  /** User profile root; `uv tool` shims land in `<toolsDir>/bin` (see {@link toolShimPath}). */
+  homeDir: string;
 }
 
 export interface BootstrapLocationInput {
@@ -110,6 +143,15 @@ export interface BootstrapLocationInput {
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
   homeDir?: string;
+}
+
+/** `uv tool install` writes console scripts here; `applyRuntimeOptions()` puts it on PATH. */
+export function toolShimPath(
+  toolsDir: string,
+  toolName: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  return path.join(toolsDir, 'bin', platform === 'win32' ? `${toolName}.exe` : toolName);
 }
 
 export function defaultBootstrapLocations(
@@ -125,6 +167,7 @@ export function defaultBootstrapLocations(
       toolsDir: input.toolsDir,
       userFontsDir: path.join(localAppData, 'Microsoft', 'Windows', 'Fonts'),
       localAppDataDir: localAppData,
+      homeDir: home,
     };
   }
 
@@ -132,11 +175,16 @@ export function defaultBootstrapLocations(
     toolsDir: input.toolsDir,
     userFontsDir: path.join(home, 'Library', 'Fonts'),
     localAppDataDir: path.join(home, 'Library', 'Application Support'),
+    homeDir: home,
   };
 }
 
-/** Executable that proves a `zip` component finished unpacking. */
-function installedMarker(id: BootstrapComponentId, locations: BootstrapComponentLocations): string {
+/** Executable (or file) that proves a component finished installing. */
+function installedMarker(
+  id: BootstrapComponentId,
+  locations: BootstrapComponentLocations,
+  platform: NodeJS.Platform,
+): string {
   switch (id) {
     case 'jre':
       return path.join(locations.toolsDir, 'jre', 'bin', 'java.exe');
@@ -144,6 +192,8 @@ function installedMarker(id: BootstrapComponentId, locations: BootstrapComponent
       return path.join(locations.toolsDir, 'dita-ot', 'bin', 'dita.bat');
     case 'git':
       return path.join(locations.localAppDataDir, 'Programs', 'Git', 'cmd', 'git.exe');
+    case 'markitdown':
+      return toolShimPath(locations.toolsDir, 'markitdown', platform);
     case 'noto-cjk':
       return path.join(locations.userFontsDir, 'NotoSansCJK');
   }
@@ -156,8 +206,9 @@ function installedMarker(id: BootstrapComponentId, locations: BootstrapComponent
 export function isBootstrapComponentInstalled(
   id: BootstrapComponentId,
   locations: BootstrapComponentLocations,
+  platform: NodeJS.Platform = process.platform,
 ): boolean {
-  const marker = installedMarker(id, locations);
+  const marker = installedMarker(id, locations, platform);
   if (id === 'noto-cjk') {
     try {
       return readdirSync(locations.userFontsDir).some(

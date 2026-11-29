@@ -18,8 +18,17 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 
+/** Extra process environment for one command (e.g. uv's `UV_TOOL_BIN_DIR`). */
+export interface CommandOptions {
+  env?: NodeJS.ProcessEnv;
+}
+
 /** Runs a command and resolves only on exit code 0. */
-export type CommandRunner = (file: string, args: readonly string[]) => Promise<void>;
+export type CommandRunner = (
+  file: string,
+  args: readonly string[],
+  options?: CommandOptions,
+) => Promise<void>;
 
 const FONT_EXTENSIONS = new Set(['.otf', '.ttf', '.ttc', '.otc']);
 
@@ -32,11 +41,12 @@ export interface CommandRunnerOptions {
  * chatty installer cannot exhaust memory.
  */
 export function createCommandRunner(options: CommandRunnerOptions = {}): CommandRunner {
-  return (file, args) =>
+  return (file, args, commandOptions) =>
     new Promise<void>((resolve, reject) => {
       const child = spawn(file, [...args], {
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
+        env: commandOptions?.env ? { ...process.env, ...commandOptions.env } : process.env,
       });
       let output = '';
       const capture = (chunk: Buffer | string): void => {

@@ -8,16 +8,19 @@
  * - every step reports progress through `onState`, which `main.ts` forwards to the renderer.
  */
 
-import { rmSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import {
   BOOTSTRAP_COMPONENTS,
   defaultBootstrapLocations,
   isBootstrapComponentInstalled,
+  toolShimPath,
   type BootstrapComponentId,
   type BootstrapComponentLocations,
+  type BootstrapComponentSpec,
 } from './components.js';
 import { downloadFile } from './download.js';
+import { resolveLatestGithubAsset } from './latest.js';
 import {
   createBootstrapState,
   overallBootstrapPercent,
@@ -129,9 +132,67 @@ async function installFontComponent(options: {
   rmSync(extractDir, { recursive: true, force: true });
 }
 
+/**
+ * Installs a Python CLI through `uv` (MarkItDown). Every uv state directory is redirected below
+ * `<toolsDir>` so the whole component can be removed by deleting one folder, and the generated
+ * console script lands in `<toolsDir>/bin`, which `applyRuntimeOptions()` adds to PATH.
+ */
+async function installUvToolComponent(options: {
+  component: BootstrapComponentState;
+  spec: BootstrapComponentSpec;
+  toolsDir: string;
+  archivePath: string;
+  run: CommandRunner;
+  platform: NodeJS.Platform;
+  signal?: AbortSignal;
+  setPhase: (phase: BootstrapComponentState['phase'], percent: number) => void;
+}): Promise<void> {
+  const { spec, toolsDir, component } = options;
+  const extractDir = path.join(toolsDir, 'downloads', `${spec.id}-extract`);
+  rmSync(extractDir, { recursive: true, force: true });
+
+  await extractZipArchive(options.archivePath, extractDir, options.run, options.platform);
+  abortIfCancelled(options.signal);
+  // uv's Windows zip is flat; macOS/Linux tarballs (dev only) wrap one folder.
+  hoistSingleRootDirectory(extractDir);
+
+  const uvDir = path.join(toolsDir, 'uv');
+  moveDirectory(extractDir, uvDir);
+  const uvExecutable = path.join(uvDir, options.platform === 'win32' ? 'uv.exe' : 'uv');
+  if (!existsSync(uvExecutable)) {
+    throw new Error('The uv archive did not contain the uv executable.');
+  }
+
+  options.setPhase('installing', EXTRACT_END);
+  const binDir = path.join(toolsDir, 'bin');
+  mkdirSync(binDir, { recursive: true });
+  const toolSpec = spec.toolSpec ?? 'markitdown[all]';
+
+  await options.run(
+    uvExecutable,
+    ['tool', 'install', '--python', spec.pythonVersion ?? '3.12', '--force', toolSpec],
+    {
+      env: {
+        UV_TOOL_DIR: path.join(toolsDir, 'uv', 'tools'),
+        UV_TOOL_BIN_DIR: binDir,
+        UV_PYTHON_INSTALL_DIR: path.join(toolsDir, 'python'),
+        UV_CACHE_DIR: path.join(toolsDir, 'uv', 'cache'),
+        UV_NO_PROGRESS: '1',
+        UV_LINK_MODE: 'copy',
+      },
+    },
+  );
+
+  const shim = toolShimPath(toolsDir, spec.toolBinName ?? 'markitdown', options.platform);
+  if (!existsSync(shim)) {
+    throw new Error(`uv finished but ${shim} was not created.`);
+  }
+  component.message = `${toolSpec} → ${shim}`;
+  rmSync(extractDir, { recursive: true, force: true });
+}
+
 /** Downloads + installs one component, updating `component` in place. */
-async function installComponent(options: {
-  id: BootstrapComponentId;
+async function installComponent(options: {  id: BootstrapComponentId;
   component: BootstrapComponentState;
   toolsDir: string;
   locations: BootstrapComponentLocations;
@@ -152,11 +213,33 @@ async function installComponent(options: {
   };
 
   const downloadsDir = path.join(options.toolsDir, 'downloads');
-  const archivePath = path.join(downloadsDir, spec.fileName);
 
   setPhase('downloading', 0);
+  // `git` / `markitdown` resolve the newest stable release; the pinned catalog URL is the
+  // fallback when GitHub's API is unreachable or rate-limited.
+  let url = spec.url;
+  let fileName = spec.fileName;
+  if (spec.githubRepo && spec.assetPattern) {
+    const resolved = await resolveLatestGithubAsset({
+      repo: spec.githubRepo,
+      assetPattern: spec.assetPattern,
+      fallbackUrl: spec.url,
+      fallbackFileName: spec.fileName,
+      fallbackBytes: spec.approxBytes,
+      ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(options.log ? { log: options.log } : {}),
+    });
+    url = resolved.url;
+    fileName = resolved.fileName;
+    if (resolved.sizeBytes) component.totalBytes = resolved.sizeBytes;
+    if (resolved.version) component.message = resolved.version;
+    options.emit();
+  }
+  const archivePath = path.join(downloadsDir, fileName);
+
   await options.download({
-    url: spec.url,
+    url,
     destPath: archivePath,
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
@@ -192,6 +275,17 @@ async function installComponent(options: {
       platform: options.platform,
       locations: options.locations,
       ...(options.log ? { log: options.log } : {}),
+      ...(options.signal ? { signal: options.signal } : {}),
+      setPhase,
+    });
+  } else if (spec.kind === 'uv-tool') {
+    await installUvToolComponent({
+      component,
+      spec,
+      toolsDir: options.toolsDir,
+      archivePath,
+      run: options.run,
+      platform: options.platform,
       ...(options.signal ? { signal: options.signal } : {}),
       setPhase,
     });
@@ -237,7 +331,7 @@ export async function runBootstrap(
     abortIfCancelled(options.signal);
     state.currentId = component.id;
 
-    if (isBootstrapComponentInstalled(component.id, locations)) {
+    if (isBootstrapComponentInstalled(component.id, locations, platform)) {
       component.phase = 'done';
       component.percent = 100;
       component.message = 'already-installed';

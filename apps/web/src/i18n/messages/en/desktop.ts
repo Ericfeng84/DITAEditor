@@ -79,7 +79,7 @@ export const enDesktop = {
   'desktop.plugins.autoInstall': 'Install missing components',
   'desktop.plugins.autoInstalling': 'Installing…',
   'desktop.plugins.autoInstallHint':
-    'Downloads and installs JRE, DITA-OT, Noto CJK fonts and Git; already installed components are skipped.',
+    'Downloads and installs JRE, DITA-OT, Noto CJK fonts, Git (latest stable) and MarkItDown; already installed components are skipped.',
   'desktop.plugins.os.switcherAria': 'Instruction operating system',
   'desktop.plugins.os.mac': 'macOS',
   'desktop.plugins.os.windows': 'Windows',
@@ -151,7 +151,7 @@ export const enDesktop = {
   'desktop.ingest.openParserSettings': 'AI & parser settings',
   'desktop.ingest.macStep1': 'Install the converters with pipx (or uv tool install):',
   'desktop.ingest.macStep2': 'Or run Docling Serve as a sidecar and keep the default URL:',
-  'desktop.ingest.winStep1': 'Install the converters with pipx in PowerShell:',
+  'desktop.ingest.winStep1': 'Install the converters with pipx in PowerShell (the Windows setup components and "Install missing components" already handle MarkItDown):',
   'desktop.ingest.winStep2': 'Or run Docling Serve with Docker and point the parser settings at it:',
   'desktop.ingest.download': 'Docling docs',
 
@@ -236,6 +236,7 @@ export const enDesktop = {
   'desktop.bootstrap.component.ditaOt': 'DITA-OT 4.2.1',
   'desktop.bootstrap.component.noto': 'Noto Sans CJK SC fonts',
   'desktop.bootstrap.component.git': 'Git for Windows',
+  'desktop.bootstrap.component.markitdown': 'MarkItDown (uv + Python)',
 
   // --- contextual shortcuts in existing dialogs ---------------------------
   'desktop.shortcut.openGuide': 'Desktop install guide',

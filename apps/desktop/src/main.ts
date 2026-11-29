@@ -123,18 +123,22 @@ function bundledToolPaths(): { javaHome: string | null; ditaHome: string | null 
   };
 }
 
+/** Prepends a directory to the process PATH once; every spawned child inherits it. */
+function ensureOnProcessPath(directory: string): void {
+  const segments = (process.env.PATH ?? '').split(path.delimiter);
+  if (segments.includes(directory)) return;
+  process.env.PATH = [directory, ...segments].join(path.delimiter);
+}
+
 /**
- * Puts the downloaded JRE first on PATH and exports JAVA_HOME for every child process
- * (`dita.bat`, Batik, the ingest parsers). An explicit JAVA_HOME set by the user always wins.
+ * Exports JAVA_HOME for every child process (`dita.bat`, Batik, the ingest parsers). An explicit
+ * JAVA_HOME set by the user always wins.
  */
 function ensureBundledJavaOnPath(javaHome: string): void {
   if (!process.env.JAVA_HOME) {
     process.env.JAVA_HOME = javaHome;
   }
-  const bin = path.join(javaHome, 'bin');
-  const segments = (process.env.PATH ?? '').split(path.delimiter);
-  if (segments.includes(bin)) return;
-  process.env.PATH = [bin, ...segments].join(path.delimiter);
+  ensureOnProcessPath(path.join(javaHome, 'bin'));
 }
 
 function applyRuntimeOptions(): void {
@@ -158,6 +162,9 @@ function applyRuntimeOptions(): void {
   if (bundled.javaHome) {
     ensureBundledJavaOnPath(bundled.javaHome);
   }
+  // `uv tool install` writes console scripts here (`markitdown.exe`), so the MarkItDown probe
+  // and the ingest parser find it without a restart.
+  ensureOnProcessPath(path.join(activePaths.toolsDir, 'bin'));
 }
 
 function buildStatus(): DesktopRuntimeStatus {
