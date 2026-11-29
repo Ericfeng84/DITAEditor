@@ -112,6 +112,7 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
   const batchCheckin = useTranslationStore((state) => state.batchCheckin);
   const validatingStrict = useTranslationStore((state) => state.validatingStrict);
   const validateActiveItemStrict = useTranslationStore((state) => state.validateActiveItemStrict);
+  const assignReviewer = useTranslationStore((state) => state.assignReviewer);
 
   const [activeItemId, setActiveItemId] = useState(itemId);
   const [viewMode, setViewMode] = useState<ReviewViewMode>(() => readStoredViewMode());
@@ -522,6 +523,23 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
 
   const isDirty = dirtySegments.size > 0 || xmlDirty;
 
+  /**
+   * Phase 16 — one honest guard for a page close.
+   *
+   * Saves stay explicit (no auto-save timer), so a refresh or a closed tab with unsaved reviewer
+   * edits is the one loss the in-app `switchPrompt` cannot cover. Registered only while dirty, and
+   * removed on cleanup so a clean page never blocks navigation.
+   */
+  useEffect(() => {
+    if (!isDirty) return;
+    const handler = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [isDirty]);
+
   const requestSwitch = useCallback(
     (targetId: string) => {
       if (!targetId || targetId === activeItemId) return;
@@ -745,6 +763,12 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
         identity={identity}
         aiReview={review.aiReview ?? null}
         ditaOtReport={review.ditaOtReport ?? null}
+        reviewerId={review.item.reviewerId}
+        reviewerOptions={identity?.users ?? []}
+        canAssignReviewer={currentUser?.role !== 'viewer'}
+        onAssignReviewer={(nextReviewerId) =>
+          void assignReviewer(review.item.id, nextReviewerId)
+        }
         currentUser={currentUser}
         onSwitchIdentity={(userId) => void switchUser(userId)}
         onBack={() =>

@@ -22,6 +22,7 @@ import {
   computeScopePendingCounts,
   computeStageCounts,
   deriveRecommendedScenario,
+  filterByReviewer,
   firstActiveItemId,
   getBatchCapabilities,
   getRowCapabilities,
@@ -29,6 +30,7 @@ import {
   isSvgAssetPath,
   stageOfFile,
   type FileStage,
+  type ReviewerFilter,
   type RowActionId,
   type ScenarioId,
   type WorkspaceScope,
@@ -145,6 +147,7 @@ function makeFile(
     needsHumanReview: false,
     updatedAt: '2026-01-03T00:00:00.000Z',
     activeItem: null,
+    reviewer: null,
     ...overrides,
   };
 }
@@ -819,5 +822,78 @@ describe('batch capabilities', () => {
     expect(firstActiveItemId(files, ['topics/a.dita', 'topics/b.dita'])).toBe('item-a');
     expect(firstActiveItemId(files, ['topics/b.dita'])).toBe('item-b');
     expect(firstActiveItemId(files, ['topics/missing.dita'])).toBeNull();
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* 5. Reviewer filter                                                         */
+/* -------------------------------------------------------------------------- */
+
+describe('reviewer filter', () => {
+  const ME = 'u-translator-lin';
+  const CHEN = 'u-writer-chen';
+
+  function makeReviewedFiles(): TranslationFileStateView[] {
+    return [
+      makeFile('topic', 'untranslated', {
+        id: 'f-mine',
+        sourcePath: 'topics/mine.dita',
+        reviewer: { userId: ME, userName: 'Lin' },
+      }),
+      makeFile('topic', 'synced', {
+        id: 'f-chen',
+        sourcePath: 'topics/chen.dita',
+        reviewer: { userId: CHEN, userName: 'Chen' },
+      }),
+      makeFile('topic', 'in_review', {
+        id: 'f-none',
+        sourcePath: 'topics/none.dita',
+        activeItem: { ...ITEM, status: 'in_review' },
+      }),
+      makeFile('ditaval', 'synced', {
+        id: 'f-ditaval',
+        sourcePath: 'ditaval/flags.ditaval',
+        reviewer: { userId: ME, userName: 'Lin' },
+      }),
+    ];
+  }
+
+  const paths = (files: TranslationFileStateView[]): string[] =>
+    files.map((file) => file.sourcePath);
+
+  it('returns every file for `all`', () => {
+    const files = makeReviewedFiles();
+    const filtered = filterByReviewer(files, 'all', ME);
+    expect(filtered).toHaveLength(files.length);
+    expect(paths(filtered)).toEqual(paths(files));
+    // A copy, never the caller's array: the Files tab memoizes on reference equality.
+    expect(filtered).not.toBe(files);
+  });
+
+  it('returns only unassigned files for `unassigned`', () => {
+    expect(paths(filterByReviewer(makeReviewedFiles(), 'unassigned', ME))).toEqual([
+      'topics/none.dita',
+    ]);
+    // `null` and a missing reviewer are the same bucket (older API payloads, fixtures).
+    expect(filterByReviewer([makeFile('topic', 'synced')], 'unassigned', ME)).toHaveLength(1);
+  });
+
+  it('resolves `mine` against the current user and matches nobody without one', () => {
+    const files = makeReviewedFiles();
+    expect(paths(filterByReviewer(files, 'mine', ME))).toEqual([
+      'topics/mine.dita',
+      'ditaval/flags.ditaval',
+    ]);
+    expect(paths(filterByReviewer(files, 'mine', CHEN))).toEqual(['topics/chen.dita']);
+    // Signed out: "assigned to me" must be empty, not "everything".
+    expect(filterByReviewer(files, 'mine', null)).toEqual([]);
+  });
+
+  it('filters by one concrete reviewer id', () => {
+    const files = makeReviewedFiles();
+    const filter: ReviewerFilter = { userId: CHEN };
+    expect(paths(filterByReviewer(files, filter, ME))).toEqual(['topics/chen.dita']);
+    expect(paths(filterByReviewer(files, { userId: 'u-unknown' }, ME))).toEqual([]);
+    expect(filterByReviewer([], filter, ME)).toEqual([]);
   });
 });

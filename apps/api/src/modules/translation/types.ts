@@ -140,6 +140,12 @@ export interface TranslationDraftOwner {
   op?: 'create' | 'edit' | 'delete' | 'rename';
 }
 
+/** File-level reviewer reference (soft assignment, display name already resolved). */
+export interface TranslationFileReviewer {
+  userId: string;
+  userName: string;
+}
+
 export interface TranslationFileStateView {
   id: string;
   linkId: string;
@@ -160,6 +166,8 @@ export interface TranslationFileStateView {
   activeItem: TranslationActiveItem | null;
   /** Draft overlay owner (`null` when nobody has a draft for `targetPath`). */
   draftOwner?: TranslationDraftOwner | null;
+  /** File-level reviewer (`null` = unassigned). Soft assignment, never changes `status`. */
+  reviewer: TranslationFileReviewer | null;
 }
 
 export interface TranslationScanSummary {
@@ -531,6 +539,16 @@ export interface EnqueueTranslationJobInput {
   customInstruction?: string;
   /** Pre-assign a reviewer for every created item. */
   reviewerId?: string;
+}
+
+/**
+ * Result of a batch file-level reviewer assignment. `skipped` collects requested paths that are
+ * not tracked file states of this link (a cross-scope selection is never an error).
+ */
+export interface AssignTranslationReviewerResult {
+  assigned: string[];
+  skipped: string[];
+  reviewerId: string | null;
 }
 
 export interface TranslationJobFilter {

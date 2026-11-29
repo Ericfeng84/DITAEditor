@@ -331,6 +331,7 @@ CREATE TABLE IF NOT EXISTS translation_file_states (
   target_path TEXT NOT NULL,
   file_kind TEXT NOT NULL,
   status TEXT NOT NULL,
+  reviewer_id TEXT,
   last_source_commit TEXT,
   last_source_blob_hash TEXT,
   last_source_translatable_hash TEXT,
@@ -598,6 +599,21 @@ function migrateTranslationItems(sqlite: Database.Database): void {
 }
 
 /**
+ * Phase 16 — file-level reviewer (soft assignment). Existing databases predate the column, so it
+ * is added idempotently; `CREATE TABLE` already carries it for fresh databases.
+ */
+function migrateTranslationFileStates(sqlite: Database.Database): void {
+  const columns = new Set(
+    (
+      sqlite.prepare('PRAGMA table_info(translation_file_states)').all() as Array<{ name: string }>
+    ).map((column) => column.name),
+  );
+  if (!columns.has('reviewer_id')) {
+    sqlite.exec('ALTER TABLE translation_file_states ADD COLUMN reviewer_id TEXT');
+  }
+}
+
+/**
  * Opens (and migrates) the local SQLite database. `:memory:` is supported for tests.
  */
 export function openDatabase(dbPath: string): DitaDatabaseHandle {
@@ -619,6 +635,7 @@ export function openDatabase(dbPath: string): DitaDatabaseHandle {
   migrateTranslationJobs(sqlite);
   migrateTranslationItems(sqlite);
   migrateTranslationLinks(sqlite);
+  migrateTranslationFileStates(sqlite);
 
   const db = drizzle(sqlite, { schema });
   return {

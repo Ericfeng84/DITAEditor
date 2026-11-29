@@ -1288,7 +1288,11 @@ describe('Phase 16 — translation and review run in bounded parallel batches', 
   });
 
   it('runs items in parallel when translationConcurrency > 1', async () => {
-    const model = trackedModel(30);
+    // The two calls belong to *different* items, so the second worker only reaches `invoke` after
+    // its own per-item setup (source read, hashing, DB writes). A 30 ms fake latency was shorter
+    // than that setup under a fully loaded test run, which collapsed the overlap to 1. Keep the
+    // window wide enough that the assertion measures concurrency, not machine load.
+    const model = trackedModel(150);
     const { app } = boot({
       aiModelFactory: model.factory,
       strictValidator: unavailableStrict().validator,

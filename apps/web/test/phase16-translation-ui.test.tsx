@@ -3863,3 +3863,254 @@ describe('Phase 16 multi-level lineage UI', () => {
     ).toBe(false);
   });
 });
+
+/* -------------------------------------------------------------------------- */
+/* 7. Phase 16 file-level reviewer assignment                                  */
+/* -------------------------------------------------------------------------- */
+
+describe('Phase 16 file-level reviewer assignment', () => {
+  const CHEN: IdentityUser = {
+    id: 'u-reviewer-chen',
+    displayName: '陈可',
+    initials: '陈',
+    email: 'chen@dita.local',
+    color: '#7c3aed',
+    role: 'writer',
+  };
+  const VIEWER: IdentityUser = {
+    id: 'u-viewer-wu',
+    displayName: 'Wu Bin',
+    initials: 'WB',
+    email: 'wu@dita.local',
+    color: '#334155',
+    role: 'viewer',
+  };
+
+  function identityOf(currentUser: IdentityUser): IdentityResponse {
+    return { currentUser, users: [currentUser, CHEN] };
+  }
+
+  /** One `已同步` row pre-assigned to Chen plus one unassigned topic: two buckets, one scope. */
+  function reviewerFiles(): TranslationFileStateView[] {
+    return [
+      {
+        ...makeFiles()[0]!,
+        id: 'f-assigned',
+        status: 'synced',
+        activeItem: null,
+        renamedFromPath: null,
+        reviewer: { userId: CHEN.id, userName: CHEN.displayName },
+      },
+      {
+        ...makeFiles()[0]!,
+        id: 'f-open',
+        sourcePath: 'topics/open.dita',
+        targetPath: 'topics/open.dita',
+        status: 'untranslated',
+        activeItem: null,
+        renamedFromPath: null,
+        reviewer: null,
+      },
+    ];
+  }
+
+  /**
+   * Serves the matrix from a mutable copy so a successful PATCH is visible on the next reload —
+   * the row select is judged on what the refreshed table shows, not only on the request body.
+   */
+  function reviewerHandler(
+    identity: IdentityResponse,
+    files: TranslationFileStateView[],
+  ): FetchHandler {
+    return (call) => {
+      if (call.path === '/api/identity') return json(identity);
+      const fromChrome = chrome(call);
+      if (fromChrome) return fromChrome;
+      if (call.path === '/api/translation/links' && call.method === 'GET') {
+        return json({ links: [makeLink()] });
+      }
+      if (call.path === '/api/translation/links/link-1/files') {
+        return json({ files, counts: makeLink().counts });
+      }
+      if (call.path === '/api/translation/links/link-1/reviewer' && call.method === 'PATCH') {
+        const body = call.body as { paths: string[]; reviewerId: string | null };
+        const user = identity.users.find((entry) => entry.id === body.reviewerId) ?? null;
+        for (const file of files) {
+          if (!body.paths.includes(file.sourcePath)) continue;
+          file.reviewer = user ? { userId: user.id, userName: user.displayName } : null;
+        }
+        return json({ assigned: body.paths, skipped: [], reviewerId: body.reviewerId });
+      }
+      if (call.path === '/api/translation/links/link-1' && call.method === 'GET') {
+        return json({ link: makeLink() });
+      }
+      if (call.path === '/api/translation/jobs') return json({ jobs: [] });
+      return json({});
+    };
+  }
+
+  function renderCenter(): ReturnType<typeof render> {
+    return render(
+      <TranslationCenterPage
+        manualId="manual-src"
+        manualName="Gateway Manual"
+        manualSourceLang="en-US"
+        branch="main"
+        linkId={null}
+        tab="files"
+      />,
+    );
+  }
+
+  it('renders the reviewer column with a per-row select for writers', async () => {
+    const files = reviewerFiles();
+    const calls = installFetch(reviewerHandler(identityOf(USER), files));
+    renderCenter();
+
+    const tab = await screen.findByTestId('translation-files-tab');
+    const assignedRow = await within(tab).findByTestId('translation-file-row-f-assigned');
+
+    expect(within(tab).getByText(translate('translation.files.colReviewer'))).toBeTruthy();
+    // A `synced` row keeps its pre-assignment: that is what `enqueueJob` inherits later.
+    const assigned = within(assignedRow).getByTestId(
+      'translation-row-reviewer-f-assigned',
+    ) as HTMLSelectElement;
+    expect(assigned.value).toBe(CHEN.id);
+    expect(assigned.getAttribute('aria-label')).toBe(
+      translate('translation.files.assignReviewerAria', { path: 'topics/gateway-setup.dita' }),
+    );
+    const labels = [...assigned.querySelectorAll('option')].map((option) => option.textContent);
+    expect(labels).toContain(translate('translation.queue.unassigned'));
+    expect(labels).toContain(CHEN.displayName);
+    expect(labels).toContain(USER.displayName);
+
+    // Changing the row select writes exactly one path.
+    const open = within(tab).getByTestId('translation-row-reviewer-f-open') as HTMLSelectElement;
+    expect(open.value).toBe('');
+    fireEvent.change(open, { target: { value: CHEN.id } });
+
+    await waitFor(() =>
+      expect(
+        calls.filter(
+          (call) =>
+            call.method === 'PATCH' && call.path === '/api/translation/links/link-1/reviewer',
+        ),
+      ).toHaveLength(1),
+    );
+    expect(
+      calls.find(
+        (call) => call.method === 'PATCH' && call.path === '/api/translation/links/link-1/reviewer',
+      )?.body,
+    ).toEqual({ paths: ['topics/open.dita'], reviewerId: CHEN.id });
+
+    // The matrix is re-read, so the assignment survives the round-trip instead of a local patch.
+    await waitFor(() =>
+      expect(
+        (within(tab).getByTestId('translation-row-reviewer-f-open') as HTMLSelectElement).value,
+      ).toBe(CHEN.id),
+    );
+    expect(
+      calls.filter((call) => call.method === 'GET' && call.path === '/api/translation/links/link-1')
+        .length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('shows a plain reviewer name and no controls for a viewer', async () => {
+    const identity = identityOf(VIEWER);
+    useGitStore.setState({ identity, currentUser: VIEWER });
+    installFetch(reviewerHandler(identity, reviewerFiles()));
+    renderCenter();
+
+    const tab = await screen.findByTestId('translation-files-tab');
+    const assignedRow = await within(tab).findByTestId('translation-file-row-f-assigned');
+
+    expect(within(assignedRow).queryByTestId('translation-row-reviewer-f-assigned')).toBeNull();
+    const name = within(assignedRow).getByText(CHEN.displayName);
+    expect(name.getAttribute('title')).toBe(CHEN.displayName);
+    // An unassigned row says so in grey text instead of an empty cell.
+    const openRow = within(tab).getByTestId('translation-file-row-f-open');
+    expect(within(openRow).getByText(translate('translation.queue.unassigned'))).toBeTruthy();
+
+    fireEvent.click(
+      within(tab).getByLabelText(translate('translation.files.selectRow', { path: 'topics/open.dita' })),
+    );
+    await within(tab).findByTestId('translation-files-batch-bar');
+    expect(within(tab).queryByTestId('translation-batch-assign-reviewer')).toBeNull();
+  });
+
+  it('assigns the reviewer to every selected path in one call and clears the selection', async () => {
+    const calls = installFetch(reviewerHandler(identityOf(USER), reviewerFiles()));
+    renderCenter();
+
+    const tab = await screen.findByTestId('translation-files-tab');
+    await within(tab).findByTestId('translation-file-row-f-assigned');
+    fireEvent.click(
+      within(tab).getByLabelText(
+        translate('translation.files.selectRow', { path: 'topics/gateway-setup.dita' }),
+      ),
+    );
+    fireEvent.click(
+      within(tab).getByLabelText(translate('translation.files.selectRow', { path: 'topics/open.dita' })),
+    );
+
+    const picker = (await within(tab).findByLabelText(
+      translate('translation.batch.assignReviewer'),
+    )) as HTMLSelectElement;
+    fireEvent.change(picker, { target: { value: CHEN.id } });
+    fireEvent.click(within(tab).getByTestId('translation-batch-assign-reviewer'));
+
+    await waitFor(() =>
+      expect(
+        calls.filter(
+          (call) =>
+            call.method === 'PATCH' && call.path === '/api/translation/links/link-1/reviewer',
+        ),
+      ).toHaveLength(1),
+    );
+    expect(
+      calls.find(
+        (call) => call.method === 'PATCH' && call.path === '/api/translation/links/link-1/reviewer',
+      )?.body,
+    ).toEqual({
+      paths: ['topics/gateway-setup.dita', 'topics/open.dita'],
+      reviewerId: CHEN.id,
+    });
+
+    expect(
+      await within(tab).findByText(
+        translate('translation.batch.assignReviewerDone', { count: 2 }),
+      ),
+    ).toBeTruthy();
+    // A finished batch empties the selection so the next action cannot hit stale rows.
+    await waitFor(() =>
+      expect(within(tab).queryByTestId('translation-files-batch-bar')).toBeNull(),
+    );
+  });
+
+  it('narrows the matrix with the reviewer filter', async () => {
+    installFetch(reviewerHandler(identityOf(USER), reviewerFiles()));
+    renderCenter();
+
+    const tab = await screen.findByTestId('translation-files-tab');
+    await within(tab).findByTestId('translation-file-row-f-assigned');
+    const rows = () => within(tab).queryAllByTestId(/^translation-file-row-/).length;
+    expect(rows()).toBe(2);
+
+    const filter = within(tab).getByTestId('translation-files-reviewer-filter') as HTMLSelectElement;
+    fireEvent.change(filter, { target: { value: 'unassigned' } });
+    await waitFor(() => expect(rows()).toBe(1));
+    expect(within(tab).queryByTestId('translation-file-row-f-assigned')).toBeNull();
+
+    fireEvent.change(filter, { target: { value: `user:${CHEN.id}` } });
+    await waitFor(() => expect(rows()).toBe(1));
+    expect(within(tab).queryByTestId('translation-file-row-f-open')).toBeNull();
+
+    // `me` is the signed-in writer, who reviews neither row here.
+    fireEvent.change(filter, { target: { value: 'mine' } });
+    await waitFor(() => expect(rows()).toBe(0));
+    expect(within(tab).getByText(translate('translation.files.emptyFiltered'))).toBeTruthy();
+
+    fireEvent.change(filter, { target: { value: 'all' } });
+    await waitFor(() => expect(rows()).toBe(2));
+  });
+});

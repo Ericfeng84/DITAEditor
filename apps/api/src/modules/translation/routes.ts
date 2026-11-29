@@ -170,6 +170,12 @@ const assignReviewerSchema = z.object({
   reviewerId: z.string().min(1).nullable(),
 });
 
+/** Batch file-level reviewer assignment (`PATCH /links/:linkId/reviewer`). */
+const assignLinkReviewerSchema = z.object({
+  paths: z.array(z.string().min(1)).min(1).max(500),
+  reviewerId: z.string().min(1).nullable(),
+});
+
 const saveReviewSchema = z
   .object({
     segments: z
@@ -354,6 +360,23 @@ export function registerTranslationRoutes(
         ...(q ? { search: q } : {}),
       }, user(req).id);
       return { files, counts: options.sync.countLinkFiles(linkId) };
+    } catch (err) {
+      return handleError(req, reply, err);
+    }
+  });
+
+  // Phase 16 — file-level reviewer (soft assignment). Leaves every workflow `status` untouched.
+  app.patch('/api/translation/links/:linkId/reviewer', async (req, reply) => {
+    try {
+      const { linkId } = z.object({ linkId: z.string().min(1) }).parse(req.params);
+      const parsed = assignLinkReviewerSchema.safeParse(req.body);
+      if (!parsed.success) return invalid(req, reply, parsed.error);
+      return options.queue.assignReviewerBulk(
+        linkId,
+        parsed.data.paths,
+        parsed.data.reviewerId,
+        user(req),
+      );
     } catch (err) {
       return handleError(req, reply, err);
     }

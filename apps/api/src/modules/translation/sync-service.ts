@@ -34,6 +34,7 @@ import {
   type SyncAssetsResult,
   type SyncPassthroughResult,
   type TranslationFileKind,
+  type TranslationFileReviewer,
   type TranslationFileStateFilter,
   type TranslationFileStateView,
   type TranslationDraftOwner,
@@ -342,6 +343,7 @@ export class IncrementalSyncService {
     row: TranslationFileStateRow,
     activeItem: TranslationItemRow | null,
     draftOwner: TranslationDraftOwner | null = null,
+    reviewer: TranslationFileReviewer | null = null,
   ): TranslationFileStateView {
     return {
       id: row.id,
@@ -369,7 +371,26 @@ export class IncrementalSyncService {
           }
         : null,
       draftOwner,
+      reviewer,
     };
+  }
+
+  /** `users.id → displayName` for one batch of rows (never queried per file). */
+  private loadUserNames(): Map<string, string> {
+    const userRows = this.db
+      .select({ id: users.id, displayName: users.displayName })
+      .from(users)
+      .all();
+    return new Map(userRows.map((row) => [row.id, row.displayName]));
+  }
+
+  /** Resolves a stored reviewer id to its display name, falling back to the id itself. */
+  private toReviewer(
+    reviewerId: string | null,
+    names: ReadonlyMap<string, string>,
+  ): TranslationFileReviewer | null {
+    if (!reviewerId) return null;
+    return { userId: reviewerId, userName: names.get(reviewerId) ?? reviewerId };
   }
 
   /**
@@ -392,11 +413,7 @@ export class IncrementalSyncService {
     }
     const drafts = this.drafts.listBranchDrafts(projectId, link.targetBranch);
     if (drafts.length === 0) return owners;
-    const userRows = this.db
-      .select({ id: users.id, displayName: users.displayName })
-      .from(users)
-      .all();
-    const names = new Map(userRows.map((row) => [row.id, row.displayName]));
+    const names = this.loadUserNames();
     for (const draft of drafts) {
       owners.set(draft.filePath, {
         userId: draft.userId,
@@ -622,6 +639,8 @@ export class IncrementalSyncService {
         renamedFromPath:
           status === 'synced' ? null : (renamedFrom ?? previous?.renamedFromPath ?? null),
         localizedAssetOverride,
+        // A rescan must never drop the soft assignment; a rename carries it to the new path.
+        reviewerId: previous?.reviewerId ?? null,
         updatedAt: now,
       };
       if (previous) updatedCount += 1;
@@ -721,6 +740,7 @@ export class IncrementalSyncService {
       .all();
     const activeByPath = this.loadActiveItems(linkId);
     const draftOwners = await this.loadDraftOwners(link, currentUserId);
+    const reviewerNames = this.loadUserNames();
 
     const statuses = filter.status
       ? new Set<string>(Array.isArray(filter.status) ? filter.status : [filter.status])
@@ -746,6 +766,7 @@ export class IncrementalSyncService {
           row,
           activeByPath.get(row.sourcePath) ?? null,
           draftOwners.get(row.targetPath) ?? null,
+          this.toReviewer(row.reviewerId, reviewerNames),
         ),
       );
 

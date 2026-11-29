@@ -110,6 +110,17 @@ export interface TranslationDraftOwner {
   op?: 'create' | 'edit' | 'delete' | 'rename';
 }
 
+/**
+ * Phase 16 — file-level reviewer (soft assignment, display name already resolved).
+ *
+ * The track row owns the *intended* reviewer so a `synced` file can be pre-assigned and inherit it
+ * on the next job; `TranslationActiveItem.reviewerId` remains the person who actually reviewed.
+ */
+export interface TranslationFileReviewer {
+  userId: string;
+  userName: string;
+}
+
 export interface TranslationFileStateView {
   id: string;
   linkId: string;
@@ -129,6 +140,8 @@ export interface TranslationFileStateView {
   activeItem: TranslationActiveItem | null;
   /** `null`/absent when nobody holds a draft for `targetPath` (treated as checkin-able). */
   draftOwner?: TranslationDraftOwner | null;
+  /** `null` when nobody is assigned to review this file. */
+  reviewer: TranslationFileReviewer | null;
 }
 
 export interface TranslationScanSummary {
@@ -907,6 +920,22 @@ export function assignTranslationItemReviewer(
   return requestJson<{ item: TranslationItemView }>(
     `${ITEMS}/${encode(itemId)}/assign`,
     jsonBody('PATCH', { reviewerId }),
+  );
+}
+
+/**
+ * Phase 16 — assign one reviewer to several files of the same link (soft assignment).
+ *
+ * Paths that do not belong to the link come back in `skipped` instead of failing the whole call, so
+ * a mixed selection across scopes stays a single click. `reviewerId: null` clears the assignment.
+ */
+export function assignTranslationLinkReviewer(
+  linkId: string,
+  input: { paths: string[]; reviewerId: string | null },
+): Promise<{ assigned: string[]; skipped: string[]; reviewerId: string | null }> {
+  return requestJson<{ assigned: string[]; skipped: string[]; reviewerId: string | null }>(
+    `${LINKS}/${encode(linkId)}/reviewer`,
+    jsonBody('PATCH', input),
   );
 }
 

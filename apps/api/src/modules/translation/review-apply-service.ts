@@ -551,11 +551,25 @@ export class ReviewApplyService {
     }
 
     if (item.status === 'ready_for_review' && user.role !== 'viewer') {
-      this.db
-        .update(translationItems)
-        .set({ status: 'in_review', reviewerId: item.reviewerId ?? user.id, updatedAt: Date.now() })
-        .where(eq(translationItems.id, item.id))
-        .run();
+      // Opening the proposal claims it for the reviewer, and the file row records the same person
+      // so the file table and the queue never disagree about who is on the file.
+      const reviewerId = item.reviewerId ?? user.id;
+      const now = Date.now();
+      this.db.transaction((tx) => {
+        tx.update(translationItems)
+          .set({ status: 'in_review', reviewerId, updatedAt: now })
+          .where(eq(translationItems.id, item.id))
+          .run();
+        tx.update(translationFileStates)
+          .set({ reviewerId, updatedAt: now })
+          .where(
+            and(
+              eq(translationFileStates.linkId, item.linkId),
+              eq(translationFileStates.sourcePath, item.sourcePath),
+            ),
+          )
+          .run();
+      });
       const refreshed = this.readItem(item.id);
       return this.buildReviewPayload(refreshed, link, sourceXml, prevSourceXml, targetBaselineXml, user);
     }
@@ -670,6 +684,7 @@ export class ReviewApplyService {
 
     const { report } = this.liveQa(segments, glossary);
     const now = Date.now();
+    const reviewerId = item.reviewerId ?? user.id;
     this.db
       .update(translationItems)
       .set({
@@ -681,7 +696,7 @@ export class ReviewApplyService {
         aiReviewJson: markStale(item.aiReviewJson),
         ditaOtReportJson: markStale(item.ditaOtReportJson),
         status: 'in_review',
-        reviewerId: item.reviewerId ?? user.id,
+        reviewerId,
         error: null,
         updatedAt: now,
       })
@@ -692,7 +707,7 @@ export class ReviewApplyService {
     // edits it is no longer "draft ready", so the file row has to follow the item back to review.
     this.db
       .update(translationFileStates)
-      .set({ status: 'in_review', updatedAt: now })
+      .set({ status: 'in_review', reviewerId, updatedAt: now })
       .where(
         and(
           eq(translationFileStates.linkId, item.linkId),
@@ -860,14 +875,15 @@ export class ReviewApplyService {
     });
 
     const now = Date.now();
+    const reviewerId = item.reviewerId ?? user.id;
     this.db
       .update(translationItems)
-      .set({ status: 'approved_draft', reviewerId: item.reviewerId ?? user.id, updatedAt: now })
+      .set({ status: 'approved_draft', reviewerId, updatedAt: now })
       .where(eq(translationItems.id, item.id))
       .run();
     this.db
       .update(translationFileStates)
-      .set({ status: 'draft_ready', updatedAt: now })
+      .set({ status: 'draft_ready', reviewerId, updatedAt: now })
       .where(
         and(
           eq(translationFileStates.linkId, item.linkId),

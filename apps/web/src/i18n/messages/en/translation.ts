@@ -138,7 +138,11 @@ export const enTranslation = {
   'translation.files.colPath': 'Source / target file',
   'translation.files.colKind': 'Type',
   'translation.files.colStatus': 'Status',
+  'translation.files.colReviewer': 'Reviewer',
   'translation.files.colActions': 'Actions',
+  'translation.files.assignReviewerAria': 'Assign reviewer for {path}',
+  'translation.files.reviewerAll': 'All reviewers',
+  'translation.files.reviewerMine': 'Assigned to me',
   'translation.files.needsHumanReview': 'Needs human review',
   'translation.files.assetOverride': 'Localized',
   'translation.files.foreignDraftBadge': "{owner}'s draft",
@@ -277,6 +281,9 @@ export const enTranslation = {
   'translation.batch.renameEmpty':
     'Nothing to migrate: {locked} file(s) locked, {missing} missing a source file.',
   'translation.batch.renameCheckinDone': 'Migrated {migrated} old translation(s) and checked in ({hash}).',
+  'translation.batch.assignReviewer': 'Assign to…',
+  'translation.batch.assignReviewerApply': 'Assign',
+  'translation.batch.assignReviewerDone': 'Reviewer assigned to {count} file(s).',
 
   /* -------------------------------------------------------- row actions */
   'translation.row.aiTranslate': 'AI translate',
@@ -458,6 +465,8 @@ export const enTranslation = {
   'translation.review.pendingOnly': 'Pending only',
   'translation.review.pendingEmpty': 'Every file in this pair is finished.',
   'translation.review.dirty': 'Unsaved changes',
+  'translation.review.unsavedGuard': 'Unsaved review edits will be lost.',
+  'translation.review.assignReviewerAria': 'Reviewer for this file',
   'translation.review.inspectorShow': 'Show terms & QA',
   'translation.review.inspectorHide': 'Hide terms & QA',
   'translation.review.segmentProgress': '{visible} / {total} blocks',

@@ -14,6 +14,7 @@ import { create } from 'zustand';
 import {
   applyTranslationToDraft,
   assignTranslationItemReviewer,
+  assignTranslationLinkReviewer,
   batchApplyTranslationDrafts,
   batchCheckinTranslationLink,
   cancelTranslationJob,
@@ -174,6 +175,15 @@ export interface TranslationState {
     input: { paths: string[] },
   ) => Promise<ResolveRenamedResult | null>;
   markSynced: (linkId: string, paths: string[]) => Promise<MarkSyncedResult | null>;
+  /**
+   * Phase 16 — file-level reviewer assignment (soft). One path or a whole selection; the matrix is
+   * re-read afterwards so every row of the link agrees with the queue and the review page.
+   */
+  assignFileReviewer: (
+    linkId: string,
+    paths: string[],
+    reviewerId: string | null,
+  ) => Promise<boolean>;
   batchCheckin: (linkId: string, input: BatchCheckinInput) => Promise<BatchCheckinResult | null>;
   batchApplyDrafts: (
     linkId: string,
@@ -469,6 +479,25 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
     }
   },
 
+  /**
+   * Phase 16 — assign (or clear) the file-level reviewer of one or more paths.
+   *
+   * Assignment is metadata only: it never moves a status, so the matrix has to be re-read instead
+   * of patched locally (`reviewer` is resolved to a display name by the API).
+   */
+  assignFileReviewer: async (linkId, paths, reviewerId) => {
+    set({ actionError: null, actionMessage: null });
+    try {
+      await assignTranslationLinkReviewer(linkId, { paths, reviewerId });
+      await get().loadFiles(linkId);
+      void get().loadLink(linkId);
+      return true;
+    } catch (error) {
+      set({ actionError: messageOf(error) });
+      return false;
+    }
+  },
+
   batchCheckin: async (linkId, input) => {
     set({ syncBusy: true, actionError: null, actionMessage: null });
     try {
@@ -577,18 +606,20 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
     set({ actionError: null });
     try {
       const { item } = await assignTranslationItemReviewer(itemId, reviewerId);
-      set((state) =>
-        state.jobSnapshot
+      set((state) => ({
+        jobSnapshot: state.jobSnapshot
           ? {
-              jobSnapshot: {
-                ...state.jobSnapshot,
-                items: state.jobSnapshot.items.map((entry) =>
-                  entry.id === item.id ? item : entry,
-                ),
-              },
+              ...state.jobSnapshot,
+              items: state.jobSnapshot.items.map((entry) => (entry.id === item.id ? item : entry)),
             }
-          : {},
-      );
+          : state.jobSnapshot,
+        // The bilingual review header reads the payload instead of the queue, so an assignment made
+        // there has to land in `review.item` too — otherwise the selector snaps back to the old value.
+        review:
+          state.review && state.review.item.id === item.id
+            ? { ...state.review, item: { ...state.review.item, reviewerId: item.reviewerId } }
+            : state.review,
+      }));
       return true;
     } catch (error) {
       set({ actionError: messageOf(error) });

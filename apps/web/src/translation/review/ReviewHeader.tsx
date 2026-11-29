@@ -83,6 +83,12 @@ export interface ReviewHeaderProps {
   aiReview?: TranslationAiReviewReport | null;
   /** Phase 16 — DITA-OT strict result, rendered as a sub-bar pill (null hides it). */
   ditaOtReport?: TranslationDitaOtItemReport | null;
+  /** Phase 16 — file-level reviewer of the open item (`null` when unassigned). */
+  reviewerId: string | null;
+  /** Roster the assignment select offers; a writer/admin may change it, a viewer may not. */
+  reviewerOptions: IdentityUser[];
+  canAssignReviewer: boolean;
+  onAssignReviewer: (reviewerId: string | null) => void;
 }
 
 const VIEWS: Array<{ id: ReviewViewMode; labelKey: never }> = [
@@ -137,6 +143,10 @@ export function ReviewHeader({
   onOpenTargetEditor,
   aiReview = null,
   ditaOtReport = null,
+  reviewerId,
+  reviewerOptions,
+  canAssignReviewer,
+  onAssignReviewer,
 }: ReviewHeaderProps) {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const switcherRef = useRef<HTMLDivElement | null>(null);
@@ -165,6 +175,10 @@ export function ReviewHeader({
     : lock.isMine
       ? t('translation.review.lockedMine')
       : t('translation.review.lockedBy', { name: lock.userName ?? lock.userId });
+  // A viewer sees who reviews this file; only its display name is needed, never the id.
+  const reviewerName = reviewerId
+    ? (reviewerOptions.find((user) => user.id === reviewerId)?.displayName ?? reviewerId)
+    : null;
 
   return (
     <header className="review-header">
@@ -198,8 +212,37 @@ export function ReviewHeader({
             >
               {t(`translation.itemStatus.${status}` as never)}
             </span>
+            {canAssignReviewer ? (
+              <select
+                data-testid="review-assign-reviewer"
+                aria-label={t('translation.review.assignReviewerAria')}
+                title={t('translation.review.assignReviewerAria')}
+                value={reviewerId ?? ''}
+                onChange={(event) => onAssignReviewer(event.target.value || null)}
+                className="h-5 max-w-[9rem] rounded border border-slate-200 bg-white px-1 text-[10px] font-medium text-slate-700 focus-visible:border-blue-400 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
+              >
+                <option value="">{t('translation.queue.unassigned')}</option>
+                {reviewerOptions.map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.displayName}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span
+                data-testid="review-assign-reviewer"
+                className="inline-flex max-w-[9rem] items-center truncate rounded border border-slate-200 bg-white px-1 py-[1px] text-[10px] font-medium text-slate-600"
+                title={t('translation.review.assignReviewerAria')}
+              >
+                {reviewerName ?? t('translation.queue.unassigned')}
+              </span>
+            )}
             {dirty ? (
-              <span className="review-pill review-pill--dirty" title={t('translation.review.dirty')}>
+              <span
+                className="review-pill review-pill--dirty"
+                data-testid="review-dirty-pill"
+                title={t('translation.review.unsavedGuard')}
+              >
                 {t('translation.review.dirty')}
               </span>
             ) : null}

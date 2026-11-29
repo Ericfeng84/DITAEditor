@@ -481,6 +481,12 @@ export const translationFileStates = sqliteTable(
     }).notNull(),
     status: text('status').notNull(),
     /**
+     * Phase 16 — file-level reviewer (soft assignment). The item-level `reviewer_id` records who
+     * actually executed that review; this column is what the file table and the review header show,
+     * survives rescans, and seeds the next job that touches the file.
+     */
+    reviewerId: text('reviewer_id'),
+    /**
      * Source commit the translation was built from (`S0` of the next incremental job). Written by
      * check-in / `mark-synced` / a scan that finds the pair already in sync — never by a scan that
      * only detects a source change.

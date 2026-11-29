@@ -33,6 +33,7 @@ import {
   parseAiReviewReport,
   parseDitaOtItemReport,
   parseJobValidationReport,
+  type AssignTranslationReviewerResult,
   type EnqueueTranslationJobInput,
   type TranslationItemStatus,
   type TranslationItemView,
@@ -46,6 +47,20 @@ import {
 
 /** Files the AI queue can translate. Assets never reach the model. */
 const TRANSLATABLE_KINDS = new Set(['topic', 'map', 'keydef_map', 'ditaval']);
+
+/**
+ * Item statuses that still own the file's workflow state. A reviewer assignment is soft metadata,
+ * so it may only rewrite these rows — a `checked_in` / `cancelled` item is history.
+ */
+const ACTIVE_ITEM_STATUSES = [
+  'queued',
+  'ai_translating',
+  'ai_reviewing',
+  'validating',
+  'ready_for_review',
+  'in_review',
+  'approved_draft',
+] as const;
 
 /** Items that count as "work finished" for the parent job's progress counters. */
 const COMPLETED_ITEM_STATUSES = ['ready_for_review', 'in_review', 'approved_draft', 'checked_in'] as const;
@@ -514,7 +529,9 @@ export class TranslationQueueService {
       modeUsed: null,
       sourceCommit,
       prevSourceCommit: existingStates.get(sourcePath)?.lastSourceCommit ?? null,
-      reviewerId: input.reviewerId ?? null,
+      // A file that was pre-assigned a reviewer keeps it across re-runs; an explicit job-level
+      // reviewer still wins. The job's `options_json.reviewerId` stays the task-level value only.
+      reviewerId: input.reviewerId ?? existingStates.get(sourcePath)?.reviewerId ?? null,
       proposedXml: null,
       segmentsJson: null,
       qaReportJson: null,
@@ -569,7 +586,12 @@ export class TranslationQueueService {
         const existing = existingStates.get(item.sourcePath);
         if (existing) {
           tx.update(translationFileStates)
-            .set({ status: 'in_queue', updatedAt: now })
+            .set({
+              status: 'in_queue',
+              updatedAt: now,
+              // A task-level reviewer is a real assignment: reflect it on the file row too.
+              ...(input.reviewerId ? { reviewerId: input.reviewerId } : {}),
+            })
             .where(eq(translationFileStates.id, existing.id))
             .run();
         } else {
@@ -581,6 +603,7 @@ export class TranslationQueueService {
               targetPath: item.targetPath,
               fileKind: classifyTranslationFileKind(item.sourcePath) ?? 'topic',
               status: 'in_queue',
+              reviewerId: item.reviewerId,
               // Nothing is translated yet, so there is no `S0` baseline to point at. Writing
               // `sourceCommit` here would make a later incremental retry (after a failed or
               // cancelled job) diff that source against itself and reuse a missing translation.
@@ -720,22 +743,112 @@ export class TranslationQueueService {
     return this.getJob(jobId);
   }
 
+  /**
+   * Single-item reviewer assignment. The item is the actual executor, but the file row is the
+   * source of truth for the file table / review header, so both are written together.
+   */
   assignReviewer(itemId: string, reviewerId: string | null, user: IdentityUser): TranslationItemView {
     this.requireWriter(user);
     const item = this.readItem(itemId);
-    if (reviewerId) {
-      const reviewer = this.identity?.get(reviewerId);
-      if (!reviewer) throw httpError(404, 'identity.userNotFound', { path: reviewerId });
-      if (reviewer.role === 'viewer') throw httpError(403, 'translation.viewerForbidden');
-    }
-    this.db
-      .update(translationItems)
-      .set({ reviewerId, updatedAt: Date.now() })
-      .where(eq(translationItems.id, item.id))
-      .run();
+    this.assertAssignableReviewer(reviewerId);
+    const now = Date.now();
+    this.db.transaction((tx) => {
+      tx.update(translationItems)
+        .set({ reviewerId, updatedAt: now })
+        .where(eq(translationItems.id, item.id))
+        .run();
+      tx.update(translationFileStates)
+        .set({ reviewerId, updatedAt: now })
+        .where(
+          and(
+            eq(translationFileStates.linkId, item.linkId),
+            eq(translationFileStates.sourcePath, item.sourcePath),
+          ),
+        )
+        .run();
+    });
     const updated = this.readItem(itemId);
     this.emitItem(updated);
     return itemView(updated);
+  }
+
+  /**
+   * Batch file-level reviewer assignment (`PATCH /links/:linkId/reviewer`).
+   *
+   * Soft assignment: only `reviewer_id` / `updated_at` change, never a workflow `status`, so an
+   * `已同步` / `未翻译` file can be pre-assigned and the next job inherits it. Paths that are not
+   * file states of this link are reported in `skipped` instead of failing the whole batch.
+   */
+  assignReviewerBulk(
+    linkId: string,
+    paths: string[],
+    reviewerId: string | null,
+    user: IdentityUser,
+  ): AssignTranslationReviewerResult {
+    this.requireWriter(user);
+    const link = readLinkRow(this.db, linkId);
+    this.assertAssignableReviewer(reviewerId);
+
+    const requested = new Set<string>();
+    for (const raw of paths) {
+      requested.add(assertSafePath(String(raw)));
+    }
+    if (requested.size === 0) throw httpError(400, 'translation.invalidParams', { field: 'paths' });
+
+    const states = this.db
+      .select({ sourcePath: translationFileStates.sourcePath })
+      .from(translationFileStates)
+      .where(eq(translationFileStates.linkId, link.id))
+      .all();
+    const known = new Set(states.map((state) => state.sourcePath));
+    const assigned = [...requested].filter((path) => known.has(path));
+    const skipped = [...requested].filter((path) => !known.has(path));
+    if (assigned.length === 0) return { assigned, skipped, reviewerId };
+
+    const activeItems = this.db
+      .select()
+      .from(translationItems)
+      .where(
+        and(
+          eq(translationItems.linkId, link.id),
+          inArray(translationItems.sourcePath, assigned),
+          inArray(translationItems.status, [...ACTIVE_ITEM_STATUSES]),
+        ),
+      )
+      .all();
+    const changedItemIds = activeItems
+      .filter((item) => item.reviewerId !== reviewerId)
+      .map((item) => item.id);
+
+    const now = Date.now();
+    this.db.transaction((tx) => {
+      tx.update(translationFileStates)
+        .set({ reviewerId, updatedAt: now })
+        .where(
+          and(
+            eq(translationFileStates.linkId, link.id),
+            inArray(translationFileStates.sourcePath, assigned),
+          ),
+        )
+        .run();
+      if (changedItemIds.length > 0) {
+        tx.update(translationItems)
+          .set({ reviewerId, updatedAt: now })
+          .where(inArray(translationItems.id, changedItemIds))
+          .run();
+      }
+    });
+
+    for (const itemId of changedItemIds) this.emitItem(this.readItem(itemId));
+    return { assigned, skipped, reviewerId };
+  }
+
+  /** Shared 404 / 403 semantics for any reviewer assignment endpoint. */
+  private assertAssignableReviewer(reviewerId: string | null): void {
+    if (!reviewerId) return;
+    const reviewer = this.identity?.get(reviewerId);
+    if (!reviewer) throw httpError(404, 'identity.userNotFound', { path: reviewerId });
+    if (reviewer.role === 'viewer') throw httpError(403, 'translation.viewerForbidden');
   }
 
   // ---------------------------------------------------------------- worker pool

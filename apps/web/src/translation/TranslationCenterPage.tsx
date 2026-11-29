@@ -173,6 +173,7 @@ export function TranslationCenterPage({
       return (
         <TranslationFilesTab
           link={activeLink}
+          identity={identity}
           onOpenReview={(itemId) =>
             navigate(bilingualReviewPath(manualId, itemId, { branch: activeLink.targetBranch }))
           }

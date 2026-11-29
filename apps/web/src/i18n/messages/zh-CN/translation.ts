@@ -137,7 +137,11 @@ export const zhCNTranslation = {
   'translation.files.colPath': '源文件 / 目标文件',
   'translation.files.colKind': '类型',
   'translation.files.colStatus': '状态',
+  'translation.files.colReviewer': '审阅人',
   'translation.files.colActions': '操作',
+  'translation.files.assignReviewerAria': '为 {path} 指派审阅人',
+  'translation.files.reviewerAll': '全部审阅人',
+  'translation.files.reviewerMine': '指派给我',
   'translation.files.needsHumanReview': '需人工复核',
   'translation.files.assetOverride': '已本地化',
   'translation.files.foreignDraftBadge': '{owner} 的草稿',
@@ -261,6 +265,9 @@ export const zhCNTranslation = {
   'translation.batch.renameEmpty':
     '没有可迁移的旧译文：{locked} 个被锁定，{missing} 个缺少源文件。',
   'translation.batch.renameCheckinDone': '已迁移 {migrated} 个旧译文并签入（{hash}）。',
+  'translation.batch.assignReviewer': '指派给…',
+  'translation.batch.assignReviewerApply': '指派',
+  'translation.batch.assignReviewerDone': '已为 {count} 个文件指派审阅人。',
 
   /* -------------------------------------------------------- row actions */
   'translation.row.aiTranslate': 'AI 翻译',
@@ -437,6 +444,8 @@ export const zhCNTranslation = {
   'translation.review.pendingOnly': '仅看未完成',
   'translation.review.pendingEmpty': '这一组文件都已完成。',
   'translation.review.dirty': '有未保存修改',
+  'translation.review.unsavedGuard': '有未保存的审阅修改，离开将丢失。',
+  'translation.review.assignReviewerAria': '当前文件审阅人',
   'translation.review.inspectorShow': '展开术语与 QA',
   'translation.review.inspectorHide': '收起术语与 QA',
   'translation.review.segmentProgress': '显示 {visible} / {total} 段落',

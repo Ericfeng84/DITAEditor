@@ -14,6 +14,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useI18n, type MessageKey } from '../i18n/index.js';
+import type { IdentityResponse } from '../services/identity-api.js';
 import type {
   TranslationFileStateView,
   TranslationLinkView,
@@ -28,6 +29,7 @@ import {
   computeScopePendingCounts,
   computeStageCounts,
   deriveRecommendedScenario,
+  filterByReviewer,
   firstActiveItemId,
   getBatchCapabilities,
   getRowCapabilities,
@@ -35,6 +37,7 @@ import {
   isSvgAssetPath,
   stageOfFile,
   type PipelineStage,
+  type ReviewerFilter,
   type RowActionId,
   type WorkspaceScope,
 } from './translation-workflow.js';
@@ -173,6 +176,8 @@ interface Feedback {
 
 export interface TranslationFilesTabProps {
   link: TranslationLinkView;
+  /** Identity roster, so the reviewer column can offer people instead of raw ids. */
+  identity: IdentityResponse | null;
   onOpenReview: (itemId: string) => void;
   onOpenQueue: () => void;
   onOpenTargetEditor: () => void;
@@ -188,6 +193,7 @@ export interface TranslationFilesTabProps {
  */
 export function TranslationFilesTab({
   link,
+  identity,
   onOpenReview,
   onOpenQueue,
   onOpenTargetEditor,
@@ -206,6 +212,8 @@ export function TranslationFilesTab({
   const [scope, setScope] = useState<WorkspaceScope>('docs');
   const [stage, setStage] = useState<PipelineStage>('all');
   const [search, setSearch] = useState('');
+  const [reviewerFilter, setReviewerFilter] = useState<ReviewerFilter>('all');
+  const [batchReviewerId, setBatchReviewerId] = useState('');
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [checkinRequest, setCheckinRequest] = useState<CheckinRequest | null>(null);
   const [checkinMessage, setCheckinMessage] = useState('');
@@ -396,6 +404,27 @@ export function TranslationFilesTab({
         locked: result.skippedLocked.length,
       }),
     );
+  };
+
+  /**
+   * Phase 16 — assigns one reviewer to every selected file in a single call.
+   *
+   * Assignment is metadata only (no status moves), so the selection is cleared and the refreshed
+   * matrix is what proves the write landed. Paths the API cannot place come back as `skipped`.
+   */
+  const assignSelectedReviewer = async (reviewerId: string | null) => {
+    const count = selectedFiles.length;
+    if (count === 0) return;
+    setFeedback(null);
+    const ok = await store().assignFileReviewer(
+      link.id,
+      selectedFiles.map((file) => file.sourcePath),
+      reviewerId,
+    );
+    if (!ok) return;
+    setSelected(new Set());
+    setBatchReviewerId('');
+    finish(t('translation.batch.assignReviewerDone', { count }));
   };
 
   const requestCheckin = (paths: string[], mode: CheckinMode) => {
@@ -613,7 +642,7 @@ export function TranslationFilesTab({
 
   const visibleFiles = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    return files.filter((file) => {
+    const inScope = files.filter((file) => {
       if (classifyWorkspaceScope(file) !== scope) return false;
       if (stage !== 'all' && stageOfFile(file) !== stage) return false;
       if (!needle) return true;
@@ -622,7 +651,20 @@ export function TranslationFilesTab({
         file.targetPath.toLowerCase().includes(needle)
       );
     });
-  }, [files, scope, search, stage]);
+    // Reviewer is a people filter, not a status filter: it narrows whatever the tabs already show.
+    return filterByReviewer(inScope, reviewerFilter, currentUser?.id ?? null);
+  }, [currentUser?.id, files, reviewerFilter, scope, search, stage]);
+
+  const reviewerFilterValue =
+    typeof reviewerFilter === 'string' ? reviewerFilter : `user:${reviewerFilter.userId}`;
+
+  const changeReviewerFilter = (value: string) => {
+    setReviewerFilter(
+      value === 'all' || value === 'unassigned' || value === 'mine'
+        ? value
+        : { userId: value.slice('user:'.length) },
+    );
+  };
 
   const selectablePaths = visibleFiles
     .map((file) => file.sourcePath)
@@ -800,19 +842,37 @@ export function TranslationFilesTab({
             </button>
           );
         })}
-        <div className="relative ml-auto pb-1">
-          <Search
-            className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-slate-400"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder={t('translation.scope.searchPlaceholder')}
-            aria-label={t('translation.scope.searchAria')}
-            className="h-6 w-52 rounded-md border border-slate-200 bg-white pl-6 pr-2 text-[11px] text-slate-700 placeholder:text-slate-400 focus:border-blue-400 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
-          />
+        <div className="ml-auto flex items-center gap-1 pb-1">
+          <select
+            data-testid="translation-files-reviewer-filter"
+            aria-label={t('translation.files.colReviewer')}
+            value={reviewerFilterValue}
+            onChange={(event) => changeReviewerFilter(event.target.value)}
+            className="h-6 max-w-[9rem] rounded-md border border-slate-200 bg-white px-1 text-[11px] text-slate-700 focus:border-blue-400 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
+          >
+            <option value="all">{t('translation.files.reviewerAll')}</option>
+            <option value="unassigned">{t('translation.queue.unassigned')}</option>
+            <option value="mine">{t('translation.files.reviewerMine')}</option>
+            {(identity?.users ?? []).map((user) => (
+              <option key={user.id} value={`user:${user.id}`}>
+                {user.displayName}
+              </option>
+            ))}
+          </select>
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder={t('translation.scope.searchPlaceholder')}
+              aria-label={t('translation.scope.searchAria')}
+              className="h-6 w-52 rounded-md border border-slate-200 bg-white pl-6 pr-2 text-[11px] text-slate-700 placeholder:text-slate-400 focus:border-blue-400 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
+            />
+          </div>
         </div>
       </div>
 
@@ -844,6 +904,34 @@ export function TranslationFilesTab({
             {t('translation.files.clearSelection')}
           </button>
           <span className="mx-0.5 h-3.5 w-px bg-blue-200" aria-hidden="true" />
+
+          {/* Reviewer assignment works on any status, including already-synced rows (pre-assign). */}
+          {canEdit ? (
+            <span className="inline-flex items-center gap-1">
+              <select
+                aria-label={t('translation.batch.assignReviewer')}
+                value={batchReviewerId}
+                onChange={(event) => setBatchReviewerId(event.target.value)}
+                className="h-6 max-w-[9rem] rounded border border-slate-200 bg-white px-1 text-[10.5px] text-slate-700 focus-visible:border-blue-400 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
+              >
+                <option value="">{t('translation.queue.unassigned')}</option>
+                {(identity?.users ?? []).map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.displayName}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                data-testid="translation-batch-assign-reviewer"
+                disabled={busy}
+                onClick={() => void assignSelectedReviewer(batchReviewerId || null)}
+                className={BATCH_BUTTON}
+              >
+                {t('translation.batch.assignReviewerApply')}
+              </button>
+            </span>
+          ) : null}
 
           {batch.translatablePaths.length > 0 ? (
             <>
@@ -1052,7 +1140,8 @@ export function TranslationFilesTab({
             </span>
           ) : null}
 
-          {batch.translatablePaths.length === 0 &&
+          {!canEdit &&
+          batch.translatablePaths.length === 0 &&
           batch.reviewablePaths.length === 0 &&
           batch.applicablePaths.length === 0 &&
           batch.draftReadyPaths.length === 0 &&
@@ -1118,8 +1207,9 @@ export function TranslationFilesTab({
             <col className="w-7" />
             <col />
             <col className="w-24" />
-            <col className="w-44" />
-            <col className="w-64" />
+            <col className="w-40" />
+            <col className="w-32" />
+            <col className="w-60" />
           </colgroup>
           <thead>
             <tr className="border-b border-slate-200 text-left text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">
@@ -1194,6 +1284,9 @@ export function TranslationFilesTab({
                   ) : null}
                 </div>
               </th>
+              <th scope="col" className="px-1.5 py-1.5 font-semibold">
+                {t('translation.files.colReviewer')}
+              </th>
               <th scope="col" className="px-1.5 py-1.5 text-right font-semibold">
                 {t('translation.files.colActions')}
               </th>
@@ -1202,7 +1295,7 @@ export function TranslationFilesTab({
           <tbody>
             {visibleFiles.length === 0 ? (
               <tr>
-                <td colSpan={5} className="px-3 py-6 text-center text-[11.5px] text-slate-500">
+                <td colSpan={6} className="px-3 py-6 text-center text-[11.5px] text-slate-500">
                   {files.length === 0
                     ? t('translation.files.empty')
                     : scopeCounts[scope] === 0
@@ -1299,6 +1392,46 @@ export function TranslationFilesTab({
                         ) : null}
                         {hint ? <span className="truncate">{t(hint)}</span> : null}
                       </div>
+                    </td>
+                    <td className="px-1.5 py-1.5 align-top">
+                      {canEdit ? (
+                        <select
+                          data-testid={`translation-row-reviewer-${file.id}`}
+                          aria-label={t('translation.files.assignReviewerAria', {
+                            path: file.sourcePath,
+                          })}
+                          title={t('translation.files.assignReviewerAria', {
+                            path: file.sourcePath,
+                          })}
+                          value={file.reviewer?.userId ?? ''}
+                          onChange={(event) =>
+                            void store().assignFileReviewer(
+                              link.id,
+                              [file.sourcePath],
+                              event.target.value || null,
+                            )
+                          }
+                          className="h-6 w-full rounded border border-transparent bg-transparent px-1 text-[10.5px] text-slate-700 transition-colors hover:border-slate-200 hover:bg-white focus-visible:border-blue-400 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
+                        >
+                          <option value="">{t('translation.queue.unassigned')}</option>
+                          {(identity?.users ?? []).map((user) => (
+                            <option key={user.id} value={user.id}>
+                              {user.displayName}
+                            </option>
+                          ))}
+                        </select>
+                      ) : file.reviewer ? (
+                        <span
+                          className="block truncate text-[10.5px] text-slate-600"
+                          title={file.reviewer.userName}
+                        >
+                          {file.reviewer.userName}
+                        </span>
+                      ) : (
+                        <span className="block truncate text-[10.5px] text-slate-400">
+                          {t('translation.queue.unassigned')}
+                        </span>
+                      )}
                     </td>
                     <td className="px-1.5 py-1.5 align-top">
                       <div className="flex flex-wrap items-center justify-end gap-1">

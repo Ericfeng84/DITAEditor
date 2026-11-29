@@ -1413,3 +1413,138 @@ describe('BilingualReviewPage inspector — Phase 16 gates', () => {
     expect(screen.queryByTestId('review-rerun-strict')).toBeNull();
   });
 });
+
+/* -------------------------------------------------------------------------- */
+/* 9. File-level reviewer + unsaved guard                                      */
+/* -------------------------------------------------------------------------- */
+
+describe('BilingualReviewPage reviewer assignment and unsaved guard', () => {
+  const REVIEWER: IdentityUser = {
+    id: 'u-reviewer-chen',
+    displayName: '陈可',
+    initials: '陈',
+    email: 'chen@dita.local',
+    color: '#7c3aed',
+    role: 'writer',
+  };
+
+  function identityWithReviewer(): IdentityResponse {
+    return { currentUser: USER, users: [USER, REVIEWER] };
+  }
+
+  /** Adds `/api/identity` with a second user and the queue-style assign endpoint. */
+  function assignHandler(): FetchHandler {
+    const base = reviewHandler();
+    return (call) => {
+      if (call.path === '/api/identity') return json(identityWithReviewer());
+      if (call.path === '/api/translation/items/item-1/assign' && call.method === 'PATCH') {
+        const body = call.body as { reviewerId: string | null };
+        return json({ item: makeItem({ reviewerId: body.reviewerId }) });
+      }
+      return base(call);
+    };
+  }
+
+  it('assigns the reviewer from the header and patches the open review item', async () => {
+    const identity = identityWithReviewer();
+    useGitStore.setState({ identity, currentUser: USER });
+    const calls = installFetch(assignHandler());
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+
+    const select = (await screen.findByTestId('review-assign-reviewer')) as HTMLSelectElement;
+    expect(select.value).toBe('');
+    expect(select.getAttribute('aria-label')).toBe(
+      translate('translation.review.assignReviewerAria'),
+    );
+    await waitFor(() =>
+      expect([...select.querySelectorAll('option')].map((option) => option.textContent)).toContain(
+        REVIEWER.displayName,
+      ),
+    );
+
+    fireEvent.change(select, { target: { value: REVIEWER.id } });
+
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (call) =>
+            call.method === 'PATCH' && call.path === '/api/translation/items/item-1/assign',
+        ),
+      ).toBe(true),
+    );
+    expect(
+      calls.find(
+        (call) => call.method === 'PATCH' && call.path === '/api/translation/items/item-1/assign',
+      )?.body,
+    ).toEqual({ reviewerId: REVIEWER.id });
+
+    // The store patches `state.review`, not just the queue snapshot, so the header keeps the value.
+    await waitFor(() =>
+      expect(useTranslationStore.getState().review?.item.reviewerId).toBe(REVIEWER.id),
+    );
+    await waitFor(() =>
+      expect((screen.getByTestId('review-assign-reviewer') as HTMLSelectElement).value).toBe(
+        REVIEWER.id,
+      ),
+    );
+  });
+
+  it('replaces the select with plain text for a viewer', async () => {
+    const viewer: IdentityUser = { ...REVIEWER, id: 'u-viewer-wu', displayName: 'Wu Bin', role: 'viewer' };
+    const identity: IdentityResponse = { currentUser: viewer, users: [viewer, REVIEWER] };
+    useGitStore.setState({ identity, currentUser: viewer });
+
+    const base = reviewHandler({
+      review: () => makeReview({ item: makeItem({ reviewerId: REVIEWER.id }) }),
+    });
+    installFetch((call) =>
+      call.path === '/api/identity' ? json(identity) : base(call),
+    );
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+
+    const badge = screen.getByTestId('review-assign-reviewer');
+    expect(badge.tagName).toBe('SPAN');
+    expect(badge.textContent).toBe(REVIEWER.displayName);
+    expect(badge.getAttribute('title')).toBe(
+      translate('translation.review.assignReviewerAria'),
+    );
+  });
+
+  it('registers a beforeunload guard only while review edits are unsaved', async () => {
+    const addSpy = vi.spyOn(window, 'addEventListener');
+    const removeSpy = vi.spyOn(window, 'removeEventListener');
+    installFetch(reviewHandler());
+
+    const view = renderReview();
+    await screen.findByTestId('bilingual-review-page');
+
+    const registered = () =>
+      addSpy.mock.calls.filter(([type]) => type === 'beforeunload') as unknown as Array<
+        [string, EventListener]
+      >;
+    expect(registered()).toHaveLength(0);
+
+    const raw = await rawSegmentXml('seg-inline');
+    fireEvent.change(raw, { target: { value: `${INLINE_TARGET_INNER}未保存` } });
+
+    await waitFor(() => expect(registered().length).toBeGreaterThan(0));
+    // The dirty pill explains why the browser is about to ask for confirmation.
+    expect(screen.getByTestId('review-dirty-pill').getAttribute('title')).toBe(
+      translate('translation.review.unsavedGuard'),
+    );
+
+    const handler = registered()[0]?.[1];
+    expect(handler).toBeTruthy();
+    const event = new Event('beforeunload', { cancelable: true });
+    handler?.(event);
+    expect(event.defaultPrevented).toBe(true);
+
+    // Unmounting (or a save) removes the listener again, so a clean page never blocks navigation.
+    view.unmount();
+    expect(
+      removeSpy.mock.calls.filter(([type]) => type === 'beforeunload').length,
+    ).toBeGreaterThan(0);
+  });
+});

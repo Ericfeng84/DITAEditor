@@ -677,6 +677,37 @@ export function getBatchCapabilities(
   return capabilities;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Reviewer filter                                                            */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * File-list reviewer filter.
+ *
+ * `'mine'` is resolved against the signed-in user id at render time so the state stays a plain
+ * value that survives a re-render (an object would need a stable identity for `useMemo`).
+ */
+export type ReviewerFilter = 'all' | 'unassigned' | 'mine' | { userId: string };
+
+/**
+ * Narrows a file list to one reviewer bucket.
+ *
+ * A `'mine'` filter without a signed-in user matches nothing instead of everything: showing every
+ * unassigned row as "assigned to me" would be a lie. A row without reviewer metadata counts as
+ * unassigned, which keeps older API payloads and fixtures honest.
+ */
+export function filterByReviewer(
+  files: readonly TranslationFileStateView[],
+  filter: ReviewerFilter,
+  currentUserId: string | null,
+): TranslationFileStateView[] {
+  if (filter === 'all') return [...files];
+  if (filter === 'unassigned') return files.filter((file) => !file.reviewer);
+  const wanted = filter === 'mine' ? currentUserId : filter.userId;
+  if (!wanted) return [];
+  return files.filter((file) => file.reviewer?.userId === wanted);
+}
+
 /** First active item inside the given paths — the review CTA's deep link. */
 export function firstActiveItemId(
   files: readonly TranslationFileStateView[],
