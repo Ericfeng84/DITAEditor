@@ -181,6 +181,7 @@ export const enEditor = {
   'block.convertMenuAria': 'Convert <{tag}> to another block',
   'block.convertMenuHint': 'Convert to · blocks legal in <{tag}>',
   'block.noConvertible': 'No convertible blocks in the current container',
+  'block.convertFailed': 'Cannot convert <{from}> into <{to}>',
   'block.duplicate': 'Duplicate block',
   'block.delete': 'Delete block',
   'block.makeReusable': 'Make reusable (assign id)',

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EditorState, type Command } from 'prosemirror-state';
 import type { Node as PMNode } from 'prosemirror-model';
-import { getElementSpec, pmDocToXml, xmlToPmDoc } from '@dita/core';
+import { getElementSpec, getPmNodeTagName, pmDocToXml, xmlToPmDoc } from '@dita/core';
 import {
   convertDitaBlockAtPos,
   deleteDitaNodeAtPos,
@@ -18,12 +18,16 @@ import {
   getBlockConvertOptions,
   isBlockMoveOrderSafe,
   planBlockMove,
+  type BlockConvertOption,
 } from '../src/editor/visual/block-transforms';
+import { resolveTaskModelForDocument } from '../src/editor/structure-options';
 
 const TOPIC_HEAD = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">`;
 const TASK_HEAD = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">`;
+const GENERAL_TASK_HEAD = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA General Task//EN" "generalTask.dtd">`;
 
 function buildState(bodyXml: string): EditorState {
   const xml = `${TOPIC_HEAD}
@@ -33,7 +37,11 @@ function buildState(bodyXml: string): EditorState {
 }
 
 function buildTaskState(taskBodyXml: string): EditorState {
-  const xml = `${TASK_HEAD}
+  return buildTaskStateWithHead(TASK_HEAD, taskBodyXml);
+}
+
+function buildTaskStateWithHead(head: string, taskBodyXml: string): EditorState {
+  const xml = `${head}
 <task id="handle_task"><title>Handle Task</title><shortdesc>Summary</shortdesc><taskbody>${taskBodyXml}</taskbody></task>`;
   const { pmDoc } = xmlToPmDoc(xml);
   return EditorState.create({ doc: pmDoc });
@@ -173,6 +181,23 @@ describe('block handle commands', () => {
     expect(xml).not.toContain('<p>one</p>');
   });
 
+  it('converts a paragraph into an unmodeled <hazardstatement> passthrough block', () => {
+    const state = buildState('<p>one</p>');
+    const p = findNode(state, 'dita_p', 'one');
+    // The option is offered by the content model (regression: it used to be a silent no-op) …
+    const tags = getBlockConvertOptions(p.node, 'body').map((option) => option.spec.tag);
+    expect(tags).toContain('hazardstatement');
+
+    const next = runCmd(state, convertDitaBlockAtPos('hazardstatement', p.pos));
+    const xml = pmDocToXml(next.doc);
+    // … and `hazardstatement` has no dedicated ProseMirror node, so the converter must fall back
+    // to `unknown_block` and keep the element name in `tagName`.
+    const converted = next.doc.nodeAt(p.pos);
+    expect(converted ? getPmNodeTagName(converted) : null).toBe('hazardstatement');
+    expect(xml).toMatch(/<hazardstatement>\s*<p>one<\/p>\s*<\/hazardstatement>/);
+    expect(pmDocToXml(xmlToPmDoc(xml).pmDoc)).toBe(xml);
+  });
+
   it('refuses conversions that are invalid for the container', () => {
     const state = buildState('<p>one</p>');
     const p = findNode(state, 'dita_p', 'one');
@@ -293,6 +318,70 @@ describe('structure-aware delete', () => {
     expect(deleteDitaNodeAtPos(cmd.pos)(state, () => {})).toBe(false);
     const title = findNode(state, 'dita_title');
     expect(deleteDitaNodeAtPos(title.pos)(state, () => {})).toBe(false);
+  });
+});
+
+describe('conversion menu feasibility', () => {
+  const generalTaskState = buildTaskStateWithHead(GENERAL_TASK_HEAD, '<p>one</p>');
+
+  function collectOptions(state: EditorState): Array<{ pos: number; option: BlockConvertOption }> {
+    const taskModel = resolveTaskModelForDocument(state.doc);
+    const collected: Array<{ pos: number; option: BlockConvertOption }> = [];
+    state.doc.descendants((node, pos, parent) => {
+      if (node.isText || node.isInline || !node.isBlock) return true;
+      const parentTag = parent ? getPmNodeTagName(parent) : null;
+      if (!parentTag) return true;
+      for (const option of getBlockConvertOptions(node, parentTag, taskModel)) {
+        collected.push({ pos, option });
+      }
+      return true;
+    });
+    return collected;
+  }
+
+  it('offers generalTask-only taskbody slots only when the document declares them', () => {
+    expect(resolveTaskModelForDocument(generalTaskState.doc)).toBe('general');
+    const generalP = findNode(generalTaskState, 'dita_p', 'one');
+    const generalTags = getBlockConvertOptions(
+      generalP.node,
+      'taskbody',
+      resolveTaskModelForDocument(generalTaskState.doc),
+    ).map((option) => option.spec.tag);
+    expect(generalTags).toEqual(expect.arrayContaining(['section', 'steps-informal']));
+
+    // A `<p>` cannot legally live in `<taskbody>`, but the menu is computed from the pair
+    // (source block, container) — this is exactly where strict and general disagree.
+    const strictState = buildTaskState('<p>one</p>');
+    expect(resolveTaskModelForDocument(strictState.doc)).toBe('strict');
+    const strictP = findNode(strictState, 'dita_p', 'one');
+    const strictTags = getBlockConvertOptions(
+      strictP.node,
+      'taskbody',
+      resolveTaskModelForDocument(strictState.doc),
+    ).map((option) => option.spec.tag);
+    expect(strictTags).not.toContain('section');
+    expect(strictTags).not.toContain('steps-informal');
+  });
+
+  it('lists only options the conversion command actually executes', () => {
+    const docs = [
+      buildState('<p>one</p><p>two</p>'),
+      buildState('<section><title>S</title><p>one <b>bold</b></p></section>'),
+      buildState('<ul><li>alpha</li><li>beta</li></ul>'),
+      buildTaskState('<steps><step><cmd>one</cmd></step></steps>'),
+      generalTaskState,
+    ];
+    let checked = 0;
+    for (const state of docs) {
+      for (const { pos, option } of collectOptions(state)) {
+        expect(
+          convertDitaBlockAtPos(option.spec.tag, pos)(state, () => {}),
+          `${state.doc.textContent}: <${option.spec.tag}>`,
+        ).toBe(true);
+        checked += 1;
+      }
+    }
+    expect(checked).toBeGreaterThan(20);
   });
 });
 

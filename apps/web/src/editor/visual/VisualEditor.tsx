@@ -605,6 +605,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
         setBlockMenuOpen(false);
         if (convertDitaBlockAtPos(tag, target.blockPos)(view.state, view.dispatch)) {
           onAnnounceRef.current?.(translate(getCurrentLocale(), 'visual.announce.convertedBlock', { from: target.blockTag, to: tag }));
+        } else {
+          // The menu is derived from the same feasibility check, so a refusal here means the
+          // document moved under the open menu: tell the author instead of doing nothing.
+          onAnnounceRef.current?.(translate(getCurrentLocale(), 'block.convertFailed', { from: target.blockTag, to: tag }));
         }
         setBlockHandle(null);
       },
@@ -997,6 +1001,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
             viewRef.current?.state.doc.nodeAt(blockHandle.target.blockPos) ??
               blockHandle.target.blockNode,
             blockHandle.target.containerTag,
+            activeTaskModel,
           )
         : null;
 

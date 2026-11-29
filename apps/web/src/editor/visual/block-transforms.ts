@@ -1,22 +1,26 @@
-import { Fragment, type Node as PMNode } from 'prosemirror-model';
+import type { Node as PMNode } from 'prosemirror-model';
 import type { EditorState } from 'prosemirror-state';
 import {
-  DITA_CONTENT_MODEL,
+  buildConvertedBlock,
+  canConvertBlock,
   checkChildRemoval,
-  ditaSchema,
   getAllowedChildElements,
-  getElementSpec,
-  getInsertableTagsBySequence,
   getPmChildTags,
   getPmNodeTagName,
+  getInsertableTagsBySequence,
   hasSequenceModel,
-  isChildAllowed,
   validateChildSequence,
+  type BlockConvertMode,
   type ChildRemovalObstacle,
   type DitaElementSpec,
   type TaskContentModel,
 } from '@dita/core';
 import { resolveTaskModelForDocument } from '../structure-options';
+
+// Kept as the web-facing entry point for block conversions; the rules live in `@dita/core` so the
+// gutter menu, the command and the core kernel can never disagree about feasibility.
+export { buildConvertedBlock, canConvertBlock };
+export type { BlockConvertMode };
 
 /**
  * Block containers whose children can be reordered with the Notion-style drag handle.
@@ -107,63 +111,6 @@ const NON_CONVERTIBLE_TAGS: ReadonlySet<string> = new Set([
   'xref',
   'fn',
 ]);
-
-/**
- * Blocks whose content model is "phrasing content + mixed text": a conversion can move the
- * original inline content straight into them (e.g. `<p>` → `<li>`).
- */
-const INLINE_HOST_TAGS: ReadonlySet<string> = new Set([
-  'p',
-  'li',
-  'dd',
-  'dt',
-  'entry',
-  'stentry',
-  'cmd',
-  'stepresult',
-  'stepxmp',
-  'info',
-  'title',
-  'shortdesc',
-  'desc',
-  'linktext',
-  'searchtitle',
-  'navtitle',
-]);
-
-/** Tags that only hold code/verbatim text: conversions flatten their content to plain text. */
-const TEXT_ONLY_TAGS: ReadonlySet<string> = new Set([
-  'codeblock',
-  'pre',
-  'lines',
-  'screen',
-  'msgblock',
-]);
-
-function isInlineOnlyContent(node: PMNode): boolean {
-  let inlineOnly = true;
-  node.forEach((child) => {
-    if (!child.isText && !child.isInline) inlineOnly = false;
-  });
-  return inlineOnly;
-}
-
-function acceptsBlockContent(tag: string): boolean {
-  const model = DITA_CONTENT_MODEL[tag] ?? [];
-  return model.some((childTag) => (getElementSpec(childTag)?.kind ?? 'block') === 'block');
-}
-
-function resolveConvertMode(src: PMNode, srcTag: string, targetTag: string): BlockConvertMode | null {
-  const inlineOnly = isInlineOnlyContent(src);
-  if (!inlineOnly) {
-    return isChildAllowed(targetTag, srcTag) ? 'wrap-block' : null;
-  }
-  if (INLINE_HOST_TAGS.has(targetTag)) return 'inline';
-  if (TEXT_ONLY_TAGS.has(targetTag)) return 'text';
-  if (isChildAllowed(targetTag, 'p')) return 'wrap-inline';
-  if (acceptsBlockContent(targetTag) && isChildAllowed(targetTag, srcTag)) return 'wrap-block';
-  return null;
-}
 
 export interface BlockHandleTarget {
   /** Document position of the block node the handle manages. */
@@ -360,8 +307,6 @@ export function planBlockMove(blockPos: number, blockSize: number, gapPos: numbe
   };
 }
 
-export type BlockConvertMode = 'inline' | 'wrap-inline' | 'wrap-block' | 'text';
-
 export interface BlockConvertOption {
   spec: DitaElementSpec;
   mode: BlockConvertMode;
@@ -370,45 +315,22 @@ export interface BlockConvertOption {
 /**
  * Blocks the current block can be turned into, restricted to tags legal for its container
  * and to conversions that keep the content model valid.
+ *
+ * `taskModel` must be the document's effective model so the menu matches what the command allows
+ * (`generalTask.dtd` extra `<taskbody>` slots).
  */
-export function getBlockConvertOptions(src: PMNode, parentTag: string): BlockConvertOption[] {
+export function getBlockConvertOptions(
+  src: PMNode,
+  parentTag: string,
+  taskModel: TaskContentModel = 'strict',
+): BlockConvertOption[] {
   const srcTag = getPmNodeTagName(src);
   if (!srcTag) return [];
   const options: BlockConvertOption[] = [];
-  for (const spec of getAllowedChildElements(parentTag, 'block')) {
+  for (const spec of getAllowedChildElements(parentTag, 'block', taskModel)) {
     if (spec.tag === srcTag || NON_CONVERTIBLE_TAGS.has(spec.tag)) continue;
-    const mode = resolveConvertMode(src, srcTag, spec.tag);
+    const mode = canConvertBlock(src, parentTag, spec.tag, taskModel);
     if (mode) options.push({ spec, mode });
   }
   return options;
-}
-
-function resolveNodeType(spec: DitaElementSpec) {
-  const typeName = spec.pmNodeType ?? `dita_${spec.tag.replace(/-/g, '_')}`;
-  return ditaSchema.nodes[typeName] ?? null;
-}
-
-/** Build the converted block node (attributes are dropped: they belong to the old tag). */
-export function buildConvertedBlock(src: PMNode, spec: DitaElementSpec): PMNode | null {
-  const type = resolveNodeType(spec);
-  if (!type) return null;
-  const srcTag = getPmNodeTagName(src) ?? '';
-  const mode = resolveConvertMode(src, srcTag, spec.tag);
-  if (!mode) return null;
-  const attrs = { rawAttrs: [], namespaceURI: null };
-
-  if (mode === 'inline') {
-    return type.create(attrs, src.content);
-  }
-  if (mode === 'wrap-inline') {
-    const paragraphType = ditaSchema.nodes['dita_p'];
-    if (!paragraphType) return null;
-    const paragraph = paragraphType.create(attrs, src.content);
-    return type.create(attrs, Fragment.from(paragraph));
-  }
-  if (mode === 'text') {
-    const text = src.textContent;
-    return type.create(attrs, text.length > 0 ? ditaSchema.text(text) : null);
-  }
-  return type.create(attrs, Fragment.from(src));
 }

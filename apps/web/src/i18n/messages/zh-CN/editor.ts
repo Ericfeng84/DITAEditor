@@ -181,6 +181,7 @@ export const zhCNEditor = {
   'block.convertMenuAria': '转换 <{tag}> 为其他块',
   'block.convertMenuHint': '转换为 · <{tag}> 内合法块',
   'block.noConvertible': '当前容器内没有可转换的块',
+  'block.convertFailed': '无法将 <{from}> 转换为 <{to}>',
   'block.duplicate': '复制块',
   'block.delete': '删除块',
   'block.makeReusable': '设为可复用（分配 ID）',

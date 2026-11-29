@@ -10,7 +10,6 @@ import {
   getPmChildTags,
   getPmNodeRawAttrs,
   getPmNodeTagName,
-  isChildAllowed,
   setRawAttr,
 } from '@dita/core';
 import { resolveTaskModelForDocument } from '../../structure-options';
@@ -18,7 +17,12 @@ import {
   evaluateOutlineDrop,
   type OutlineDropPlacement,
 } from '../../outline/outline-dnd.js';
-import { buildConvertedBlock, isBlockMoveOrderSafe, planBlockMove } from '../block-transforms';
+import {
+  buildConvertedBlock,
+  canConvertBlock,
+  isBlockMoveOrderSafe,
+  planBlockMove,
+} from '../block-transforms';
 import { DITA_DECORATIONS_KEY } from '../decorations/types.js';
 import { makeNode } from './node-helpers.js';
 /**
@@ -210,14 +214,11 @@ export function convertDitaBlockAtPos(tagName: string, nodePos: number): Command
     if (!node || node.isInline) return false;
     const spec = getElementSpec(tagName);
     if (!spec || spec.tag === getPmNodeTagName(node)) return false;
+    const taskModel = resolveTaskModelForDocument(state.doc);
     const parentTag = getPmNodeTagName(state.doc.resolve(nodePos).parent);
-    if (
-      !parentTag ||
-      !isChildAllowed(parentTag, spec.tag, resolveTaskModelForDocument(state.doc))
-    ) {
-      return false;
-    }
-    const converted = buildConvertedBlock(node, spec);
+    // Same feasibility check the gutter menu uses, so a listed option is never a no-op.
+    if (!parentTag || !canConvertBlock(node, parentTag, spec.tag, taskModel)) return false;
+    const converted = buildConvertedBlock(node, spec, taskModel);
     if (!converted) return false;
     if (!dispatch) return true;
 

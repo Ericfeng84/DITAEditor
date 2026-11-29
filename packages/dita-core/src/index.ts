@@ -33,6 +33,7 @@ export * from './cals/cals-table.js';
 // ProseMirror schema, helpers & bidirectional lossless bridge
 export * from './prosemirror/schema.js';
 export * from './prosemirror/helpers.js';
+export * from './prosemirror/block-convert.js';
 export * from './prosemirror/converter.js';
 export * from './prosemirror/structure.js';
 
