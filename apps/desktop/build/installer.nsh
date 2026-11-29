@@ -12,6 +12,12 @@
 ; Hooks used: customInit / customPageAfterChangeDir / customInstall.
 ; ---------------------------------------------------------------------------
 
+; The page and its functions exist only in the installer pass. electron-builder compiles this
+; same include into the generated *uninstaller* too (`BUILD_UNINSTALLER`) and treats every
+; makensis warning as an error — an unguarded `Page custom` leaves `warning 6010: install
+; function "DitaOptionsPageCreate" not referenced`, which fails the Windows release build.
+!ifndef BUILD_UNINSTALLER
+
 !include "LogicLib.nsh"
 !include "nsDialogs.nsh"
 !include "MUI2.nsh"
@@ -133,3 +139,5 @@ FunctionEnd
     WriteINIStr "${DITA_OPTIONS_FILE}" "DITAEditor" "setupVersion" "${VERSION}"
   ${EndIf}
 !macroend
+
+!endif ; BUILD_UNINSTALLER
