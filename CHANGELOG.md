@@ -3,6 +3,28 @@
 DITAEditor 的重要变更记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.10.0] — 2026-11-29
+
+**Release 版本号统一展示 + 桌面端更新提醒**。Web 工作台、官网、`GET /health` 与 Electron 桌面端现在都显示同一个由 Release Tag 注入的版本号，`pnpm release:bump` / `pnpm release:check` 让 6 个 `package.json` 与 `DITA_CORE_VERSION` 永不漂移；桌面端新增基于 GitHub Releases 的非侵入式更新检查（无需签名的 `electron-updater`，兼容未签名安装包），可一键匹配当前平台的 `.dmg` / `.exe` 安装包下载，并支持「跳过此版本」与自动检查开关。详见 [release-version-and-desktop-update.md](docs/plans/release-version-and-desktop-update.md)。
+
+### Added
+
+- **单一版本号真相源**：新增零依赖 `scripts/bump-version.mjs`，`pnpm release:bump <version>` 原子同步 `package.json` / `packages/dita-core/package.json` / `apps/api/package.json` / `apps/web/package.json` / `apps/site/package.json` / `apps/desktop/package.json` 与 `packages/dita-core/src/index.ts` 中的 `DITA_CORE_VERSION`，`pnpm release:check` 逐项校验 7 个目标一致；`DITA_CORE_VERSION` 同步为 `1.10.0`。
+- **API 暴露版本**：`@dita/api` 的 `GET /health` 新增 `version` 字段，供容器探针与前端展示消费。
+- **构建期版本注入**：`Dockerfile`、`release-desktop.yml`、`deploy-site.yml`、`deploy-cloudrun.yml` 统一监听 GitHub `release: published`，把 Release Tag 注入 `RELEASE_VERSION` / `VITE_APP_VERSION` / `DESKTOP_VERSION`，覆盖本地默认值。
+- **官网动态版本**：`@dita/site` 移除硬编码版本，改由构建期注入，并在 `Header`、`Footer`、`DesktopDownload` 与 JSON-LD 中展示 Release 徽标。
+- **桌面端更新检查（`apps/desktop/src/updater.ts`）**：查询 GitHub Releases 最新稳定版并做 semver 比较，按当前 OS / Arch 匹配 `.dmg` / `.zip` / `.exe` 资产，GitHub API 403/429 时降级到 `releases/latest` 重定向解析，离线静默失败；新增持久化的「跳过此版本」与「启动自动检查」设置、原生菜单「Check for Updates…」以及对应 IPC 通道。
+- **Web 端版本与更新界面**：`HubHeader`、`LeftSidebar`、`WorkbenchHeader`、`SessionSettingsMenu`、`HelpCenterDialog` 展示版本药丸；新增 `DesktopUpdateBanner` 与 `DesktopSettingsDialog` 的「版本与更新」标签页（检查更新 / 下载更新 / 查看更新日志 / 跳过此版本 / 自动检查开关），中英文案齐备。
+
+### Changed
+
+- 桌面端 `settings.ts` 增加更新相关字段与旧设置迁移，`preload.ts` 扩展桥接契约（`DesktopUpdateState` / `DesktopSettingsTab`），与 `apps/web/src/services/desktop-bridge.ts`、`apps/web/src/store/desktop-store.ts` 严格对齐。
+
+### Verification
+
+- `pnpm -r build` / `pnpm -r typecheck` 通过。
+- 新增 `apps/api/test/health-version.test.ts`、`apps/site/test/version.test.ts`、`apps/web/test/version-and-updates.test.tsx`、`apps/desktop/test/updater.test.ts` 等用例，覆盖 semver 比较、资产匹配、API 降级、版本药丸与设置迁移。
+
 ## [1.9.0] — 2026-11-29
 
 Phase 17 把 **Map 文件纳入显式签出 / 签入闭环**，并修复翻译中心对 **Map 结构变更的漏检、水印污染与僵尸提案回弹**。左侧 Map 树、Root Map 切换器、子 Map 右键菜单、文件树与 Map 概览文档栏现在都能直接检出与签入；`@dita/core` 新增 `computeMapStructuralSignature()`，让新增 `<topicref>`、重排、改 `href` / `keydef` / 条件属性等纯结构编辑不再被误判为「仅元数据变更」，并可用 0 个 AI token 生成含新结构的译文骨架。翻译流水线同时改为并发执行，并在单个 JVM 中完成整批 DITA-OT 严格校验。全仓测试 1455 项通过（1 项跳过；`@dita/core` 321 / `@dita/web` 739 / `@dita/api` 345 / `@dita/site` 30 / `@dita/desktop` 20）。
