@@ -7,6 +7,7 @@
  */
 import type { RefineTranslationSegmentResult } from '../../services/translation-api.js';
 import type { TranslationSegmentReviewView } from '../../services/translation-api.js';
+import type { TagDisplayMode } from '../../editor/visual/tag-display-mode.js';
 import { DitaInlineRenderer } from './DitaInlineRenderer.js';
 import type { Translator } from './review-shared.js';
 import { extractInnerXml } from './segment-xml-utils.js';
@@ -17,7 +18,7 @@ export interface InlineAiRefinePopoverProps {
   preview: RefineTranslationSegmentResult | null;
   instruction: string;
   busy: boolean;
-  showTags: boolean;
+  tagMode: TagDisplayMode;
   onInstructionChange: (value: string) => void;
   onRun: () => void;
   onApply: () => void;
@@ -30,7 +31,7 @@ export function InlineAiRefinePopover({
   preview,
   instruction,
   busy,
-  showTags,
+  tagMode,
   onInstructionChange,
   onRun,
   onApply,
@@ -71,7 +72,7 @@ export function InlineAiRefinePopover({
         >
           <DitaInlineRenderer
             innerXml={extractInnerXml(preview.proposedTargetXml)}
-            showTags={showTags}
+            tagMode={tagMode}
             className="review-refine__preview-text"
           />
           <button

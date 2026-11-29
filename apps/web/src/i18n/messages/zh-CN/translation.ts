@@ -458,7 +458,6 @@ export const zhCNTranslation = {
   'translation.review.filterEdited': '已编辑',
   'translation.review.filterLabel': '筛选段落',
   'translation.review.filterEmpty': '没有符合筛选条件的段落。',
-  'translation.review.showTags': '显示标签',
   'translation.review.targetOnTop': '译文在上',
   'translation.review.sourceOnTop': '原文在上',
   'translation.review.primaryTarget': '主显译文',

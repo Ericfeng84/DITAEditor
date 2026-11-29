@@ -23,7 +23,7 @@ export function StackedBilingualView(props: StackedBilingualViewProps) {
     dirtySegments,
     issues,
     editable,
-    showTags,
+    tagMode,
     editingSegmentId,
     order,
     rawRequestFor,
@@ -53,7 +53,7 @@ export function StackedBilingualView(props: StackedBilingualViewProps) {
                 <DitaInlineRenderer
                   innerXml={extractInnerXml(segment.currSourceXml)}
                   glossaryHits={segment.glossaryHits}
-                  showTags={showTags}
+                  tagMode={tagMode}
                 />
               </p>
             </div>
@@ -70,7 +70,7 @@ export function StackedBilingualView(props: StackedBilingualViewProps) {
                 <SegmentEditorPanel {...props} segment={segment} initialRaw={rawRequestFor === segmentId} />
               ) : (
                 <p className={`${typography.proseClassName} review-editorial__target-prose`}>
-                  <DitaInlineRenderer innerXml={draft} showTags={showTags} />
+                  <DitaInlineRenderer innerXml={draft} tagMode={tagMode} />
                 </p>
               )}
               {editing && !segment.protected ? (
@@ -96,9 +96,11 @@ export function StackedBilingualView(props: StackedBilingualViewProps) {
               className={`review-editorial__block ${typography.rowClassName}`}
             >
               <div className="review-editorial__meta">
-                <span className="review-tag" data-testid={`review-tag-${segmentId}`}>
-                  {typography.tagLabel}
-                </span>
+                {tagMode !== 'none' || segment.attributeName ? (
+                  <span className="review-tag" data-testid={`review-tag-${segmentId}`}>
+                    {typography.tagLabel}
+                  </span>
+                ) : null}
                 <span
                   className={`review-pill ${CHANGE_TONE[segment.changeKind] ?? CHANGE_TONE.modified}`}
                 >

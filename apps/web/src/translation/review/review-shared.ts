@@ -6,6 +6,7 @@
  * segment.
  */
 import type { TranslationQaIssue } from '@dita/core';
+import type { TagDisplayMode } from '../../editor/visual/tag-display-mode.js';
 import type { MessageKey, MessageParams } from '../../i18n/index.js';
 import type {
   RefineTranslationSegmentResult,
@@ -109,7 +110,14 @@ export interface SegmentListProps {
   dirtySegments: Set<string>;
   issues: TranslationQaIssue[];
   editable: boolean;
-  showTags: boolean;
+  /**
+   * How much DITA markup the read-only review surface discloses.
+   *
+   * The same three-state vocabulary the visual editor uses (`none` / `tags` / `full`) and the same
+   * persisted read-only preference: a reviewer gets a clean page by default and can opt into
+   * chevron tags (and their attributes) when checking markup against the source.
+   */
+  tagMode: TagDisplayMode;
   activeSegmentId: string | null;
   editingSegmentId: string | null;
   missingTagsFor: (segment: TranslationSegmentReviewView) => MissingInlineTag[];

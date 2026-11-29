@@ -13,6 +13,7 @@ import {
   type TranslationQaIssue,
 } from '@dita/core';
 import { useI18n, type MessageKey } from '../i18n/index.js';
+import type { TagDisplayMode } from '../editor/visual/tag-display-mode.js';
 import {
   bilingualReviewPath,
   editorPath,
@@ -28,6 +29,7 @@ import type {
   TranslationSegmentReviewView,
 } from '../services/translation-api.js';
 import { useGitStore } from '../store/git-store';
+import { useEditorStore } from '../store/editor-store';
 import { useTranslationStore } from '../store/translation-store.js';
 import { HoverReadingView } from './review/HoverReadingView.js';
 import { ReviewHeader } from './review/ReviewHeader.js';
@@ -117,7 +119,13 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
   const [activeItemId, setActiveItemId] = useState(itemId);
   const [viewMode, setViewMode] = useState<ReviewViewMode>(() => readStoredViewMode());
   const [filter, setFilter] = useState<SegmentFilter>('all');
-  const [showTags, setShowTags] = useState(false);
+  /**
+   * Tag disclosure is a *read-only surface* preference, so it lives in the same slot the visual
+   * editor uses when nothing is checked out (`none` by default). Switching it here therefore also
+   * changes the read-only editor, and vice versa — one vocabulary, one persisted value.
+   */
+  const tagMode = useEditorStore((state) => state.readOnlyTagDisplayMode);
+  const setTagDisplayMode = useEditorStore((state) => state.setTagDisplayMode);
   const [order, setOrder] = useState<'targetTop' | 'sourceTop'>('targetTop');
   const [primary, setPrimary] = useState<'target' | 'source'>('target');
   const [pendingOnly, setPendingOnly] = useState(false);
@@ -640,6 +648,9 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
     stopEditing();
   };
 
+  // `silent` keeps the editor's bottom status bar out of a decision made inside the review page.
+  const changeTagMode = (mode: TagDisplayMode) => setTagDisplayMode(mode, 'readOnly', { silent: true });
+
   const toggleInspector = () => {
     const next = !inspectorOpen;
     setInspectorPref(next);
@@ -694,7 +705,7 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
     dirtySegments,
     issues: mergedIssues,
     editable,
-    showTags,
+    tagMode,
     activeSegmentId: selectedSegmentId,
     editingSegmentId,
     missingTagsFor,
@@ -815,12 +826,12 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
         t={t}
         filter={filter}
         counts={filterCounts}
-        showTags={showTags}
+        tagMode={tagMode}
         viewMode={viewMode}
         order={order}
         primary={primary}
         onFilterChange={setFilter}
-        onToggleTags={() => setShowTags((value) => !value)}
+        onTagModeChange={changeTagMode}
         onOrderChange={setOrder}
         onPrimaryChange={setPrimary}
       />

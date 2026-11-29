@@ -3,13 +3,20 @@
  *
  * Hovering a block reveals the counterpart in a floating card that is absolutely positioned, so it
  * never reflows the text underneath. Clicking pins the pair open into an in-place editor drawer.
+ *
+ * The flat `segments` array is rebuilt into a document outline (`buildReadingOutline`), so lists,
+ * steps, definition pairs and tables read like the tagless visual editor instead of a stack of
+ * role-styled paragraphs. Every leaf keeps its `review-row-*` anchor, so QA jumps and segment
+ * navigation still land on the exact block.
  */
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pin, X } from 'lucide-react';
+import type { TagDisplayMode } from '../../editor/visual/tag-display-mode.js';
 import { DitaInlineRenderer } from './DitaInlineRenderer.js';
 import { SegmentEditorPanel } from './SegmentEditorPanel.js';
-import { resolveBlockTypography } from './dita-block-typography.js';
-import type { SegmentListProps } from './review-shared.js';
+import { buildReadingOutline, type ReadingNode } from './reading-outline.js';
+import { resolveBlockTypography, type BlockTypography } from './dita-block-typography.js';
+import { issuesForSegment, type SegmentListProps } from './review-shared.js';
 import { extractInnerXml } from './segment-xml-utils.js';
 
 export interface HoverReadingViewProps extends SegmentListProps {
@@ -17,12 +24,25 @@ export interface HoverReadingViewProps extends SegmentListProps {
   rawRequestFor: string | null;
 }
 
+/** Containers whose children are list items (`<li>`), so a leaf must render as one too. */
+const ITEM_PARENTS = new Set(['ul', 'ol', 'sl', 'steps', 'substeps']);
+
+/**
+ * Tags the browser renders as real table structure. `tgroup` is transparent (its children are the
+ * `thead` / `tbody` / `row` groups), so it never emits a wrapper of its own.
+ */
+const TABLE_CHILD_TAGS = new Set(['tgroup', 'thead', 'tbody', 'row']);
+
+const LIST_TAGS = new Set(['ul', 'sl']);
+
 export function HoverReadingView(props: HoverReadingViewProps) {
   const {
     t,
     segments,
     drafts,
-    showTags,
+    dirtySegments,
+    issues,
+    tagMode,
     editingSegmentId,
     primary,
     rawRequestFor,
@@ -65,121 +85,263 @@ export function HoverReadingView(props: HoverReadingViewProps) {
     onStopEditing();
   };
 
+  const outline = useMemo(() => buildReadingOutline(segments), [segments]);
+  const orderIndex = useMemo(() => {
+    const index = new Map<string, number>();
+    segments.forEach((segment, position) => index.set(segment.segmentId, position));
+    return index;
+  }, [segments]);
+
+  /** Status dots in the gutter when tag chrome is hidden: clean page, still reviewable. */
+  const renderMarkers = (segmentId: string, changeKind: string, protectedBlock: boolean): ReactNode => {
+    const dirty = dirtySegments.has(segmentId);
+    const segmentIssues = issuesForSegment(issues, segmentId);
+    const hasError = segmentIssues.some((issue) => issue.severity === 'error');
+    return (
+      <span className="review-reading__markers">
+        {changeKind !== 'unchanged' ? (
+          <span
+            className={`review-reading__dot review-reading__dot--${changeKind}`}
+            title={t(`translation.changeKind.${changeKind}` as never)}
+          />
+        ) : null}
+        {segmentIssues.length > 0 ? (
+          <span
+            className={`review-reading__dot review-reading__dot--${hasError ? 'error' : 'warning'}`}
+            title={segmentIssues.map((issue) => issue.message).join('\n')}
+          />
+        ) : null}
+        {dirty ? (
+          <span className="review-reading__dot review-reading__dot--dirty" title={t('translation.review.dirty')} />
+        ) : null}
+        {protectedBlock ? (
+          <span className="review-reading__dot review-reading__dot--protected" title={t('translation.review.protectedReadOnly')} />
+        ) : null}
+      </span>
+    );
+  };
+
+  const renderLeaf = (node: Extract<ReadingNode, { kind: 'leaf' }>, parentTag: string | null): ReactNode => {
+    const segment = node.segment;
+    const segmentId = segment.segmentId;
+    const typography: BlockTypography = resolveBlockTypography(segment);
+    const draft = drafts[segmentId] ?? '';
+    const pinned = pinnedId === segmentId;
+    const hovered = hoveredId === segmentId;
+    const position = orderIndex.get(segmentId) ?? 0;
+    const placement = position < Math.ceil(segments.length / 2) ? 'below' : 'above';
+
+    const Element = leafElementFor(node.role, segment.elementTag, parentTag);
+    const listItem = ITEM_PARENTS.has(parentTag ?? '');
+    const className = [
+      'review-reading__block',
+      listItem ? 'review-reading__item' : '',
+      typography.rowClassName,
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    const draftInner = draft;
+    const sourceInner = extractInnerXml(segment.currSourceXml);
+    const primaryNode =
+      primary === 'target' ? (
+        <DitaInlineRenderer innerXml={draftInner} tagMode={tagMode} />
+      ) : (
+        <DitaInlineRenderer
+          innerXml={sourceInner}
+          glossaryHits={segment.glossaryHits}
+          tagMode={tagMode}
+        />
+      );
+
+    return (
+      <Element
+        data-testid={`review-row-${segmentId}`}
+        data-editing={editingSegmentId === segmentId ? 'true' : 'false'}
+        data-change-kind={segment.changeKind}
+        className={`${className} ${typography.proseClassName}`}
+        data-placement={placement}
+        onMouseEnter={() => setHoveredId(segmentId)}
+        onMouseLeave={() => setHoveredId((current) => (current === segmentId ? null : current))}
+      >
+        <div className="review-reading__gutter" aria-hidden="true">
+          {tagMode === 'none' && !segment.attributeName ? (
+            renderMarkers(segmentId, segment.changeKind, segment.protected)
+          ) : (
+            <span className="review-tag" data-testid={`review-tag-${segmentId}`} title={gutterTagLabel(segment, tagMode)}>
+              {gutterTagLabel(segment, tagMode)}
+            </span>
+          )}
+        </div>
+
+        <div
+          className="review-reading__body"
+          data-testid={primary === 'target' ? `review-target-${segmentId}` : `review-source-${segmentId}`}
+          onClick={() => pin(segmentId)}
+        >
+          {pinned ? (
+            <div className="review-pinned" data-testid={`review-hover-editor-${segmentId}`}>
+              <div className="review-pinned__head">
+                <span>{t('translation.review.sourceLabel')}</span>
+                <button
+                  type="button"
+                  className="review-icon-button"
+                  aria-label={t('translation.review.closeComparison')}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    closePinned();
+                  }}
+                >
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </div>
+              <div className={`${typography.proseClassName} ${typography.mutedClassName}`}>
+                <DitaInlineRenderer
+                  innerXml={sourceInner}
+                  glossaryHits={segment.glossaryHits}
+                  tagMode={tagMode}
+                />
+              </div>
+              <div className="review-pinned__head">
+                <span>{t('translation.review.targetLabel')}</span>
+                <Pin className="h-3 w-3" aria-hidden="true" />
+              </div>
+              <SegmentEditorPanel {...props} segment={segment} initialRaw={rawRequestFor === segmentId} />
+            </div>
+          ) : (
+            primaryNode
+          )}
+        </div>
+
+        {hovered && !pinned ? (
+          <div
+            className="review-hover-card"
+            data-testid={`review-hover-card-${segmentId}`}
+            data-placement={placement}
+            aria-hidden="true"
+          >
+            <span className="review-hover-card__eyebrow">
+              {primary === 'target'
+                ? t('translation.review.sourceLabel')
+                : t('translation.review.targetLabel')}
+            </span>
+            <DitaInlineRenderer
+              innerXml={primary === 'target' ? sourceInner : draftInner}
+              tagMode={tagMode}
+              className="review-hover-card__text"
+            />
+          </div>
+        ) : null}
+      </Element>
+    );
+  };
+
+  const renderGroup = (node: Extract<ReadingNode, { kind: 'group' }>, parentTag: string | null): ReactNode => {
+    const children = node.children.map((child) => renderNode(child, node.tag));
+
+    // `tgroup` only groups `colspec` + the table body; those children belong straight in `<table>`.
+    if (node.tag === 'tgroup') return <>{children}</>;
+
+    if (node.tag === 'table') {
+      // Flatten `tgroup` so the table children are exactly `thead` / `tbody` / `row`.
+      const flattened: ReadingNode[] = [];
+      for (const child of node.children) {
+        if (child.kind === 'group' && child.tag === 'tgroup') flattened.push(...child.children);
+        else flattened.push(child);
+      }
+      const tableChildren = flattened.filter(
+        (child) => child.kind === 'group' && TABLE_CHILD_TAGS.has(child.tag),
+      );
+      const rest = flattened.filter((child) => !tableChildren.includes(child));
+      const renderedTableChildren = tableChildren.map((child) => renderNode(child, 'table'));
+      // `thead` / `tbody` are legal children of `<table>`; bare `row`s need a `tbody` wrapper.
+      const needsBody =
+        tableChildren.length > 0 &&
+        tableChildren.every((child) => child.kind === 'group' && child.tag === 'row');
+      return (
+        <table className="review-reading__table">
+          {rest.length > 0 ? (
+            <caption className="review-reading__table-caption">
+              {rest.map((child) => renderNode(child, 'table'))}
+            </caption>
+          ) : null}
+          {needsBody ? <tbody>{renderedTableChildren}</tbody> : renderedTableChildren}
+        </table>
+      );
+    }
+
+    if (node.tag === 'row') return <tr className="review-reading__tr">{children}</tr>;
+    if (node.tag === 'thead') return <thead>{children}</thead>;
+    if (node.tag === 'tbody') return <tbody>{children}</tbody>;
+
+    if (ITEM_PARENTS.has(node.tag)) {
+      const ordered = !LIST_TAGS.has(node.tag);
+      const Kind = ordered ? 'ol' : 'ul';
+      return (
+        <Kind
+          className={`review-reading__list${ordered ? ' review-reading__list--ordered' : ''}${
+            node.tag === 'steps' || node.tag === 'substeps' ? ' review-reading__list--steps' : ''
+          }`}
+        >
+          {children}
+        </Kind>
+      );
+    }
+
+    if (node.tag === 'dl') return <dl className="review-reading__dl">{children}</dl>;
+    if (node.tag === 'li' || node.tag === 'step') {
+      return <li className="review-reading__item">{children}</li>;
+    }
+
+    if (node.tag === 'section' || node.tag === 'example') {
+      return <section className="review-reading__group review-reading__group--section">{children}</section>;
+    }
+
+    return (
+      <div className={`review-reading__group review-reading__group--${node.tag}`} data-dita-group={node.tag}>
+        {children}
+      </div>
+    );
+  };
+
+  const renderNode = (node: ReadingNode, parentTag: string | null): ReactNode => (
+    <Fragment key={node.key}>
+      {node.kind === 'leaf' ? renderLeaf(node, parentTag) : renderGroup(node, parentTag)}
+    </Fragment>
+  );
+
   return (
     <div className="review-scroll review-scroll--reading" data-testid="review-hover-view">
-      <div className="review-reading" ref={rootRef} data-primary={primary}>
+      <div className="review-reading" ref={rootRef} data-primary={primary} data-tag-mode={tagMode}>
         {segments.length === 0 ? (
           <p className="review-empty">{t('translation.review.emptySegments')}</p>
         ) : null}
-        {segments.map((segment, index) => {
-          const segmentId = segment.segmentId;
-          const typography = resolveBlockTypography(segment);
-          const draft = drafts[segmentId] ?? '';
-          const pinned = pinnedId === segmentId;
-          const hovered = hoveredId === segmentId;
-          const placement = index < Math.ceil(segments.length / 2) ? 'below' : 'above';
-          const primaryNode =
-            primary === 'target' ? (
-              <p className={`${typography.proseClassName} review-reading__primary-prose`}>
-                <DitaInlineRenderer innerXml={draft} showTags={showTags} />
-              </p>
-            ) : (
-              <p className={`${typography.proseClassName} review-reading__primary-prose`}>
-                <DitaInlineRenderer
-                  innerXml={extractInnerXml(segment.currSourceXml)}
-                  glossaryHits={segment.glossaryHits}
-                  showTags={showTags}
-                />
-              </p>
-            );
-          const counterpart = (
-            <DitaInlineRenderer
-              innerXml={
-                primary === 'target' ? extractInnerXml(segment.currSourceXml) : draft
-              }
-              showTags={showTags}
-              className="review-hover-card__text"
-            />
-          );
-
-          return (
-            <section
-              key={segmentId}
-              data-testid={`review-row-${segmentId}`}
-              data-editing={editingSegmentId === segmentId ? 'true' : 'false'}
-              className={`review-reading__block ${typography.rowClassName}`}
-              data-placement={placement}
-              onMouseEnter={() => setHoveredId(segmentId)}
-              onMouseLeave={() => setHoveredId((current) => (current === segmentId ? null : current))}
-            >
-              <div className="review-reading__gutter" aria-hidden="true">
-                <span className="review-tag" data-testid={`review-tag-${segmentId}`}>
-                  {typography.tagLabel}
-                </span>
-              </div>
-
-              <div
-                className="review-reading__body"
-                data-testid={primary === 'target' ? `review-target-${segmentId}` : `review-source-${segmentId}`}
-                onClick={() => pin(segmentId)}
-              >
-                {pinned ? (
-                  <div className="review-pinned" data-testid={`review-hover-editor-${segmentId}`}>
-                    <div className="review-pinned__head">
-                      <span>{t('translation.review.sourceLabel')}</span>
-                      <button
-                        type="button"
-                        className="review-icon-button"
-                        aria-label={t('translation.review.closeComparison')}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          closePinned();
-                        }}
-                      >
-                        <X className="h-3 w-3" aria-hidden="true" />
-                      </button>
-                    </div>
-                    <p className={`${typography.proseClassName} ${typography.mutedClassName}`}>
-                      <DitaInlineRenderer
-                        innerXml={extractInnerXml(segment.currSourceXml)}
-                        glossaryHits={segment.glossaryHits}
-                        showTags={showTags}
-                      />
-                    </p>
-                    <div className="review-pinned__head">
-                      <span>{t('translation.review.targetLabel')}</span>
-                      <Pin className="h-3 w-3" aria-hidden="true" />
-                    </div>
-                    <SegmentEditorPanel
-                      {...props}
-                      segment={segment}
-                      initialRaw={rawRequestFor === segmentId}
-                    />
-                  </div>
-                ) : (
-                  primaryNode
-                )}
-              </div>
-
-              {hovered && !pinned ? (
-                <div
-                  className="review-hover-card"
-                  data-testid={`review-hover-card-${segmentId}`}
-                  data-placement={placement}
-                  aria-hidden="true"
-                >
-                  <span className="review-hover-card__eyebrow">
-                    {primary === 'target'
-                      ? t('translation.review.sourceLabel')
-                      : t('translation.review.targetLabel')}
-                  </span>
-                  {counterpart}
-                </div>
-              ) : null}
-            </section>
-          );
-        })}
+        {outline.map((node) => renderNode(node, null))}
       </div>
     </div>
   );
+}
+
+/** `full` adds the id — the editor's chevrons do the same, without pretending to list every attr. */
+function gutterTagLabel(
+  segment: { elementTag: string; attributeName?: string | null; elementId: string | null },
+  tagMode: TagDisplayMode,
+): string {
+  if (segment.attributeName) return `<${segment.elementTag} @${segment.attributeName}>`;
+  if (tagMode === 'full' && segment.elementId) return `<${segment.elementTag} id="${segment.elementId}">`;
+  return `<${segment.elementTag}>`;
+}
+
+/** Prefer real heading/list/table semantics, but never emit invalid nesting. */
+function leafElementFor(
+  role: string,
+  elementTag: string,
+  parentTag: string | null,
+): 'h2' | 'h3' | 'dt' | 'dd' | 'td' | 'li' | 'div' {
+  if (ITEM_PARENTS.has(parentTag ?? '')) return 'li';
+  if (parentTag === 'dl') return elementTag === 'dt' ? 'dt' : 'dd';
+  if (parentTag === 'row') return 'td';
+  if (role === 'map-title' || role === 'topic-title') return 'h2';
+  if (role === 'section-title') return 'h3';
+  return 'div';
 }

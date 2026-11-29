@@ -1202,14 +1202,17 @@ export function TranslationFilesTab({
       ) : null}
 
       <div className="dita-scroller rounded-lg border border-slate-200 bg-white">
-        <table className="w-full table-fixed border-collapse text-[11.5px]">
+        {/* `min-w` keeps the path column readable: the scroller takes over on narrow viewports
+            instead of squeezing every column into unreadable slivers. */}
+        <table className="w-full min-w-[60rem] table-fixed border-collapse text-[11.5px]">
           <colgroup>
             <col className="w-7" />
+            {/* Path owns the remaining width — it is the row's identity, everything else is meta. */}
             <col />
-            <col className="w-24" />
-            <col className="w-40" />
-            <col className="w-32" />
-            <col className="w-60" />
+            <col className="w-[5.5rem]" />
+            <col className="w-[9.5rem]" />
+            <col className="w-[7.5rem]" />
+            <col className="w-[13rem]" />
           </colgroup>
           <thead>
             <tr className="border-b border-slate-200 text-left text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">
@@ -1331,9 +1334,23 @@ export function TranslationFilesTab({
                       />
                     </td>
                     <td className="min-w-0 px-1.5 py-1.5 align-top">
-                      <div className="truncate font-mono text-[11px] text-slate-800" title={file.sourcePath}>
-                        {file.sourcePath}
-                      </div>
+                      {file.activeItem ? (
+                        <button
+                          type="button"
+                          data-testid={`translation-file-open-review-${file.id}`}
+                          onClick={() => {
+                            if (file.activeItem) onOpenReview(file.activeItem.id);
+                          }}
+                          title={t('translation.files.openReview')}
+                          className="block w-full truncate rounded-sm text-left font-mono text-[11px] font-medium text-slate-800 transition-colors hover:text-blue-700 hover:underline hover:underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                        >
+                          {file.sourcePath}
+                        </button>
+                      ) : (
+                        <div className="truncate font-mono text-[11px] text-slate-800" title={file.sourcePath}>
+                          {file.sourcePath}
+                        </div>
+                      )}
                       {file.targetPath !== file.sourcePath ? (
                         <div
                           className="truncate font-mono text-[10.5px] text-slate-400"

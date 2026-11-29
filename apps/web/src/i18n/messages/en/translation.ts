@@ -479,7 +479,6 @@ export const enTranslation = {
   'translation.review.filterEdited': 'Edited',
   'translation.review.filterLabel': 'Filter blocks',
   'translation.review.filterEmpty': 'No block matches this filter.',
-  'translation.review.showTags': 'Show tags',
   'translation.review.targetOnTop': 'Target on top',
   'translation.review.sourceOnTop': 'Source on top',
   'translation.review.primaryTarget': 'Primary: target',

@@ -15,6 +15,7 @@ import type {
 } from '@dita/core';
 import type { CompositeMapTreeNode, MapBufferState } from '../../map-tree/map-tree-utils';
 import type { OutlineDensity } from '../../editor/outline/outline-model.js';
+import type { TagDisplayMode } from '../../editor/visual/tag-display-mode.js';
 import type {
   WorkspaceDiagnostic,
   WorkspaceDitavalSummary,
@@ -26,7 +27,8 @@ import type {
 } from '../../services/workspace-api';
 
 export type EditorViewMode = 'visual' | 'split' | 'source';
-export type TagDisplayMode = 'none' | 'tags' | 'full';
+/** Shared with the visual editor and (later) read-only review surfaces via `tag-display-mode.ts`. */
+export type { TagDisplayMode };
 /** `auto` follows each document's DOCTYPE, otherwise the task content model is forced. */
 export type { TaskContentModelSetting };
 export type LeftSidebarTab = 'map' | 'files' | 'git' | 'assignments';
@@ -288,8 +290,16 @@ export interface EditorWorkbenchState {
   /**
    * Updates the tag display mode. `scope` picks which adaptive slot is written; omitting it writes
    * both (legacy behaviour) so older call sites keep working.
+   *
+   * Read-only review surfaces (e.g. the bilingual translation review page) pass
+   * `{ silent: true }` so they do not announce a status message the user never asked for in the
+   * editor — the preference is still persisted and applied.
    */
-  setTagDisplayMode: (mode: TagDisplayMode, scope?: 'readOnly' | 'edit') => void;
+  setTagDisplayMode: (
+    mode: TagDisplayMode,
+    scope?: 'readOnly' | 'edit',
+    options?: { silent?: boolean },
+  ) => void;
   setTaskModelSetting: (setting: TaskContentModelSetting) => void;
 
   // Map Tree actions

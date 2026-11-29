@@ -691,6 +691,20 @@ describe('TranslationCenterPage', () => {
     expect(within(tab).getByText(translate('translation.scope.guidance.assets'))).toBeTruthy();
   });
 
+  it('opens the bilingual review center by clicking the file path', async () => {
+    installFetch(baseHandler);
+    renderCenter();
+
+    const tab = await screen.findByTestId('translation-files-tab');
+    const path = await within(tab).findByTestId('translation-file-open-review-f-1');
+    expect(path.textContent).toBe(SOURCE_PATH);
+
+    fireEvent.click(path);
+    await waitFor(() =>
+      expect(window.location.pathname).toContain('/translation/review/item-1'),
+    );
+  });
+
   it('scans incremental changes and reports the summary', async () => {
     const calls = installFetch(baseHandler);
     renderCenter();

@@ -1263,14 +1263,36 @@
   position: relative;
   width: 100%;
   max-width: 48rem;
-  padding: 1.5rem 0 5rem;
+  /* Room for the hover-only gutter (status dots or tag chip) to sit outside the text column. */
+  padding: 1.5rem 0 5rem 5rem;
+}
+
+/* Outline containers rebuilt from `structuralPath`: keep them rhythmically invisible. */
+.review-reading__group {
+  display: block;
+}
+
+.review-reading__group--section {
+  margin: 1.1rem 0 0.15rem;
+}
+
+.review-reading__group--example {
+  margin: 0.9rem 0;
+}
+
+.review-reading__group--note,
+.review-reading__group--lq {
+  margin: 0.55rem 0;
+  border-left: 3px solid #bfdbfe;
+  border-radius: 0 6px 6px 0;
+  background: #f8fbff;
+  padding: 0.4rem 0.65rem;
 }
 
 .review-reading__block {
   position: relative;
-  display: flex;
-  gap: 0.75rem;
-  padding: 0.45rem 0;
+  display: block;
+  padding: 0.28rem 0;
   border-radius: 6px;
 }
 
@@ -1278,29 +1300,203 @@
   background: #fbfdff;
 }
 
+/* Read-only pages print the block once; the list bullet / step number owns its own marker. */
+.review-reading .review-prose + .review-prose {
+  margin-top: 0;
+}
+
+.review-reading .review-prose--li::before {
+  content: none;
+  margin: 0;
+}
+
 .review-reading__gutter {
-  width: 2.75rem;
-  flex-shrink: 0;
-  padding-top: 0.25rem;
+  position: absolute;
+  left: -4.4rem;
+  top: 0.5rem;
+  display: flex;
+  width: 4rem;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.2rem;
   opacity: 0;
   transition: opacity 120ms ease;
 }
 
-.review-reading__block:hover .review-reading__gutter,
-.review-reading__block:focus-within .review-reading__gutter {
+.review-reading__block:hover > .review-reading__gutter,
+.review-reading__block:focus-within > .review-reading__gutter {
   opacity: 1;
+}
+
+/* `标签` / `含属性` are structure-inspection modes: keep the block label readable, not hover-only. */
+.review-reading[data-tag-mode='tags'] .review-reading__gutter,
+.review-reading[data-tag-mode='full'] .review-reading__gutter {
+  opacity: 0.6;
+}
+
+.review-reading[data-tag-mode='tags'] .review-reading__gutter:hover,
+.review-reading[data-tag-mode='full'] .review-reading__gutter:hover {
+  opacity: 1;
+}
+
+/* `含属性` labels can be arbitrarily long; only that mode truncates, `标签` never hides a name. */
+.review-reading[data-tag-mode='full'] .review-reading__gutter .review-tag {
+  max-width: 4rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.review-reading__markers {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.review-reading__dot {
+  height: 5px;
+  width: 5px;
+  border-radius: 999px;
+  background: #cbd5e1;
+}
+
+.review-reading__dot--modified,
+.review-reading__dot--dirty {
+  background: #f59e0b;
+}
+
+.review-reading__dot--added {
+  background: #3b82f6;
+}
+
+.review-reading__dot--deleted {
+  background: #e11d48;
+}
+
+.review-reading__dot--error {
+  background: #e11d48;
+}
+
+.review-reading__dot--warning {
+  background: #f59e0b;
+}
+
+.review-reading__dot--protected {
+  background: #64748b;
 }
 
 .review-reading__body {
   min-width: 0;
-  flex: 1;
   cursor: text;
 }
 
-.review-reading__primary-prose {
-  font-size: 13.5px;
-  line-height: 1.8;
-  color: #1e293b;
+/* Lists and steps: real <ul>/<ol> nesting, marker drawn in the paragraph gutter. */
+.review-reading__list {
+  list-style: none;
+  margin: 0.15rem 0;
+  padding-left: 0;
+}
+
+.review-reading__list .review-reading__list {
+  padding-left: 1.1rem;
+}
+
+/* The marker and the hover gutter both anchor to the item itself, never to the reading column. */
+.review-reading__item {
+  position: relative;
+}
+
+.review-reading__list > .review-reading__item {
+  padding-left: 1.15rem;
+}
+
+.review-reading__list > .review-reading__item::before {
+  content: '•';
+  position: absolute;
+  left: 0.1rem;
+  top: 0.16rem;
+  color: #94a3b8;
+}
+
+.review-reading__list--ordered {
+  counter-reset: review-list-item;
+}
+
+.review-reading__list--ordered > .review-reading__item {
+  counter-increment: review-list-item;
+}
+
+.review-reading__list--ordered > .review-reading__item::before {
+  content: counter(review-list-item) '.';
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: #64748b;
+}
+
+.review-reading__list--steps > .review-reading__item::before {
+  content: counter(review-list-item) '.';
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: #2563eb;
+}
+
+.review-reading__dl {
+  margin: 0.3rem 0;
+}
+
+.review-reading__dl > dd.review-reading__block {
+  margin-left: 1.1rem;
+}
+
+/* Tables: real <table> alignment, one cell per `entry` segment. */
+.review-reading__table {
+  width: 100%;
+  margin: 0.6rem 0;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.review-reading__table-caption {
+  caption-side: top;
+  padding-bottom: 0.25rem;
+  text-align: left;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.review-reading__table td {
+  border: 1px solid #e2e8f0;
+  padding: 0.3rem 0.45rem;
+  vertical-align: top;
+}
+
+.review-reading__table tbody tr:nth-child(even) td {
+  background: #f8fafc;
+}
+
+.review-reading__table .review-reading__gutter {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .review-reading {
+    padding-left: 1.75rem;
+  }
+
+  .review-reading__gutter {
+    left: -1.7rem;
+    width: 1.5rem;
+  }
+
+  /* Narrow screens buy reading width back: the chip collapses to its first characters. */
+  .review-reading__gutter .review-tag {
+    max-width: 1.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .review-reading__list > .review-reading__item {
+    padding-left: 0.9rem;
+  }
 }
 
 .review-pinned {
@@ -1325,7 +1521,7 @@
 
 .review-hover-card {
   position: absolute;
-  left: 3.5rem;
+  left: 0;
   right: 0;
   z-index: 15;
   max-width: 40rem;

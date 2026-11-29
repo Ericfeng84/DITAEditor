@@ -12,7 +12,10 @@ import {
   cancelOverlayRefresh,
 } from '../internals.js';
 import type { EditorWorkbenchState, StoreGet, StoreSet, TagDisplayMode } from '../types.js';
-import { TAG_DISPLAY_MODE_STORAGE_KEYS, persistTagDisplayMode } from '../initial-state.js';
+import {
+  TAG_DISPLAY_MODE_STORAGE_KEYS,
+  persistTagDisplayMode,
+} from '../../../editor/visual/tag-display-mode.js';
 import type { StoreRuntime } from '../runtime.js';
 
 /** Workbench state slice: see `EditorWorkbenchState` in `../types.ts`. */
@@ -235,12 +238,16 @@ export function createEditorSyncSlice(
       return true;
     },
 
-    setTagDisplayMode(tagDisplayMode, scope) {
-      const labelMap: Record<TagDisplayMode, string> = {
-        none: t('status.tags.none'),
-        tags: t('status.tags.tags'),
-        full: t('status.tags.full'),
-      };
+    setTagDisplayMode(tagDisplayMode, scope, options) {
+      // Read-only review surfaces (e.g. the bilingual review page) pass `silent` so a toggle never
+      // overwrites the editor status bar with a message the user did not trigger there.
+      const labelMap: Record<TagDisplayMode, string> | null = options?.silent
+        ? null
+        : {
+            none: t('status.tags.none'),
+            tags: t('status.tags.tags'),
+            full: t('status.tags.full'),
+          };
       if (scope === 'readOnly' || scope === undefined) {
         persistTagDisplayMode(TAG_DISPLAY_MODE_STORAGE_KEYS.readOnly, tagDisplayMode);
       }
@@ -256,7 +263,7 @@ export function createEditorSyncSlice(
           : scope === 'edit'
             ? { editTagDisplayMode: tagDisplayMode }
             : { readOnlyTagDisplayMode: tagDisplayMode, editTagDisplayMode: tagDisplayMode }),
-        statusMessage: labelMap[tagDisplayMode],
+        ...(labelMap ? { statusMessage: labelMap[tagDisplayMode] } : {}),
       });
     },
 

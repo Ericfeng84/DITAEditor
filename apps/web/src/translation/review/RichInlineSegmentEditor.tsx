@@ -16,10 +16,19 @@ import { baseKeymap } from 'prosemirror-commands';
 import { history } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import { Fragment, Slice, type Node as PMNode } from 'prosemirror-model';
-import { EditorState } from 'prosemirror-state';
-import { EditorView, type NodeView } from 'prosemirror-view';
-import { ditaSchema, getPmNodeRawAttrs, getRawAttr, pmDocToXml, xmlToPmDoc } from '@dita/core';
-import type { MessageKey, MessageParams } from '../../i18n/index.js';
+import { EditorState, Plugin } from 'prosemirror-state';
+import { Decoration, DecorationSet, EditorView, type NodeView } from 'prosemirror-view';
+import {
+  ditaSchema,
+  getPmNodeRawAttrs,
+  getPmNodeTagName,
+  getRawAttr,
+  pmDocToXml,
+  xmlToPmDoc,
+} from '@dita/core';
+import type { TagDisplayMode } from '../../editor/visual/tag-display-mode.js';
+import { createOxygenTagDom } from '../../editor/visual/decorations/tag-dom.js';
+import { getCurrentLocale, type MessageKey, type MessageParams } from '../../i18n/index.js';
 import type { TranslationSegmentReviewView } from '../../services/translation-api.js';
 import {
   appendInlineSnippet,
@@ -50,7 +59,12 @@ export interface RichInlineSegmentEditorProps {
   /** Current draft inner XML (or bare attribute text). */
   value: string;
   onChange: (nextInnerXml: string) => void;
-  showTags: boolean;
+  /**
+   * Same three-state disclosure as the visual editor. `none` keeps the writing surface clean;
+   * `tags` / `full` paint Oxygen-style chevrons around every inline element, so the reviewer sees
+   * the markup they are editing exactly as the editor would show it.
+   */
+  tagMode: TagDisplayMode;
   missingTags: MissingInlineTag[];
   t: (key: MessageKey, params?: MessageParams) => string;
   insertRequest?: SegmentInsertRequest | null;
@@ -120,6 +134,61 @@ class InlineRefChipView implements NodeView {
 
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ */
+/* Tag chrome inside the one-block editor                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Oxygen-style chevrons around every inline element of the segment.
+ *
+ * The review editor is a single block, so the full editor decoration collector (conref overlays,
+ * gap inserters, profiling badges) is unnecessary — this just mirrors what `$tagMode` shows in the
+ * visual canvas, including attributes in `full` mode. The mode is read from a ref so switching it
+ * never remounts the view (which would drop the caret).
+ */
+function reviewTagDecorations(tagModeRef: { current: TagDisplayMode }): Plugin {
+  return new Plugin({
+    props: {
+      decorations(state) {
+        const tagMode = tagModeRef.current;
+        if (tagMode === 'none') return null;
+        const locale = getCurrentLocale();
+        const decorations: Decoration[] = [];
+        state.doc.descendants((node, pos) => {
+          if (!node.isInline || node.isText) return;
+          const tagName = getPmNodeTagName(node);
+          if (!tagName) return;
+          const rawAttrs = getPmNodeRawAttrs(node) ?? [];
+          const meta = {
+            isInlineTag: true,
+            isContainerStrip: false,
+            isSelected: false,
+            isUnknown: false,
+            onSelect: () => {},
+          };
+          decorations.push(
+            Decoration.widget(
+              pos + 1,
+              () => createOxygenTagDom('open', tagName, rawAttrs, tagMode, pos, meta, locale),
+              { side: -10, ignoreSelection: true },
+            ),
+          );
+          if (node.content.size > 0) {
+            decorations.push(
+              Decoration.widget(
+                pos + node.nodeSize - 1,
+                () => createOxygenTagDom('close', tagName, rawAttrs, tagMode, pos, meta, locale),
+                { side: 10, ignoreSelection: true },
+              ),
+            );
+          }
+        });
+        return DecorationSet.create(state.doc, decorations);
+      },
+    },
+  });
+}
+
 function inlineSliceFromXml(snippet: string): Slice | null {
   try {
     const { pmDoc } = xmlToPmDoc(`<p>${snippet}</p>`, { position: false });
@@ -151,7 +220,7 @@ export function RichInlineSegmentEditor({
   segment,
   value,
   onChange,
-  showTags,
+  tagMode,
   missingTags,
   t,
   insertRequest,
@@ -174,8 +243,10 @@ export function RichInlineSegmentEditor({
   const valueRef = useRef(value);
   const onChangeRef = useRef(onChange);
   const composingRef = useRef(false);
+  const tagModeRef = useRef<TagDisplayMode>(tagMode);
   valueRef.current = value;
   onChangeRef.current = onChange;
+  tagModeRef.current = tagMode;
 
   /* ---------------- visual mode: one-block ProseMirror editor ---------------- */
   useEffect(() => {
@@ -199,6 +270,7 @@ export function RichInlineSegmentEditor({
           'Shift-Enter': () => true,
         }),
         keymap(baseKeymap),
+        reviewTagDecorations(tagModeRef),
       ],
     });
     const view = new EditorView(host, {
@@ -246,6 +318,16 @@ export function RichInlineSegmentEditor({
     // Remounting happens per segment and per mode; keystrokes flow through `valueRef` instead.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, segment.segmentId]);
+
+  /**
+   * The decoration plugin reads `tagMode` from a ref, so a mode switch needs one meta-only
+   * transaction to repaint the chevrons. Remounting instead would throw away the caret.
+   */
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || mode !== 'visual') return;
+    view.dispatch(view.state.tr.setMeta('reviewTagModeRefresh', tagMode));
+  }, [tagMode, mode]);
 
   /* ---------------- external value sync (refine apply, tag insert) ---------------- */
   useEffect(() => {
@@ -379,7 +461,7 @@ export function RichInlineSegmentEditor({
       {showHint ? <p className="review-segment-editor__hint">{t(hintKey)}</p> : null}
 
       {mode === 'visual' ? (
-        <div ref={hostRef} className="review-segment-editor__host" data-show-tags={showTags} />
+        <div ref={hostRef} className="review-segment-editor__host" data-tag-mode={tagMode} />
       ) : (
         <textarea
           className="review-segment-editor__raw"

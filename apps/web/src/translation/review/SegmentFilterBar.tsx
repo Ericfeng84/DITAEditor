@@ -1,7 +1,8 @@
 /**
  * Segment filter pills plus the view-specific controls that belong next to them.
  */
-import { Tags } from 'lucide-react';
+import type { TagDisplayMode } from '../../editor/visual/tag-display-mode.js';
+import { TagModeSwitch } from '../../editor/visual/TagModeSwitch.js';
 import type { SegmentFilter, Translator, ReviewViewMode } from './review-shared.js';
 
 export interface SegmentFilterCounts {
@@ -15,12 +16,13 @@ export interface SegmentFilterBarProps {
   t: Translator;
   filter: SegmentFilter;
   counts: SegmentFilterCounts;
-  showTags: boolean;
+  /** Same three-state disclosure as the visual editor, bound to the read-only preference. */
+  tagMode: TagDisplayMode;
   viewMode: ReviewViewMode;
   order: 'targetTop' | 'sourceTop';
   primary: 'target' | 'source';
   onFilterChange: (filter: SegmentFilter) => void;
-  onToggleTags: () => void;
+  onTagModeChange: (mode: TagDisplayMode) => void;
   onOrderChange: (order: 'targetTop' | 'sourceTop') => void;
   onPrimaryChange: (primary: 'target' | 'source') => void;
 }
@@ -36,12 +38,12 @@ export function SegmentFilterBar({
   t,
   filter,
   counts,
-  showTags,
+  tagMode,
   viewMode,
   order,
   primary,
   onFilterChange,
-  onToggleTags,
+  onTagModeChange,
   onOrderChange,
   onPrimaryChange,
 }: SegmentFilterBarProps) {
@@ -64,16 +66,10 @@ export function SegmentFilterBar({
       </div>
 
       <div className="review-filter-group">
-        <button
-          type="button"
-          className="review-toggle"
-          data-testid="review-toggle-tags"
-          aria-pressed={showTags}
-          onClick={onToggleTags}
-        >
-          <Tags className="h-3 w-3" aria-hidden="true" />
-          {t('translation.review.showTags')}
-        </button>
+        {/* The XML diff owns its own raw view, so tag disclosure would be redundant there. */}
+        {viewMode === 'xmlDiff' ? null : (
+          <TagModeSwitch tagDisplayMode={tagMode} onChangeTagDisplayMode={onTagModeChange} />
+        )}
 
         {viewMode === 'stacked' ? (
           <div className="review-segmented review-segmented--sm" role="group">

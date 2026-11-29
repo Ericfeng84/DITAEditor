@@ -27,7 +27,7 @@ export function SegmentEditorPanel({
   initialRaw,
   t,
   drafts,
-  showTags,
+  tagMode,
   issues,
   editable,
   missingTagsFor,
@@ -77,7 +77,7 @@ export function SegmentEditorPanel({
         segment={segment}
         value={drafts[segmentId] ?? ''}
         onChange={(next) => onDraftChange(segmentId, next)}
-        showTags={showTags}
+        tagMode={tagMode}
         missingTags={missingTags}
         insertRequest={insertRequest}
         insertTagRequest={insertTagRequest}
@@ -220,7 +220,7 @@ export function SegmentEditorPanel({
           preview={refine.preview}
           instruction={refine.instruction}
           busy={refine.busy}
-          showTags={showTags}
+          tagMode={tagMode}
           onInstructionChange={onInstructionChange}
           onRun={onRunRefine}
           onApply={onApplyRefine}

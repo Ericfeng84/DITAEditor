@@ -27,7 +27,7 @@ export function SideBySideView(props: SideBySideViewProps) {
     dirtySegments,
     issues,
     editable,
-    showTags,
+    tagMode,
     editingSegmentId,
     rawRequestFor,
     onStartEditing,
@@ -76,9 +76,13 @@ export function SideBySideView(props: SideBySideViewProps) {
                 <span className="review-row-index" data-testid={`review-row-index-${segmentId}`}>
                   #{index + 1}
                 </span>
-                <span className="review-tag" data-testid={`review-tag-${segmentId}`}>
-                  {typography.tagLabel}
-                </span>
+                {/* Tag chrome follows the shared read-only mode; an attribute label is semantics,
+                    not chrome, so it survives `none` (a reviewer must know what is being edited). */}
+                {tagMode !== 'none' || segment.attributeName ? (
+                  <span className="review-tag" data-testid={`review-tag-${segmentId}`}>
+                    {typography.tagLabel}
+                  </span>
+                ) : null}
                 <span
                   className={`review-pill ${CHANGE_TONE[segment.changeKind] ?? CHANGE_TONE.modified}`}
                 >
@@ -104,7 +108,7 @@ export function SideBySideView(props: SideBySideViewProps) {
                   <DitaInlineRenderer
                     innerXml={extractInnerXml(segment.currSourceXml)}
                     glossaryHits={segment.glossaryHits}
-                    showTags={showTags}
+                    tagMode={tagMode}
                   />
                 </p>
                 {showPrevious ? (
@@ -202,7 +206,7 @@ export function SideBySideView(props: SideBySideViewProps) {
                   >
                     <DitaInlineRenderer
                       innerXml={draft}
-                      showTags={showTags}
+                      tagMode={tagMode}
                       emptyFallback={fragmentToPlainText(segment.proposedTargetText ?? '') || undefined}
                     />
                   </p>

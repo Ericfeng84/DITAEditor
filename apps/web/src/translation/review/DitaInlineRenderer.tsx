@@ -6,8 +6,12 @@
  * `<uicontrol>` looks like a button label, `<codeph>` like code, `<xref>` like a link, and a
  * `<keyword keyref="prod_name"/>` becomes a compact key chip (its full XML lives in the tooltip)
  * instead of raw tag noise.
+ *
+ * Tag disclosure follows the same three-state model as the visual editor (`none` / `tags` /
+ * `full`), so a reviewer who hid tag chrome in the read-only editor sees the same clean page here.
  */
 import { Fragment, type ElementType, type ReactNode } from 'react';
+import type { TagDisplayMode } from '../../editor/visual/tag-display-mode.js';
 import type { TranslationGlossaryHitView } from '../../services/translation-api.js';
 import {
   attributeValue,
@@ -57,7 +61,7 @@ export interface DitaInlineRendererProps {
   /** Inner XML of the block (`<p>` excluded) or a bare attribute text payload. */
   innerXml: string;
   /** Render compact `‹tag›` badges inside the text (review aid, off by default). */
-  showTags?: boolean;
+  tagMode?: TagDisplayMode;
   /** Glossary hits of this segment; matched source text is highlighted. */
   glossaryHits?: TranslationGlossaryHitView[];
   className?: string;
@@ -72,6 +76,24 @@ function tagBadge(label: string, key: string, tone: 'open' | 'close' | 'self' = 
       {label}
     </span>
   );
+}
+
+/** ` id="p-1" keyref="prod_name"` — attributes folded into the `full` tag badge. */
+function attributesLabel(node: DomNodeLike): string {
+  const attrs = Array.from(node.attributes ?? []);
+  if (attrs.length === 0) return '';
+  return attrs
+    .map((attr) => {
+      const value = attr.value.length > 24 ? `${attr.value.slice(0, 21)}…` : attr.value;
+      return ` ${attr.name}="${value}"`;
+    })
+    .join('');
+}
+
+/** `tags` prints `<tag>`, `full` prints `<tag attr="…">`; the closing badge never carries attrs. */
+function openTagLabel(node: DomNodeLike, tagMode: TagDisplayMode): string {
+  const tag = elementName(node);
+  return tagMode === 'full' ? `<${tag}${attributesLabel(node)}>` : `<${tag}>`;
 }
 
 function escapeRegExp(value: string): string {
@@ -119,7 +141,7 @@ function renderText(
 
 function renderChildren(
   node: DomNodeLike,
-  context: { showTags: boolean; hits?: TranslationGlossaryHitView[]; key: string },
+  context: { tagMode: TagDisplayMode; hits?: TranslationGlossaryHitView[]; key: string },
 ): ReactNode[] {
   const children: ReactNode[] = [];
   const raw = Array.from(node.childNodes ?? []);
@@ -132,15 +154,16 @@ function renderChildren(
 function renderElement(
   node: DomNodeLike,
   key: string,
-  context: { showTags: boolean; hits?: TranslationGlossaryHitView[] },
+  context: { tagMode: TagDisplayMode; hits?: TranslationGlossaryHitView[] },
 ): ReactNode {
   const tag = elementName(node);
-  const showTags = context.showTags;
+  const tagMode = context.tagMode;
   const children = renderChildren(node, { ...context, key });
   const hasChildren = Array.from(node.childNodes ?? []).length > 0;
   const xml = serializeNode(node);
-  const open = showTags ? tagBadge(`<${tag}>`, `${key}-open`) : null;
-  const close = showTags && hasChildren ? tagBadge(`</${tag}>`, `${key}-close`, 'close') : null;
+  const open = tagMode === 'none' ? null : tagBadge(openTagLabel(node, tagMode), `${key}-open`);
+  const close =
+    tagMode !== 'none' && hasChildren ? tagBadge(`</${tag}>`, `${key}-close`, 'close') : null;
   const withBadges = (element: ReactNode): ReactNode => (
     <Fragment key={key}>
       {open}
@@ -204,16 +227,16 @@ function renderElement(
 function renderNode(
   node: DomNodeLike,
   key: string,
-  context: { showTags: boolean; hits?: TranslationGlossaryHitView[] },
+  context: { tagMode: TagDisplayMode; hits?: TranslationGlossaryHitView[] },
 ): ReactNode {
   switch (node.nodeType) {
     case TEXT_NODE:
     case CDATA_NODE:
       return renderText(nodeValue(node), context.hits, key);
     case COMMENT_NODE:
-      return context.showTags ? tagBadge('<!-- -->', key, 'self') : null;
+      return context.tagMode === 'none' ? null : tagBadge('<!-- -->', key, 'self');
     case PROCESSING_INSTRUCTION_NODE:
-      return context.showTags ? tagBadge(`<?${node.nodeName}?>`, key, 'self') : null;
+      return context.tagMode === 'none' ? null : tagBadge(`<?${node.nodeName}?>`, key, 'self');
     case ELEMENT_NODE:
       return renderElement(node, key, context);
     default:
@@ -223,7 +246,7 @@ function renderNode(
 
 export function DitaInlineRenderer({
   innerXml,
-  showTags = false,
+  tagMode = 'none',
   glossaryHits,
   className,
   emptyFallback = '—',
@@ -255,7 +278,7 @@ export function DitaInlineRenderer({
   }
   return (
     <span className={classes} data-testid={testId}>
-      {nodes.map((node, index) => renderNode(node, `n${index}`, { showTags, hits: glossaryHits }))}
+      {nodes.map((node, index) => renderNode(node, `n${index}`, { tagMode, hits: glossaryHits }))}
     </span>
   );
 }

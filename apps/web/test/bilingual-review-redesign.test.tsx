@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { t as translate } from '../src/i18n/index.js';
 import { useLocaleStore } from '../src/i18n/index.js';
 import { useGitStore } from '../src/store/git-store';
+import { useEditorStore } from '../src/store/editor-store';
 import { useTranslationStore } from '../src/store/translation-store.js';
 import type {
   TranslationAiReviewReport,
@@ -245,6 +246,52 @@ function makeReview(overrides: Partial<TranslationReviewPayload> = {}): Translat
   };
 }
 
+/**
+ * A concept + task slice with real containers: the flat segment list only carries `structuralPath`,
+ * so this fixture is the one that proves the immersive view rebuilds `<ul>`, `<ol>` steps and `<h1>`.
+ */
+function readingOutlineReview(): TranslationReviewPayload {
+  const segment = (
+    segmentId: string,
+    elementTag: string,
+    structuralPath: string,
+    source: string,
+    target: string,
+  ): TranslationSegmentReviewView => ({
+    ...inlineSegment(),
+    segmentId,
+    elementTag,
+    elementId: null,
+    structuralPath,
+    changeKind: 'unchanged',
+    protected: false,
+    protectedReason: null,
+    currSourceXml: source,
+    sourceText: fragmentToPlainText(source),
+    prevSourceText: null,
+    prevTargetText: null,
+    proposedTargetXml: target,
+    proposedTargetText: fragmentToPlainText(target),
+    glossaryHits: [],
+    qaIssues: [],
+  });
+
+  return {
+    ...makeReview(),
+    sourceXml: '',
+    targetBaselineXml: null,
+    proposedXml: '<concept><title>网关设置</title></concept>',
+    segments: [
+      segment('seg-title', 'title', '/concept[0]/title[0]', '<title>Gateway setup</title>', '<title>网关设置</title>'),
+      segment('seg-li-1', 'p', '/concept[0]/conbody[0]/ul[0]/li[0]/p[0]', '<p>Stop the gateway.</p>', '<p>停止网关。</p>'),
+      segment('seg-li-2', 'p', '/concept[0]/conbody[0]/ul[0]/li[1]/p[0]', '<p>Start the gateway.</p>', '<p>启动网关。</p>'),
+      segment('seg-cmd', 'cmd', '/task[0]/taskbody[0]/steps[0]/step[0]/cmd[0]', '<cmd>Run the check.</cmd>', '<cmd>运行检查。</cmd>'),
+    ],
+    glossary: [],
+    qaReport: { issues: [], errorCount: 0, warningCount: 0, checkedSegments: 4 },
+  };
+}
+
 /* -------------------------------------------------------------------------- */
 /* fetch harness                                                               */
 /* -------------------------------------------------------------------------- */
@@ -351,6 +398,13 @@ beforeEach(() => {
   useLocaleStore.setState({ locale: 'en' });
   useTranslationStore.getState().reset();
   useGitStore.setState({ identity: IDENTITY, currentUser: USER });
+  // The review page shares the editor's persisted read-only tag mode: reset the in-memory slot so
+  // one test toggling it never leaks into the next one.
+  useEditorStore.setState({
+    tagDisplayMode: 'tags',
+    editTagDisplayMode: 'tags',
+    readOnlyTagDisplayMode: 'none',
+  });
   window.history.replaceState(null, '', '/');
   window.localStorage.clear();
 });
@@ -491,11 +545,11 @@ describe('DitaInlineRenderer', () => {
     expect(container.textContent).toBe('prod_name');
   });
 
-  it('shows compact inline tag badges only when showTags is on', () => {
+  it('shows compact inline tag badges only when tagMode is on', () => {
     const { container, rerender } = render(<DitaInlineRenderer innerXml={INLINE_TARGET_INNER} />);
     expect(container.querySelectorAll('.review-inline-tag')).toHaveLength(0);
 
-    rerender(<DitaInlineRenderer innerXml={INLINE_TARGET_INNER} showTags />);
+    rerender(<DitaInlineRenderer innerXml={INLINE_TARGET_INNER} tagMode="tags" />);
     const badges = [...container.querySelectorAll('.review-inline-tag')].map(
       (node) => node.textContent,
     );
@@ -503,6 +557,16 @@ describe('DitaInlineRenderer', () => {
     expect(badges).toContain('</b>');
     expect(badges).toContain('<xref>');
     expect(container.querySelectorAll('b')).toHaveLength(1);
+
+    // `full` folds the attributes into the opening badge, exactly like the visual editor.
+    rerender(<DitaInlineRenderer innerXml={INLINE_TARGET_INNER} tagMode="full" />);
+    const fullBadges = [...container.querySelectorAll('.review-inline-tag')].map(
+      (node) => node.textContent,
+    );
+    expect(fullBadges).toContain('<keyword keyref="prod_name">');
+    expect(
+      fullBadges.some((badge) => /^<xref href="[^"]*" scope="local" format="dita">$/.test(badge ?? '')),
+    ).toBe(true);
   });
 
   it('highlights glossary source matches and degrades malformed XML to readable text', () => {
@@ -525,9 +589,11 @@ describe('DitaInlineRenderer', () => {
 function EditorHarness({
   segment,
   initialValue,
+  tagMode = 'none',
 }: {
   segment: TranslationSegmentReviewView;
   initialValue: string;
+  tagMode?: 'none' | 'tags' | 'full';
 }) {
   const [value, setValue] = useState(initialValue);
   const [request, setRequest] = useState<{ segmentId: string; text: string; nonce: number } | null>(
@@ -550,7 +616,7 @@ function EditorHarness({
         segment={segment}
         value={value}
         onChange={setValue}
-        showTags={false}
+        tagMode={tagMode}
         missingTags={missingTags}
         t={translate}
         insertRequest={request}
@@ -665,6 +731,24 @@ describe('RichInlineSegmentEditor', () => {
     expect(protectedRaw.readOnly).toBe(true);
     expect(protectedRaw.value).toBe('keep me');
   });
+
+  it('paints Oxygen chevrons inside the segment editor only when tagMode is on', async () => {
+    const segment = inlineSegment();
+    const { rerender } = render(<EditorHarness segment={segment} initialValue={INLINE_TARGET_INNER} />);
+    await screen.findByTestId('review-segment-editor-seg-inline');
+    expect(document.querySelectorAll('.review-segment-editor__host .dita-ox-tag')).toHaveLength(0);
+
+    // Same component instance: the mode switch must repaint decorations, not remount the view.
+    rerender(<EditorHarness segment={segment} initialValue={INLINE_TARGET_INNER} tagMode="tags" />);
+    await waitFor(() =>
+      expect(
+        document.querySelectorAll('.review-segment-editor__host .dita-ox-tag').length,
+      ).toBeGreaterThan(0),
+    );
+    expect(document.querySelector('.review-segment-editor__host .dita-ox-name')?.textContent).toBe(
+      'b',
+    );
+  });
 });
 
 /* -------------------------------------------------------------------------- */
@@ -731,6 +815,35 @@ describe('BilingualReviewPage views', () => {
     // Primary language toggle: the document becomes the source text.
     fireEvent.click(screen.getByTestId('review-primary-source'));
     expect(within(screen.getByTestId('review-row-seg-inline')).getByTestId('review-source-seg-inline')).toBeTruthy();
+  });
+
+  it('reads the immersive view as a real document outline without tag chrome', async () => {
+    installFetch(reviewHandler({ review: () => readingOutlineReview() }));
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+
+    fireEvent.click(screen.getByTestId('review-view-hoverReading'));
+    const view = screen.getByTestId('review-hover-view');
+
+    // `<title>` becomes a heading, `<ul>/<li>` a real list, `<steps>/<step>/cmd` a real <ol>.
+    expect(view.querySelector('h2')?.textContent).toBe('网关设置');
+    const list = view.querySelector('ul.review-reading__list');
+    expect(list).not.toBeNull();
+    expect(list?.querySelectorAll(':scope > li')).toHaveLength(2);
+    expect(list?.querySelectorAll(':scope > li')[0]?.textContent).toContain('停止网关');
+    expect(view.querySelector('ol.review-reading__list--steps li')).not.toBeNull();
+    expect(view.querySelectorAll('ol.review-reading__list--steps li')).toHaveLength(1);
+
+    // Default `none`: no gutter tag chips anywhere in the reading surface.
+    expect(view.querySelectorAll('.review-tag')).toHaveLength(0);
+
+    // Opting into `tags` restores the gutter chip without changing the document structure.
+    const select = screen.getByRole('combobox', {
+      name: translate('visual.tagModeGroupAria'),
+    }) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: 'tags' } });
+    expect(view.querySelectorAll('.review-tag').length).toBeGreaterThan(0);
+    expect(view.querySelector('ul.review-reading__list')).not.toBeNull();
   });
 
   it('keeps the XML diff read-only baseline beside an editable proposal', async () => {
@@ -1030,16 +1143,23 @@ describe('BilingualReviewPage apply, check-in & filters', () => {
     expect(screen.getByTestId('review-filter-empty')).toBeTruthy();
   });
 
-  it('toggles compact inline tags across every block from the filter bar', async () => {
+  it('discloses compact inline tags from the shared read-only tag-mode switch', async () => {
     installFetch(reviewHandler());
     renderReview();
     await screen.findByTestId('bilingual-review-page');
 
     expect(document.querySelectorAll('.review-inline-tag')).toHaveLength(0);
-    const toggle = screen.getByTestId('review-toggle-tags');
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    const select = screen.getByRole('combobox', {
+      name: translate('visual.tagModeGroupAria'),
+    }) as HTMLSelectElement;
+    expect(select.value).toBe('none');
+
+    fireEvent.change(select, { target: { value: 'tags' } });
+    expect(select.value).toBe('tags');
     expect(document.querySelectorAll('.review-inline-tag').length).toBeGreaterThan(0);
+    // The review surface writes the editor's *read-only* slot, so both views share one preference.
+    expect(useEditorStore.getState().readOnlyTagDisplayMode).toBe('tags');
+    expect(window.localStorage.getItem('ditaeditor.tagDisplayMode.readOnly')).toBe('tags');
   });
 });
 
