@@ -31,6 +31,8 @@ The benefits are verifiable: a translation opens in the normal editor, validates
 
 Matching tries `element_id`, structural path, content hash and tag LCS in that order. `navtitle` and map-root `title` attributes are translatable segments too; `keydef` maps are flagged "needs human review" because key definitions often drive global wording.
 
+Since v1.9.0 the Map / Bookmap fingerprint also carries a **structural signature**: adding or reordering `<topicref>`, changing `href` / `keydef` / `reltable` or profiling attributes no longer counts as a metadata-only change but lands in the "document content" queue. Structural-only edits reuse every existing translation (0 AI tokens) and build the target map from the new source map as a lossless skeleton, then go through review and check-in as usual; check-in watermarks stay pinned to the committed source and stale proposals are cancelled automatically.
+
 Images and assets are not sent to the model: SVGs and bitmaps can reuse the source file directly. If an image contains interface text, replace it with a localized version in the target editor; later source-image updates will not overwrite your local version.
 
 ## The AI translation queue

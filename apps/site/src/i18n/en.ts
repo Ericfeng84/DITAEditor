@@ -43,7 +43,7 @@ export const en: typeof zh = {
     stats: [
       { value: '100%', label: 'Formatting survives every edit' },
       { value: '0', label: 'Clients to install' },
-      { value: '1351', label: 'Automated tests' },
+      { value: '1455', label: 'Automated tests' },
       { value: '2', label: 'Bilingual UI' },
     ],
     showcaseLabel: 'The real workbench',
@@ -381,6 +381,6 @@ export const en: typeof zh = {
     loading: 'Loading…',
     error: 'Something went wrong',
     external: 'Opens in a new tab',
-    version: 'v1.8.0',
+    version: 'v1.9.0',
   },
 };

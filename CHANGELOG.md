@@ -3,6 +3,40 @@
 DITAEditor 的重要变更记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.9.0] — 2026-11-29
+
+Phase 17 把 **Map 文件纳入显式签出 / 签入闭环**，并修复翻译中心对 **Map 结构变更的漏检、水印污染与僵尸提案回弹**。左侧 Map 树、Root Map 切换器、子 Map 右键菜单、文件树与 Map 概览文档栏现在都能直接检出与签入；`@dita/core` 新增 `computeMapStructuralSignature()`，让新增 `<topicref>`、重排、改 `href` / `keydef` / 条件属性等纯结构编辑不再被误判为「仅元数据变更」，并可用 0 个 AI token 生成含新结构的译文骨架。翻译流水线同时改为并发执行，并在单个 JVM 中完成整批 DITA-OT 严格校验。全仓测试 1455 项通过（1 项跳过；`@dita/core` 321 / `@dita/web` 739 / `@dita/api` 345 / `@dita/site` 30 / `@dita/desktop` 20）。
+
+### Added
+
+- **Phase 17：Map 文件显式签出 / 签入闭环**（详见 [phase17-map-checkout-and-translation-sync.md](docs/plans/phase17-map-checkout-and-translation-sync.md)）：
+  - `MapTreePanel` 顶栏新增当前根 Map 的紧凑锁状态条（检出 / 签入 / 取消检出 / 释放锁 / Admin 强制解锁），并透传 `locks` / `currentUser` / `dirtyPaths` 给 `RootMapSwitcher`（每个 Map 显示己方绿锁 / 他人红锁与脏状态圆点）与 `MapNodeContextMenu`（`mapref` 子 Map 的锁操作分区）。
+  - `FileExplorerPanel` 在 `.ditamap` / `.dita` 条目旁显示轻量锁徽标与 `describeLock()` tooltip；`MapOverviewPane` 在概览模式复用顶部文档栏的 `LockStatusBar` + `SaveControls`，未检出时标题输入框只读并引导检出。
+  - `App.tsx` 的 `activeLockDirty` 同时纳入磁盘 `dirtyPathSet` 与内存脏缓冲 `dirtyPaths`，`showDocumentBar` 改由 `!showTopicVisual` 判定，并抽出 `handleCheckoutPath` / `handleReleasePath` / `handleCancelCheckoutPath` / `handleForceUnlockPath` / `handleOpenCheckinForPath` 供三处入口复用。
+- **Map 结构指纹与 0-token 骨架同步（`@dita/core`）**：`computeMapStructuralSignature()` 递归记录结构元素拓扑与 `href` / `keys` / `keyref` / `format` / `scope` / `toc` / `chunk` 与条件属性等白名单属性，跳过 `topicmeta` / `bookmeta`、注释、PI、排版空白与 `rev` / `id` / `xml:lang` 等编辑元数据；`computeTranslatableDocumentFingerprint()` 将其并入 Map 文档指纹，纯结构变更据此标记为 `outdated` 并可经 `planIncrementalTranslation()` 复用全部未变文本段（0 AI token）后由新 `S1` 骨架生成 `T1`。
+- **翻译流水线并发原语**：`@dita/api/src/modules/translation/concurrency.ts` 新增零依赖、可中断的 `AsyncSemaphore` 与 `mapWithConcurrency`；翻译队列 worker 默认并发 4（上限 12），文件内按 8k 字符分批，独立 AI 审校按 12k 字符分批，共享同一个 LLM 并发信号量。
+- **单 JVM 批量 DITA-OT 校验**：`TranslationDitaOtValidator` 改为硬链接优先的分级暂存（`DraftService.cloneTree` 先 unlink 再 link），用合成 wrapper map 在一次 DITA-OT 调用中校验整批文件（默认 `--format=dita`），支持并行修复、定向确认、`.bookmap`，并跳过 `.ditaval`。
+- **重命名迁移与扫描水位分列**：新增 `POST /api/translation/links/:linkId/resolve-renamed`，经个人草稿层把已翻译的 XML / 二进制文件从 `renamedFromPath` 迁到新路径（纯重命名、仅元数据重命名与内容已改三种情形分别处理，纯重命名原子签入）；`translation_links.last_scanned_source_commit`（幂等 SQLite 迁移）取代按文件 `last_source_commit` 的众数推断，避免已解决的重命名回弹。
+- **`POST /api/git/commit` 下游重扫**：Git 面板直接提交后同样触发 `onCheckin` 回调，与 `POST /api/locks/checkin` 行为一致。
+
+### Changed
+
+- **新建目标语言不再复制未翻译的源根 Map**：根 Map 从「未翻译」状态进入翻译、审校与签入链路，避免目标语言一开始就带一份源语言结构。
+- **配置与结构 scope**：重命名为「配置与结构 / Config & structure」并带待处理徽标，批量「同步并签入」把 `.ditaval` 行路由到 `syncPassthrough`；`draftOwner.op` 暴露后暂存的删除 / 重命名不再从该 scope 消失。
+- **翻译队列错误展示**：`TranslationQueueTab` 区分致命失败与非致命警告，详情区可折叠可滚动，并补齐中英文案。
+- **签入水印严格对齐**：`onTargetCheckinCommitted()` 按 `item.sourceCommit` 对应的源 blob 写入 `lastSourceBlobHash`（不再用 `HEAD` blob），同一路径多条 `approved_draft` 按 `updatedAt` 取最新，`lastSourceCommit` / `lastSourceTranslatableHash` 始终停留在被签入的源提交。
+
+### Fixed
+
+- **Map 结构编辑不再被吞掉**：新增不带 `navtitle` 的 `<topicref>`、增删 / 重排 / 嵌套结构节点、修改 `href` / `keydef` / `reltable` / 条件属性都会改变指纹并落入待翻译列表，而不是被标成 `outdated_metadata_only` 后「标记已同步」。
+- **水印不再被 `HEAD` 污染**：上游在译文生成后提交新变更时，签入旧提案会把状态立即置为 `outdated`（或仅元数据变更时的 `outdated_metadata_only`），不会永久假 `synced`。
+- **僵尸提案不再回弹**：`enqueueJob()` 在同一事务内作废同文件旧的 `ready_for_review` / `in_review` 项，签入后清理残留项；`scanLink()` 仅自动作废**未经人工编辑**且源已变更的 `ready_for_review`，保留 `in_review` 与 `approved_draft`。
+- **存量数据库平滑升级**：源 blob 未变且判定为 `synced` 时顺带刷新 `lastSourceTranslatableHash`，旧格式指纹不会误报 `outdated`。
+- **`parseSnippet()` 保留唯一行内子元素**：`<dt>` / `<stentry>` 中仅含 `<codeph>` 等行内子元素时逐字保留，不再剥离或产生多余警告。
+- **`.ditaval` 透传过滤器随目标手册初始化**，`markSynced()` 在目标 `HEAD` 缺文件时返回 `400 translation.markSyncedTargetMissing`，未翻译的 `.ditaval` 行不再携带 `mark_synced`。
+- **内置示例项目彻底只读**：`samples/demo-dita-project` 首次启动拷贝到 `<DITA_IMPORTS_DIR>/demo-dita-project` 后作为可编辑内置手册，旧版本指向模板的手册行改指副本（保留手册 ID / 锁 / 草稿 / 指派），编辑不再污染仓库 `git status`。
+- **数据目录被删 / 恢复后不再静默发散**：`openDatabase()` 记录文件身份，15 秒看门狗发现 inode/dev 变化即输出醒目错误提示重启 API，避免继续使用已 unlink 的旧数据库显示幽灵锁与草稿。
+
 ## [1.8.0] — 2026-11-28
 
 Phase 16 交付**成对翻译与双语审校**：目标语言不再是一张译文表，而是一本拥有独立仓库、分支、锁、草稿层与发布主题的真实手册。新增语言血缘、按 Git 差异的增量扫描、`S0 × S1 × T0` 段落级复用、AI 翻译队列、四视图双语审校、实时术语 / QA、全局与手册术语库，以及审校稿到目标草稿层的签入闭环。官网同步升级为「十个能力」，新增成对翻译文档与真实界面截图。全仓测试 1351 项通过（1 项跳过；`@dita/core` 309 / `@dita/web` 696 / `@dita/api` 296 / `@dita/site` 30 / `@dita/desktop` 20）。

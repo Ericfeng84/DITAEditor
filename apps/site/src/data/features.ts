@@ -315,14 +315,14 @@ export const QUICK_START_TABS: readonly QuickStartTab[] = [
     labelKey: 'docker',
     language: 'bash',
     code: `# 1. Build the single container (Node 22 + JRE 21 + DITA-OT 4.2.1 + Noto CJK)
-docker build -t ditaeditor:1.8.0 .
+docker build -t ditaeditor:1.9.0 .
 
 # 2. Run it with a persistent data volume
 docker run -d --name ditaeditor \\
   -p 3001:3001 \\
   -v dita_data:/data \\
   -e PORT=3001 \\
-  ditaeditor:1.8.0
+  ditaeditor:1.9.0
 
 # 3. Open the workbench
 open http://localhost:3001`,
@@ -355,7 +355,7 @@ DEEPSEEK_MODEL=deepseek-chat \\
 DITA_PUBLISH_CONCURRENCY=1 \\
 docker run -d -p 3001:3001 -v dita_data:/data \\
   -e DEEPSEEK_API_KEY -e DEEPSEEK_BASE_URL -e DEEPSEEK_MODEL \\
-  ditaeditor:1.8.0
+  ditaeditor:1.9.0
 
 # Or configure it in the UI (admin only)
 # Settings → AI 配置 → provider / baseURL / model / apiKey

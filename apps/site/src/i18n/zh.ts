@@ -40,7 +40,7 @@ export const zh = {
     stats: [
       { value: '100%', label: '改完格式一字不丢' },
       { value: '0', label: '需要安装的客户端' },
-      { value: '1351', label: '自动化测试守护' },
+      { value: '1455', label: '自动化测试守护' },
       { value: '2', label: '中英双语界面' },
     ],
     showcaseLabel: '工作台实景',
@@ -378,6 +378,6 @@ export const zh = {
     loading: '加载中…',
     error: '出了点问题',
     external: '在新标签页打开',
-    version: 'v1.8.0',
+    version: 'v1.9.0',
   },
 };
