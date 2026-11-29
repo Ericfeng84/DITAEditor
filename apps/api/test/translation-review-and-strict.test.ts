@@ -101,6 +101,8 @@ function makeFixture(): Fixture {
 interface AppOptions {
   aiModelFactory?: AiModelFactory;
   strictValidator?: typeof import('../src/modules/validate/strict-validator.js').validateStrict;
+  /** Phase 16 Stage 4: item-level fan-out (defaults to 1 in these tests). */
+  translationConcurrency?: number;
 }
 
 function createApp(fixture: Fixture, options: AppOptions = {}) {
@@ -112,7 +114,7 @@ function createApp(fixture: Fixture, options: AppOptions = {}) {
     worktreesRootDir: fixture.worktreesRootDir,
     publishRootDir: fixture.publishRootDir,
     publishConcurrency: 1,
-    translationConcurrency: 1,
+    translationConcurrency: options.translationConcurrency ?? 1,
     ...(options.aiModelFactory ? { aiModelFactory: options.aiModelFactory } : {}),
     ...(options.strictValidator ? { translationStrictValidator: options.strictValidator } : {}),
     logger: false,
@@ -499,6 +501,8 @@ interface StrictCall {
   workDir: string;
   paths: string[];
   processingMode: string;
+  rootMapPath: string | null;
+  transtype: string;
 }
 
 function strictRuntime(): StrictValidationResult['runtime'] {
@@ -542,6 +546,8 @@ function scriptedStrict(handler: StrictHandler): {
       workDir: input.workDir,
       paths: [...input.paths],
       processingMode: input.processingMode ?? 'strict',
+      rootMapPath: input.rootMapPath ?? null,
+      transtype: input.transtype ?? 'html5',
     });
     return await handler(input);
   }) as typeof import('../src/modules/validate/strict-validator.js').validateStrict;
@@ -987,8 +993,15 @@ describe('Phase 16 — job-level DITA-OT strict validation', () => {
     // strict → lax (2 files, one broken) → mandatory strict confirmation.
     expect(strict.calls.map((call) => call.processingMode)).toEqual(['strict', 'lax', 'strict']);
     expect(strict.calls[0]?.paths.sort()).toEqual([CONCEPT, TASK].sort());
-    // One batch call for the whole job, not one per file.
+    // One batch call for the whole job, not one per file: both topics are wrapped by one synthetic
+    // map so DITA-OT starts a single JVM (and skips the HTML5 pipeline via `dita`).
     expect(strict.calls[0]?.paths).toHaveLength(2);
+    expect(strict.calls[0]?.rootMapPath).toBe('.ditaeditor-batch-validate.ditamap');
+    expect(strict.calls[0]?.transtype).toBe('dita');
+    expect(strict.calls[1]?.rootMapPath).toBe('.ditaeditor-batch-validate.ditamap');
+    // Only the repaired topic is confirmed, not the whole batch.
+    expect(strict.calls[2]?.paths).toEqual([TASK]);
+    expect(strict.calls[2]?.rootMapPath).toBe('.ditaeditor-batch-confirm.ditamap');
 
     // Every run happened in an isolated staging tree that no longer exists.
     const sourceRoot = source.rootDir;
@@ -1148,5 +1161,258 @@ describe('Phase 16 — qaStrict gate and per-item strict validation', () => {
     };
     expect(appliedBody.skippedInvalid).toHaveLength(0);
     expect(appliedBody.applied.map((entry) => entry.itemId)).toEqual([item.id]);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* 6. Parallelism budgets (performance regressions)                            */
+/* -------------------------------------------------------------------------- */
+
+/** A topic whose segments are long enough to force several model batches. */
+function bulkyTaskSource(steps = 6, charsPerStep = 3_000): string {
+  const filler = 'a'.repeat(charsPerStep);
+  const body = Array.from(
+    { length: steps },
+    (_unused, index) => `      <step><cmd>Step ${index + 1} ${filler}</cmd></step>`,
+  ).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD Task//EN" "task.dtd">
+<task id="task-bulky" xml:lang="en-US">
+  <title>Bulky task</title>
+  <taskbody>
+    <steps>
+${body}
+    </steps>
+  </taskbody>
+</task>
+`;
+}
+
+interface TrackedModel {
+  factory: AiModelFactory;
+  maxTranslate: () => number;
+  maxReview: () => number;
+}
+
+/** Counts in-flight model calls separately for translation and review prompts. */
+function trackedModel(delayMs: number): TrackedModel {
+  let translateInFlight = 0;
+  let reviewInFlight = 0;
+  let maxTranslate = 0;
+  let maxReview = 0;
+  const factory: AiModelFactory = () => ({
+    // eslint-disable-next-line require-yield
+    async *stream() {
+      throw new Error('streaming is not used by the translation orchestrator');
+    },
+    async invoke(messages) {
+      const prompt = humanText(messages[messages.length - 1]?.content);
+      const isReview = isReviewPrompt(prompt);
+      if (isReview) {
+        reviewInFlight += 1;
+        maxReview = Math.max(maxReview, reviewInFlight);
+      } else {
+        translateInFlight += 1;
+        maxTranslate = Math.max(maxTranslate, translateInFlight);
+      }
+      try {
+        await sleep(delayMs);
+        if (isReview) return new AIMessage({ content: PASS_REVIEW });
+        return new AIMessage({
+          content: replyAll(prompt, (segmentId) => `译文[${segmentId}]`),
+          usage_metadata: { input_tokens: 100, output_tokens: 40, total_tokens: 140 },
+        });
+      } finally {
+        if (isReview) reviewInFlight -= 1;
+        else translateInFlight -= 1;
+      }
+    },
+  });
+  return { factory, maxTranslate: () => maxTranslate, maxReview: () => maxReview };
+}
+
+describe('Phase 16 — translation and review run in bounded parallel batches', () => {
+  const BULKY = 'topics/task-bulky.dita';
+
+  it('translates document batches in parallel', async () => {
+    const model = trackedModel(40);
+    const { app } = boot({
+      aiModelFactory: model.factory,
+      strictValidator: unavailableStrict().validator,
+    });
+    const source = await createSourceManual(app, [
+      { path: ROOT_MAP, content: rootMap() },
+      { path: BULKY, content: bulkyTaskSource() },
+    ]);
+    const link = await createLink(app, source.id);
+
+    const created = await enqueue(app, link.id, [BULKY]);
+    const jobId = (created.json() as JobSnapshot).job.id;
+    const snapshot = await awaitJob(app, jobId);
+    const item = snapshot.items[0]!;
+
+    expect(item.status).toBe('ready_for_review');
+    // 18k characters of source ⇒ three 8k batches; they overlap instead of running serially.
+    expect(model.maxTranslate()).toBeGreaterThanOrEqual(3);
+    expect(item.translatedSegments).toBeGreaterThanOrEqual(6);
+    const payload = await review(app, item.id);
+    expect(payload.proposedXml).toContain('译文');
+  });
+
+  it('caps concurrent provider calls with the shared semaphore', async () => {
+    const previous = process.env.DITA_TRANSLATION_LLM_CONCURRENCY;
+    process.env.DITA_TRANSLATION_LLM_CONCURRENCY = '1';
+    try {
+      const model = trackedModel(25);
+      const { app } = boot({
+        aiModelFactory: model.factory,
+        strictValidator: unavailableStrict().validator,
+      });
+      const source = await createSourceManual(app, [
+        { path: ROOT_MAP, content: rootMap() },
+        { path: BULKY, content: bulkyTaskSource() },
+      ]);
+      const link = await createLink(app, source.id);
+
+      const created = await enqueue(app, link.id, [BULKY]);
+      const jobId = (created.json() as JobSnapshot).job.id;
+      const snapshot = await awaitJob(app, jobId);
+
+      expect(snapshot.items[0]?.status).toBe('ready_for_review');
+      // Batches are still dispatched in parallel internally, but only one request is in flight.
+      expect(model.maxTranslate()).toBe(1);
+    } finally {
+      if (previous === undefined) delete process.env.DITA_TRANSLATION_LLM_CONCURRENCY;
+      else process.env.DITA_TRANSLATION_LLM_CONCURRENCY = previous;
+    }
+  });
+
+  it('runs items in parallel when translationConcurrency > 1', async () => {
+    const model = trackedModel(30);
+    const { app } = boot({
+      aiModelFactory: model.factory,
+      strictValidator: unavailableStrict().validator,
+      translationConcurrency: 2,
+    });
+    const source = await createSourceManual(app);
+    const link = await createLink(app, source.id);
+
+    const created = await enqueue(app, link.id, [TASK, CONCEPT]);
+    const jobId = (created.json() as JobSnapshot).job.id;
+    const snapshot = await awaitJob(app, jobId);
+
+    expect(snapshot.items).toHaveLength(2);
+    for (const item of snapshot.items) expect(item.status).toBe('ready_for_review');
+    expect(model.maxTranslate()).toBeGreaterThanOrEqual(2);
+  });
+
+  it('reviews several batches of one file in parallel', async () => {
+    const model = trackedModel(40);
+    const { app } = boot({
+      aiModelFactory: model.factory,
+      strictValidator: unavailableStrict().validator,
+    });
+    const source = await createSourceManual(app, [
+      { path: ROOT_MAP, content: rootMap() },
+      { path: BULKY, content: bulkyTaskSource() },
+    ]);
+    const link = await createLink(app, source.id, { aiReviewEnabled: true });
+
+    const created = await enqueue(app, link.id, [BULKY]);
+    const jobId = (created.json() as JobSnapshot).job.id;
+    const snapshot = await awaitJob(app, jobId);
+    const item = snapshot.items[0]!;
+
+    expect(item.status).toBe('ready_for_review');
+    expect(item.aiReviewVerdict).toBe('pass');
+    // 18k target characters ⇒ two 12k review batches, reviewed concurrently.
+    expect(model.maxReview()).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('Phase 16 — AsyncSemaphore and mapWithConcurrency', () => {
+  it('bounds mapWithConcurrency and preserves input order', async () => {
+    const { mapWithConcurrency } = await import('../src/modules/translation/concurrency.js');
+    let inFlight = 0;
+    let peak = 0;
+    const seen: number[] = [];
+    const results = await mapWithConcurrency([5, 4, 3, 2, 1], 2, async (value) => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      seen.push(value);
+      await sleep(15 - value * 2);
+      inFlight -= 1;
+      return value * 10;
+    });
+
+    expect(peak).toBe(2);
+    expect(results).toEqual([50, 40, 30, 20, 10]);
+    expect(seen).toHaveLength(5);
+  });
+
+  it('propagates the first worker error after draining in-flight work', async () => {
+    const { mapWithConcurrency } = await import('../src/modules/translation/concurrency.js');
+    await expect(
+      mapWithConcurrency([1, 2, 3], 2, async (value) => {
+        if (value === 2) throw new Error('boom');
+        return value;
+      }),
+    ).rejects.toThrow('boom');
+  });
+
+  it('caps concurrent permits and releases FIFO', async () => {
+    const { AsyncSemaphore } = await import('../src/modules/translation/concurrency.js');
+    const semaphore = new AsyncSemaphore(2);
+    expect(semaphore.limit).toBe(2);
+
+    const order: number[] = [];
+    let active = 0;
+    let peak = 0;
+    await Promise.all(
+      [1, 2, 3, 4].map(async (value) => {
+        const release = await semaphore.acquire();
+        active += 1;
+        peak = Math.max(peak, active);
+        try {
+          await sleep(5);
+          order.push(value);
+        } finally {
+          active -= 1;
+          release();
+        }
+      }),
+    );
+    expect(peak).toBe(2);
+    expect(order).toEqual([1, 2, 3, 4]);
+    expect(semaphore.pending).toBe(0);
+    expect(semaphore.active).toBe(0);
+  });
+
+  it('releases waiters immediately when the signal aborts', async () => {
+    const { AsyncSemaphore } = await import('../src/modules/translation/concurrency.js');
+    const semaphore = new AsyncSemaphore(1);
+    const release = await semaphore.acquire();
+    const controller = new AbortController();
+
+    const startedAt = Date.now();
+    const waiter = semaphore.acquire(controller.signal);
+    expect(semaphore.pending).toBe(1);
+    controller.abort();
+    await expect(waiter).rejects.toThrow();
+    // A hung waiter would block here until the permit is released (never).
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+    expect(semaphore.pending).toBe(0);
+
+    release();
+    expect(semaphore.active).toBe(0);
+    const again = await semaphore.acquire();
+    again();
+  });
+
+  it('normalizes a non-positive limit to 1', async () => {
+    const { AsyncSemaphore } = await import('../src/modules/translation/concurrency.js');
+    expect(new AsyncSemaphore(0).limit).toBe(1);
+    expect(new AsyncSemaphore(Number.NaN).limit).toBe(1);
+    expect(new AsyncSemaphore(3.7).limit).toBe(3);
   });
 });

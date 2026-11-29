@@ -1,7 +1,9 @@
 import {
-  cpSync,
+  copyFileSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -11,8 +13,10 @@ import { dirname, join } from 'node:path';
 import { apiT } from '../../i18n/messages.js';
 import type { ApiLocale } from '../../i18n/locale.js';
 import type { DraftService } from '../locks/draft-service.js';
+import type { DitaRuntimeOptions } from '../dita-ot/dita-runtime.js';
 import { validateStrict, type StrictValidationResult } from '../validate/strict-validator.js';
 import { realignProposalAfterRepair, type AiTranslationOrchestrator } from './ai-translator.js';
+import { mapWithConcurrency } from './concurrency.js';
 import type { GlossaryService } from './glossary-service.js';
 import type {
   TranslationDitaOtDiagnostic,
@@ -78,6 +82,19 @@ export interface TranslationDitaOtValidatorOptions {
   glossaries?: Pick<GlossaryService, 'resolveEffectiveGlossary'>;
   /** Injectable DITA-OT runner, so tests can script strict/lax outcomes. */
   strictValidator?: typeof validateStrict;
+  /**
+   * DITA-OT runtime options (`ditaHome`, `notoFontDir`, …). Passed by reference so desktop
+   * settings changes are picked up without recreating the validator.
+   */
+  runtimeOptions?: DitaRuntimeOptions;
+  /** Repair calls running in parallel (default 4, clamped to 1..8). */
+  repairConcurrency?: number;
+  /**
+   * DITA-OT transtype used for validation. `dita` (default) still performs DTD/RNG validation and
+   * key resolution but skips the HTML5 rendering pipeline, which is what makes batch validation
+   * affordable; `html5` renders as well.
+   */
+  transtype?: 'html5' | 'dita';
   logger?: (message: string, error?: unknown) => void;
 }
 
@@ -91,6 +108,28 @@ const STAGING_SKIP_DIRS = new Set([
   '.dita-workspaces',
   '.DS_Store',
 ]);
+
+/** Extensions DITA-OT can validate. Everything else (`.ditaval`, assets) is skipped, not failed. */
+const VALIDATABLE_TARGET_EXTENSIONS = new Set(['.dita', '.ditamap', '.bookmap']);
+/** Extensions that are maps (referenced with `<mapref>` from the synthetic wrapper). */
+const MAP_TARGET_EXTENSIONS = new Set(['.ditamap']);
+/** Topic files (`.dita`) need a map wrapper to be validated by DITA-OT. */
+const TOPIC_TARGET_EXTENSIONS = new Set(['.dita']);
+/** A bookmap is a map specialization: it is validated as its own entry point. */
+const BOOKMAP_EXTENSIONS = new Set(['.bookmap']);
+/** `keys.ditamap`, `product-keys.ditamap`, … — needed so keyrefs resolve during validation. */
+const KEYDEF_MAP_PATTERN = /(^|\/)(keys\.ditamap|[^/]*-keys\.ditamap)$/i;
+
+const VALIDATE_WRAPPER_NAME = '.ditaeditor-batch-validate.ditamap';
+const CONFIRM_WRAPPER_NAME = '.ditaeditor-batch-confirm.ditamap';
+const DEFAULT_REPAIR_CONCURRENCY = 4;
+const MAX_REPAIR_CONCURRENCY = 8;
+
+/** How one DITA-OT call is driven: an entry point (`rootMapPath`) plus the targets it covers. */
+interface ValidationPlan {
+  rootMapPath: string | null;
+  paths: string[];
+}
 
 function toIso(ms: number): string {
   return new Date(ms).toISOString();
@@ -106,6 +145,34 @@ function normalizePath(filePath: string): string {
     .replace(/^\.\//, '')
     .replace(/\/{2,}/g, '/')
     .trim();
+}
+
+function extensionOf(filePath: string): string {
+  const normalized = normalizePath(filePath);
+  const dot = normalized.lastIndexOf('.');
+  const slash = normalized.lastIndexOf('/');
+  return dot > slash ? normalized.slice(dot).toLowerCase() : '';
+}
+
+function isDitaOtValidatable(filePath: string): boolean {
+  return VALIDATABLE_TARGET_EXTENSIONS.has(extensionOf(filePath));
+}
+
+function isBookmap(filePath: string): boolean {
+  return BOOKMAP_EXTENSIONS.has(extensionOf(filePath));
+}
+
+/** Topics are validated through a map; a map is its own DITA-OT entry point. */
+function isTopicPath(filePath: string): boolean {
+  return TOPIC_TARGET_EXTENSIONS.has(extensionOf(filePath));
+}
+
+function escapeXmlAttribute(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 /** Rejects any path that could escape the staging directory. */
@@ -125,9 +192,9 @@ function safeRelativePath(filePath: string): string {
 /**
  * Writes into the staging tree without ever mutating the shared `workDir`.
  *
- * `DraftService.materializeOverlayDir()` hardlinks baseline files into the staging tree, so a plain
- * `writeFileSync` here would rewrite the baseline through the shared inode. Writing to a sibling
- * temp file and `rename()`-ing it replaces only the staging directory entry.
+ * The staging tree hardlinks baseline files, so a plain `writeFileSync` here would rewrite the
+ * baseline through the shared inode. Writing to a sibling temp file and `rename()`-ing it replaces
+ * only the staging directory entry.
  */
 function writeStagingFile(root: string, filePath: string, content: string): void {
   const relative = safeRelativePath(filePath);
@@ -138,16 +205,47 @@ function writeStagingFile(root: string, filePath: string, content: string): void
   renameSync(temp, target);
 }
 
-/** Copies a workspace tree without `.git`/build output, overwriting existing files. */
-function copyWorkspaceTree(sourceDir: string, destDir: string): void {
-  cpSync(sourceDir, destDir, {
-    recursive: true,
-    force: true,
-    filter: (from) => {
-      const name = from.split(/[\\/]/).pop() ?? '';
-      return !STAGING_SKIP_DIRS.has(name);
-    },
-  });
+/**
+ * Mirrors a workspace tree into the staging directory using hardlinks, falling back to a copy.
+ *
+ * A deep `cpSync` cost seconds per job (images, fonts, large manuals) and the staging tree is only
+ * ever *read* by DITA-OT plus rewritten through `writeStagingFile`'s rename. The destination entry
+ * is unlinked first: `linkSync` would otherwise fail with `EEXIST` and the copy fallback would
+ * write through the source inode, corrupting the shared worktree.
+ */
+function linkWorkspaceTree(sourceDir: string, destDir: string): void {
+  let entries;
+  try {
+    entries = readdirSync(sourceDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (STAGING_SKIP_DIRS.has(entry.name)) continue;
+    const from = join(sourceDir, entry.name);
+    const to = join(destDir, entry.name);
+    if (entry.isDirectory()) {
+      mkdirSync(to, { recursive: true });
+      linkWorkspaceTree(from, to);
+    } else if (entry.isSymbolicLink()) {
+      try {
+        copyFileSync(from, to);
+      } catch {
+        // Unresolvable symlink: skip rather than fail the whole validation.
+      }
+    } else if (entry.isFile()) {
+      try {
+        rmSync(to, { force: true });
+        linkSync(from, to);
+      } catch {
+        try {
+          copyFileSync(from, to);
+        } catch {
+          // Unreadable file: DITA-OT will report it if the map actually references it.
+        }
+      }
+    }
+  }
 }
 
 function itemReport(input: {
@@ -189,6 +287,9 @@ export class TranslationDitaOtValidator {
   private readonly drafts: DraftService | null;
   private readonly glossaries: Pick<GlossaryService, 'resolveEffectiveGlossary'> | null;
   private readonly strictValidator: typeof validateStrict;
+  private readonly runtimeOptions: DitaRuntimeOptions;
+  private readonly repairConcurrency: number;
+  private readonly transtype: 'html5' | 'dita';
   private readonly logger: (message: string, error?: unknown) => void;
 
   constructor(options: TranslationDitaOtValidatorOptions) {
@@ -196,6 +297,12 @@ export class TranslationDitaOtValidator {
     this.drafts = options.drafts ?? null;
     this.glossaries = options.glossaries ?? null;
     this.strictValidator = options.strictValidator ?? validateStrict;
+    this.runtimeOptions = options.runtimeOptions ?? {};
+    this.repairConcurrency = Math.min(
+      MAX_REPAIR_CONCURRENCY,
+      Math.max(1, Math.trunc(options.repairConcurrency ?? DEFAULT_REPAIR_CONCURRENCY) || 1),
+    );
+    this.transtype = options.transtype ?? 'dita';
     this.logger = options.logger ?? (() => undefined);
   }
 
@@ -206,19 +313,18 @@ export class TranslationDitaOtValidator {
   ): Promise<ValidateTranslationJobBatchResult> {
     const startedAt = Date.now();
     const locale: ApiLocale = input.locale ?? 'zh-CN';
-    const targets = input.items.filter((item) => item.proposedXml.trim().length > 0);
+    const proposed = input.items.filter((item) => item.proposedXml.trim().length > 0);
+    // A `.ditaval` (or an asset that slipped through) has no DITA-OT validation of its own: it is
+    // reported as skipped so one unvalidatable file can never fail an otherwise valid batch.
+    const targets = proposed.filter((item) => isDitaOtValidatable(item.targetPath));
+    const unsupported = proposed.filter((item) => !isDitaOtValidatable(item.targetPath));
 
     if (input.ditaOtStrictEnabled === false) {
-      return this.skippedBatch(
-        targets,
-        startedAt,
-        apiT(locale, 'translation.ditaOtDisabled'),
-        'skipped',
-      );
+      return this.skippedBatch(proposed, startedAt, apiT(locale, 'translation.ditaOtDisabled'), 'skipped');
     }
     if (targets.length === 0) {
       return this.skippedBatch(
-        targets,
+        proposed.length > 0 ? proposed : targets,
         startedAt,
         apiT(locale, 'translation.ditaOtNoTargets'),
         'skipped',
@@ -228,134 +334,156 @@ export class TranslationDitaOtValidator {
     let stagingDir: string | null = null;
     try {
       stagingDir = await this.prepareStagingDir(input, targets);
-      const paths = [...new Set(targets.map((item) => item.targetPath))];
+      const paths = [...new Set(targets.map((item) => normalizePath(item.targetPath)))];
+      const plans = this.planValidation(stagingDir, paths, VALIDATE_WRAPPER_NAME);
 
-      let run = await this.runStrict({
-        workDir: stagingDir,
-        paths,
-        processingMode: 'strict',
-        ...(input.signal ? { signal: input.signal } : {}),
-        locale,
-      });
-      if (!run.available) {
+      let runs = await this.executePlans(stagingDir, plans, 'strict', input.signal, locale);
+      if (!runs.available) {
         return this.skippedBatch(
-          targets,
+          proposed,
           startedAt,
-          run.message ?? apiT(locale, 'translation.ditaOtUnavailable'),
+          runs.message ?? apiT(locale, 'translation.ditaOtUnavailable'),
           'skipped',
         );
       }
 
-      let attributed = this.attribute(run, targets);
+      let attributed = this.mergeAttributed(runs.results, targets);
       if (targets.length > 1 && this.hasErrors(attributed)) {
-        // Strict aborts per file; one lax sweep reports every broken file at once so the batch can
-        // repair (and attribute) them in a single pass.
-        const lax = await this.runStrict({
-          workDir: stagingDir,
-          paths,
-          processingMode: 'lax',
-          ...(input.signal ? { signal: input.signal } : {}),
-          locale,
-        });
+        // Strict aborts at the first error; one lax sweep reports every broken file at once so the
+        // batch can repair (and attribute) them in a single pass.
+        const lax = await this.executePlans(stagingDir, plans, 'lax', input.signal, locale);
         if (lax.available) {
-          attributed = this.attribute(lax, targets);
-          run = lax;
+          attributed = this.mergeAttributed(lax.results, targets);
+          runs = lax;
         }
       }
 
       const diagnosticsByItem = attributed;
-      const broken = targets.filter((item) => (diagnosticsByItem.get(item.itemId) ?? []).some(
-        (diagnostic) => diagnostic.severity === 'error',
-      ));
+      const broken = targets.filter((item) =>
+        (diagnosticsByItem.get(item.itemId) ?? []).some(
+          (diagnostic) => diagnostic.severity === 'error',
+        ),
+      );
       const errorFiles = broken.length;
       const validated = new Map<string, ValidatedTranslationItem>();
-      const repairedItems: ValidatedTranslationItem[] = [];
+      const pathById = new Map(
+        targets.map((item) => [item.itemId, normalizePath(item.targetPath)] as const),
+      );
 
-      for (const item of broken) {
-        if (input.signal?.aborted) break;
-        const diagnostics = (diagnosticsByItem.get(item.itemId) ?? []).filter(
-          (diagnostic) => diagnostic.severity === 'error',
-        );
-        let repair;
-        try {
-          repair = await this.translator.repairDocumentForDitaOt({
-            link: input.link,
-            sourcePath: item.targetPath,
-            user: this.repairUser(input),
-            sourceXml: item.sourceXml ?? item.proposedXml,
-            proposedXml: item.proposedXml,
-            filePath: item.targetPath,
-            sourceLang: input.link.sourceLang,
-            targetLang: input.link.targetLang,
-            ditaOtDiagnostics: diagnostics,
-            ...(() => {
-              const glossary = this.glossaryEntries(input.link);
-              return glossary.length > 0 ? { glossary } : {};
-            })(),
-            ...(input.customInstruction ? { customInstruction: input.customInstruction } : {}),
-            ...(input.signal ? { signal: input.signal } : {}),
-          });
-        } catch (error) {
-          this.logger(`translation DITA-OT repair failed for ${item.targetPath}`, error);
-          repair = { repaired: false, xml: item.proposedXml, message: describeError(error) };
-        }
-        if (!repair.repaired) {
-          validated.set(item.itemId, {
+      // Repairs are independent model calls; running them in parallel is what keeps a batch of
+      // broken topics inside a single wall-clock time budget.
+      const repairOutcomes = await mapWithConcurrency(
+        broken,
+        this.repairConcurrency,
+        async (item) => {
+          if (input.signal?.aborted) return null;
+          const diagnostics = (diagnosticsByItem.get(item.itemId) ?? []).filter(
+            (diagnostic) => diagnostic.severity === 'error',
+          );
+          let repair;
+          try {
+            const glossary = this.glossaryEntries(input.link);
+            repair = await this.translator.repairDocumentForDitaOt({
+              link: input.link,
+              sourcePath: item.targetPath,
+              user: this.repairUser(input),
+              sourceXml: item.sourceXml ?? item.proposedXml,
+              proposedXml: item.proposedXml,
+              filePath: item.targetPath,
+              sourceLang: input.link.sourceLang,
+              targetLang: input.link.targetLang,
+              ditaOtDiagnostics: diagnostics,
+              ...(glossary.length > 0 ? { glossary } : {}),
+              ...(input.customInstruction ? { customInstruction: input.customInstruction } : {}),
+              ...(input.signal ? { signal: input.signal } : {}),
+            });
+          } catch (error) {
+            this.logger(`translation DITA-OT repair failed for ${item.targetPath}`, error);
+            repair = { repaired: false, xml: item.proposedXml, message: describeError(error) };
+          }
+          if (!repair.repaired) {
+            return {
+              itemId: item.itemId,
+              report: itemReport({
+                status: 'failed' as const,
+                repaired: false,
+                repairAttempts: 1,
+                diagnostics,
+                reason: repair.message ?? apiT(locale, 'translation.ditaOtRepairFailed'),
+              }),
+            } satisfies ValidatedTranslationItem;
+          }
+          writeStagingFile(stagingDir as string, item.targetPath, repair.xml);
+          const derived = this.realign(input.link, item, repair.xml);
+          return {
             itemId: item.itemId,
             report: itemReport({
-              status: 'failed',
-              repaired: false,
+              status: 'passed' as const,
+              repaired: true,
               repairAttempts: 1,
-              diagnostics,
-              reason: repair.message ?? apiT(locale, 'translation.ditaOtRepairFailed'),
+              diagnostics: [],
             }),
-          });
-          continue;
-        }
-        writeStagingFile(stagingDir, item.targetPath, repair.xml);
-        const derived = this.realign(input.link, item, repair.xml);
-        const entry: ValidatedTranslationItem = {
-          itemId: item.itemId,
-          report: itemReport({
-            status: 'passed',
-            repaired: true,
-            repairAttempts: 1,
-            diagnostics: [],
-          }),
-          proposedXml: repair.xml,
-          ...(derived ? { segmentsJson: derived.segmentsJson, qaReportJson: derived.qaReportJson } : {}),
-        };
-        validated.set(item.itemId, entry);
-        repairedItems.push(entry);
+            proposedXml: repair.xml,
+            ...(derived
+              ? { segmentsJson: derived.segmentsJson, qaReportJson: derived.qaReportJson }
+              : {}),
+          } satisfies ValidatedTranslationItem;
+        },
+      );
+      for (const outcome of repairOutcomes) {
+        if (outcome) validated.set(outcome.itemId, outcome);
       }
+      // Confirmation order follows the target order, never the repair completion order.
+      const repairedItems = targets
+        .map((item) => validated.get(item.itemId))
+        .filter((entry): entry is ValidatedTranslationItem => entry?.report.repaired === true);
 
       // Mandatory outer deterministic confirmation: never trust the repair alone.
       let confirmed: Map<string, TranslationDitaOtDiagnostic[]> = new Map();
       if (repairedItems.length > 0) {
-        const confirmTargets = targets;
-        let confirm = await this.runStrict({
-          workDir: stagingDir,
-          paths: [...new Set(confirmTargets.map((item) => item.targetPath))],
-          processingMode: 'strict',
-          ...(input.signal ? { signal: input.signal } : {}),
-          locale,
-        });
-        if (!confirm.available) {
-          this.logger(
-            `translation DITA-OT confirmation unavailable: ${confirm.message ?? 'unknown'}`,
+        // Only topics were repaired ⇒ only those topics need re-validating (plus the keydef maps
+        // the wrapper pulls in). A repaired map can affect anything it references, so that case
+        // re-confirms the whole batch.
+        const mapRepaired = repairedItems.some(
+          (entry) => !isTopicPath(pathById.get(entry.itemId) ?? ''),
+        );
+        const confirmTargets = mapRepaired ? targets : repairedItems;
+        const confirmPaths = [
+          ...new Set(
+            confirmTargets.map(
+              (item) =>
+                ('targetPath' in item ? normalizePath(item.targetPath) : '') ||
+                pathById.get(item.itemId) ||
+                '',
+            ),
+          ),
+        ].filter((path) => path.length > 0);
+        if (confirmPaths.length > 0) {
+          const confirmPlans = this.planValidation(stagingDir, confirmPaths, CONFIRM_WRAPPER_NAME);
+          const confirm = await this.executePlans(
+            stagingDir,
+            confirmPlans,
+            'strict',
+            input.signal,
+            locale,
           );
-          confirmed = new Map();
-        } else {
-          confirmed = this.attribute(confirm, confirmTargets);
-          if (confirmTargets.length > 1 && this.hasErrors(confirmed)) {
-            const lax = await this.runStrict({
-              workDir: stagingDir,
-              paths: [...new Set(confirmTargets.map((item) => item.targetPath))],
-              processingMode: 'lax',
-              ...(input.signal ? { signal: input.signal } : {}),
-              locale,
-            });
-            if (lax.available) confirmed = this.attribute(lax, confirmTargets);
+          if (!confirm.available) {
+            this.logger(
+              `translation DITA-OT confirmation unavailable: ${confirm.message ?? 'unknown'}`,
+            );
+            confirmed = new Map();
+          } else {
+            confirmed = this.mergeAttributed(confirm.results, targets);
+            if (confirmTargets.length > 1 && this.hasErrors(confirmed)) {
+              const lax = await this.executePlans(
+                stagingDir,
+                confirmPlans,
+                'lax',
+                input.signal,
+                locale,
+              );
+              if (lax.available) confirmed = this.mergeAttributed(lax.results, targets);
+            }
           }
         }
       }
@@ -391,6 +519,7 @@ export class TranslationDitaOtValidator {
           }),
         };
       });
+      const skipped = unsupported.map((item) => this.skippedItem(item, locale));
 
       const remainingErrorFiles = results.filter(
         (result) => result.report.status === 'failed',
@@ -404,11 +533,11 @@ export class TranslationDitaOtValidator {
           errorFiles,
           repairedFiles: results.filter((result) => result.report.repaired).length,
           remainingErrorFiles,
-          durationMs: run.durationMs,
+          durationMs: Date.now() - startedAt,
           ...(remainingErrorFiles > 0 ? { reason: apiT(locale, 'translation.ditaOtErrorsRemain') } : {}),
           updatedAt: toIso(Date.now()),
         },
-        items: results,
+        items: [...results, ...skipped],
       };
     } catch (error) {
       this.logger('translation DITA-OT batch validation failed', error);
@@ -423,7 +552,7 @@ export class TranslationDitaOtValidator {
           reason: describeError(error),
           updatedAt: toIso(Date.now()),
         },
-        items: targets.map((item) => ({
+        items: proposed.map((item) => ({
           itemId: item.itemId,
           report: itemReport({
             status: 'skipped',
@@ -456,6 +585,9 @@ export class TranslationDitaOtValidator {
         }),
       };
     }
+    if (!isDitaOtValidatable(item.targetPath)) {
+      return this.skippedItem(item, locale);
+    }
     let stagingDir: string | null = null;
     try {
       stagingDir = await this.prepareStagingDir(
@@ -472,14 +604,13 @@ export class TranslationDitaOtValidator {
         },
         [item],
       );
-      const run = await this.runStrict({
-        workDir: stagingDir,
-        paths: [item.targetPath],
-        processingMode: 'strict',
-        ...(input.signal ? { signal: input.signal } : {}),
-        locale,
-      });
-      if (!run.available) {
+      const plans = this.planValidation(
+        stagingDir,
+        [normalizePath(item.targetPath)],
+        VALIDATE_WRAPPER_NAME,
+      );
+      const runs = await this.executePlans(stagingDir, plans, 'strict', input.signal, locale);
+      if (!runs.available) {
         return {
           itemId: item.itemId,
           report: itemReport({
@@ -487,12 +618,11 @@ export class TranslationDitaOtValidator {
             repaired: false,
             repairAttempts: 0,
             diagnostics: [],
-            reason: run.message ?? apiT(locale, 'translation.ditaOtUnavailable'),
+            reason: runs.message ?? apiT(locale, 'translation.ditaOtUnavailable'),
           }),
         };
       }
-      const attributed = this.attribute(run, [item]);
-      const diagnostics = attributed.get(item.itemId) ?? [];
+      const diagnostics = this.mergeAttributed(runs.results, [item]).get(item.itemId) ?? [];
       const hasErrors = diagnostics.some((diagnostic) => diagnostic.severity === 'error');
       return {
         itemId: item.itemId,
@@ -530,7 +660,7 @@ export class TranslationDitaOtValidator {
     try {
       if (input.targetWorkDir) {
         // Layer 1: source baseline (keys.ditamap, sibling topics, images) …
-        if (input.sourceWorkDir) copyWorkspaceTree(input.sourceWorkDir, stagingDir);
+        if (input.sourceWorkDir) linkWorkspaceTree(input.sourceWorkDir, stagingDir);
         // … layers 2+3: target HEAD tree overrides it, then the owner's Phase 13 overlay.
         if (this.drafts) {
           await this.drafts.materializeOverlayDir({
@@ -541,10 +671,10 @@ export class TranslationDitaOtValidator {
             destDir: stagingDir,
           });
         } else {
-          copyWorkspaceTree(input.targetWorkDir, stagingDir);
+          linkWorkspaceTree(input.targetWorkDir, stagingDir);
         }
       } else if (input.sourceWorkDir) {
-        copyWorkspaceTree(input.sourceWorkDir, stagingDir);
+        linkWorkspaceTree(input.sourceWorkDir, stagingDir);
       }
       // Layer 4: this job's proposals win over everything else.
       for (const item of items) writeStagingFile(stagingDir, item.targetPath, item.proposedXml);
@@ -555,9 +685,125 @@ export class TranslationDitaOtValidator {
     }
   }
 
+  /**
+   * Splits the targets into DITA-OT entry points.
+   *
+   * A single map (`.ditamap`/`.bookmap`) is its own entry point. A bookmap mixed with other
+   * targets is validated on its own (it is a map specialization with its own content model) while
+   * the rest go through one synthetic wrapper map, so a batch costs one JVM call instead of one per
+   * file. The wrapper references the discovered keydef maps as `resource-only` so `keyref`s inside
+   * the translated topics still resolve.
+   */
+  private planValidation(
+    stagingDir: string,
+    paths: readonly string[],
+    wrapperName: string,
+  ): ValidationPlan[] {
+    const unique = [...new Set(paths.map((path) => normalizePath(path)))].filter(
+      (path) => path.length > 0,
+    );
+    const bookmaps = unique.filter(isBookmap);
+    const rest = unique.filter((path) => !isBookmap(path));
+    const plans: ValidationPlan[] = bookmaps.map((bookmap) => ({
+      rootMapPath: bookmap,
+      paths: [bookmap],
+    }));
+    if (rest.length === 1 && !isTopicPath(rest[0] ?? '')) {
+      const single = rest[0] as string;
+      plans.push({ rootMapPath: single, paths: [single] });
+      return plans;
+    }
+    if (rest.length > 0) {
+      writeStagingFile(stagingDir, wrapperName, this.buildWrapperMap(stagingDir, rest));
+      plans.push({ rootMapPath: normalizePath(wrapperName), paths: rest });
+    }
+    return plans;
+  }
+
+  private buildWrapperMap(stagingDir: string, paths: readonly string[]): string {
+    const included = new Set(paths);
+    const keydefs = this.discoverKeydefMaps(stagingDir).filter((path) => !included.has(path));
+    const lines = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<!DOCTYPE map PUBLIC "-//OASIS//DTD DITA Map//EN" "map.dtd">',
+      '<map id="ditaeditor-batch-validation">',
+      '  <title>DITAEditor batch validation</title>',
+    ];
+    for (const keydef of keydefs) {
+      lines.push(
+        `  <mapref href="${escapeXmlAttribute(keydef)}" format="ditamap" processing-role="resource-only"/>`,
+      );
+    }
+    for (const path of paths) {
+      const href = escapeXmlAttribute(path);
+      lines.push(
+        MAP_TARGET_EXTENSIONS.has(extensionOf(path))
+          ? `  <mapref href="${href}" format="ditamap"/>`
+          : `  <topicref href="${href}"/>`,
+      );
+    }
+    lines.push('</map>');
+    return `${lines.join('\n')}\n`;
+  }
+
+  /** Project-relative keydef maps in the staging tree, sorted for a deterministic wrapper. */
+  private discoverKeydefMaps(stagingDir: string, prefix = ''): string[] {
+    let entries;
+    try {
+      entries = readdirSync(join(stagingDir, prefix), { withFileTypes: true });
+    } catch {
+      return [];
+    }
+    const found: string[] = [];
+    for (const entry of entries) {
+      const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (STAGING_SKIP_DIRS.has(entry.name)) continue;
+        found.push(...this.discoverKeydefMaps(stagingDir, relative));
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      if (!KEYDEF_MAP_PATTERN.test(relative)) continue;
+      if (relative === VALIDATE_WRAPPER_NAME || relative === CONFIRM_WRAPPER_NAME) continue;
+      found.push(relative);
+    }
+    return found.sort();
+  }
+
+  private async executePlans(
+    workDir: string,
+    plans: readonly ValidationPlan[],
+    processingMode: 'strict' | 'lax',
+    signal: AbortSignal | undefined,
+    locale: ApiLocale,
+  ): Promise<{
+    available: boolean;
+    message?: string;
+    results: Array<{ plan: ValidationPlan; run: StrictValidationResult }>;
+  }> {
+    const results: Array<{ plan: ValidationPlan; run: StrictValidationResult }> = [];
+    for (const plan of plans) {
+      if (signal?.aborted) break;
+      const run = await this.runStrict({
+        workDir,
+        paths: plan.paths,
+        processingMode,
+        ...(plan.rootMapPath ? { rootMapPath: plan.rootMapPath } : {}),
+        ...(signal ? { signal } : {}),
+        locale,
+      });
+      if (!run.available) {
+        return { available: false, results: [], ...(run.message ? { message: run.message } : {}) };
+      }
+      results.push({ plan, run });
+    }
+    return { available: results.length > 0, results };
+  }
+
   private async runStrict(input: {
     workDir: string;
     paths: string[];
+    rootMapPath?: string;
     processingMode: 'strict' | 'lax';
     signal?: AbortSignal;
     locale: ApiLocale;
@@ -565,10 +811,26 @@ export class TranslationDitaOtValidator {
     return await this.strictValidator({
       workDir: input.workDir,
       paths: input.paths,
+      ...(input.rootMapPath ? { rootMapPath: input.rootMapPath } : {}),
+      transtype: this.transtype,
       processingMode: input.processingMode,
+      runtimeOptions: this.runtimeOptions,
       locale: input.locale,
       ...(input.signal ? { signal: input.signal } : {}),
     });
+  }
+
+  private mergeAttributed(
+    results: ReadonlyArray<{ plan: ValidationPlan; run: StrictValidationResult }>,
+    items: readonly TranslationValidationTarget[],
+  ): Map<string, TranslationDitaOtDiagnostic[]> {
+    const merged = new Map<string, TranslationDitaOtDiagnostic[]>();
+    for (const entry of results) {
+      for (const [itemId, diagnostics] of this.attribute(entry.run, items)) {
+        merged.set(itemId, [...(merged.get(itemId) ?? []), ...diagnostics]);
+      }
+    }
+    return merged;
   }
 
   /** Strict attribution: only errors in files this job owns count, baseline noise is ignored. */
@@ -626,12 +888,12 @@ export class TranslationDitaOtValidator {
     }
   }
 
-  /** Effective glossary entries for the target manual; empty when no glossary service exists. */
+  /** Effective glossary entries for the source manual (the glossary belongs to the source side). */
   private glossaryEntries(link: TranslationLinkRow) {
     if (!this.glossaries) return [];
     try {
       return this.glossaries.resolveEffectiveGlossary({
-        manualId: link.targetManualId,
+        manualId: link.sourceManualId,
         sourceLang: link.sourceLang,
         targetLang: link.targetLang,
       }).entries;
@@ -656,6 +918,22 @@ export class TranslationDitaOtValidator {
       email: '',
       color: '#64748b',
       initials: 'TR',
+    };
+  }
+
+  private skippedItem(
+    item: TranslationValidationTarget,
+    locale: ApiLocale,
+  ): ValidatedTranslationItem {
+    return {
+      itemId: item.itemId,
+      report: itemReport({
+        status: 'skipped',
+        repaired: false,
+        repairAttempts: 0,
+        diagnostics: [],
+        reason: apiT(locale, 'translation.ditaOtNoTargets'),
+      }),
     };
   }
 

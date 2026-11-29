@@ -54,7 +54,11 @@ import { GlossaryService } from './modules/translation/glossary-service.js';
 import { AiTranslationOrchestrator } from './modules/translation/ai-translator.js';
 import { AiTranslationReviewer } from './modules/translation/ai-reviewer.js';
 import { TranslationDitaOtValidator } from './modules/translation/dita-ot-validator.js';
-import { TranslationQueueService } from './modules/translation/queue-service.js';
+import {
+  TranslationQueueService,
+  resolveConcurrency as resolveTranslationConcurrency,
+} from './modules/translation/queue-service.js';
+import { AsyncSemaphore } from './modules/translation/concurrency.js';
 import { ReviewApplyService } from './modules/translation/review-apply-service.js';
 import { registerTranslationRoutes } from './modules/translation/routes.js';
 import {
@@ -72,6 +76,24 @@ export { resetDitaRuntimeCache };
 export type { DitaRuntimeInfo, DitaRuntimeOptions };
 export type { BinaryProbeResult, RuntimeEnvironmentReport } from './modules/runtime/environment-service.js';
 
+/**
+ * Phase 16 Stage 4: caps concurrent provider requests across the whole server.
+ *
+ * `DITA_TRANSLATION_LLM_CONCURRENCY` wins when it parses to a positive number; otherwise the cap
+ * scales with the item worker count but never drops below the batch fan-out that makes batching
+ * worthwhile (6) and never exceeds 12 so a large worker count cannot flood the provider. The
+ * overall clamp is 1..16.
+ */
+function resolveLlmConcurrency(workerConcurrency: number): number {
+  const fromEnv = Number(process.env.DITA_TRANSLATION_LLM_CONCURRENCY);
+  const workers = Number.isFinite(workerConcurrency) ? Math.max(1, Math.round(workerConcurrency)) : 1;
+  const raw =
+    Number.isFinite(fromEnv) && fromEnv > 0
+      ? Math.round(fromEnv)
+      : Math.max(workers, Math.min(12, Math.max(6, workers * 2)));
+  return Math.min(16, Math.max(1, Number.isFinite(raw) ? raw : 6));
+}
+
 export interface CreateServerOptions {
   workspaceDir?: string;
   importsRootDir?: string;
@@ -81,8 +103,12 @@ export interface CreateServerOptions {
   publishRootDir?: string;
   publishConcurrency?: number;
   /**
-   * Phase 16 Stage 3: how many AI translation items run in parallel.
-   * Defaults to `DITA_TRANSLATION_CONCURRENCY`, or 2, clamped to 1..8.
+   * Phase 16 Stage 3: how many AI translation *job items* run in parallel.
+   * Defaults to `DITA_TRANSLATION_CONCURRENCY`, or 4, clamped to 1..12.
+   *
+   * This is the item-level fan-out. Model calls inside one item are gated separately by the shared
+   * `AsyncSemaphore` (`DITA_TRANSLATION_LLM_CONCURRENCY`, see `resolveLlmConcurrency`), so raising
+   * the item count cannot multiply the provider request rate without bound.
    */
   translationConcurrency?: number;
   publishTimeoutMs?: number;
@@ -249,10 +275,17 @@ export function createServer(options: CreateServerOptions = {}) {
   const aiModelFactory = options.aiModelFactory ?? createLangChainModelFactory();
   // Phase 16: the reviewer is a *separate role* (review-only prompt, low temperature, optional
   // dedicated endpoint/model/key) but shares the primary settings service and usage log.
+  // Phase 16 Stage 4: one semaphore shared by the reviewer and the translator caps the *model
+  // request* rate independently of how many items/batches run in parallel, so a wide item fan-out
+  // cannot trip the provider's rate limit.
+  const translationLlmSemaphore = new AsyncSemaphore(
+    resolveLlmConcurrency(resolveTranslationConcurrency(options.translationConcurrency)),
+  );
   const translationReviewer = new AiTranslationReviewer({
     aiSettings,
     aiUsage,
     modelFactory: aiModelFactory,
+    llmSemaphore: translationLlmSemaphore,
   });
   const translationTranslator = new AiTranslationOrchestrator({
     aiSettings,
@@ -260,11 +293,13 @@ export function createServer(options: CreateServerOptions = {}) {
     modelFactory: aiModelFactory,
     glossaries,
     reviewer: translationReviewer,
+    llmSemaphore: translationLlmSemaphore,
   });
   const translationDitaOtValidator = new TranslationDitaOtValidator({
     translator: translationTranslator,
     drafts,
     glossaries,
+    runtimeOptions: options.ditaRuntime,
     ...(options.translationStrictValidator
       ? { strictValidator: options.translationStrictValidator }
       : {}),

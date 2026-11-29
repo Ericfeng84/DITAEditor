@@ -8,7 +8,7 @@ import {
   TriangleAlert,
   Users,
 } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { formatRelativeTime, useI18n, type MessageKey } from '../i18n/index.js';
 import type { IdentityResponse } from '../services/identity-api';
 import type {
@@ -121,6 +121,21 @@ export function TranslationQueueTab({ link, identity, onOpenReview }: Translatio
   const retryFailed = useTranslationStore((state) => state.retryFailed);
   const assignReviewer = useTranslationStore((state) => state.assignReviewer);
 
+  /**
+   * Phase 16 fix — per-item message disclosure. A long worker log (thousands of characters, many
+   * lines) used to stretch one table row to a full screen; each row now keeps its own toggle so
+   * the collapsed view stays one clamped summary and the expanded view scrolls inside a box.
+   */
+  const [expandedMessages, setExpandedMessages] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleMessage = (itemId: string) => {
+    setExpandedMessages((previous) => {
+      const next = new Set(previous);
+      if (next.has(itemId)) next.delete(itemId);
+      else next.add(itemId);
+      return next;
+    });
+  };
+
   useEffect(() => {
     void loadJobs({ linkId: link.id });
   }, [link.id, loadJobs]);
@@ -179,22 +194,77 @@ export function TranslationQueueTab({ link, identity, onOpenReview }: Translatio
     );
   };
 
+  /**
+   * Phase 16 fix — `item.error` is not always fatal: a row that reached `ready_for_review`,
+   * `in_review`, `approved_draft` or `checked_in` keeps the non-fatal assembly warnings the worker
+   * collected. Only `failed` is an actual error, so the tone follows the status, not the presence
+   * of the string.
+   */
+  const renderItemMessage = (item: TranslationItemView) => {
+    const raw = (item.error ?? '').trim();
+    if (!raw) return null;
+    const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    if (lines.length === 0) return null;
+    const isFailure = item.status === 'failed';
+    const expanded = expandedMessages.has(item.id);
+    const collapsible = lines.length > 1 || raw.length > 140;
+    const summary = isFailure
+      ? t('translation.queue.itemError', { message: lines[0] ?? raw })
+      : t('translation.queue.itemWarning', { message: lines[0] ?? raw });
+    const tone = isFailure
+      ? 'border-rose-200 bg-rose-50 text-rose-700'
+      : 'border-amber-200 bg-amber-50 text-amber-800';
+    return (
+      <div
+        className={`mt-1 max-w-[440px] min-w-0 break-words rounded border px-1.5 py-1 text-[10px] leading-snug ${tone}`}
+        data-testid={`translation-item-message-${item.id}`}
+        data-variant={isFailure ? 'error' : 'warning'}
+      >
+        {collapsible ? (
+          expanded ? (
+            <div className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words">{raw}</div>
+          ) : (
+            <div className="flex items-start gap-1">
+              <span className="line-clamp-2 min-w-0 break-words">{summary}</span>
+              {lines.length > 1 ? (
+                <span className="shrink-0 rounded bg-white/70 px-1 font-medium tabular-nums">
+                  {isFailure
+                    ? t('translation.queue.itemErrorCount', { count: lines.length })
+                    : t('translation.queue.itemWarningCount', { count: lines.length })}
+                </span>
+              ) : null}
+            </div>
+          )
+        ) : (
+          <span className="break-words">{summary}</span>
+        )}
+        {collapsible ? (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => toggleMessage(item.id)}
+            data-testid={`translation-item-message-toggle-${item.id}`}
+            className="mt-0.5 rounded-sm font-medium underline underline-offset-2 transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
+          >
+            {t(expanded ? 'translation.queue.collapseDetail' : 'translation.queue.expandDetail')}
+          </button>
+        ) : null}
+      </div>
+    );
+  };
+
   const renderItemRow = (item: TranslationItemView) => {
     const reviewers = identity?.users ?? [];
     return (
       <tr key={item.id} className="border-t border-slate-100 align-top hover:bg-slate-50/60">
-        <td className="min-w-0 px-2 py-1.5">
+        <td className="min-w-0 max-w-[460px] px-2 py-1.5">
           <div className="truncate font-mono text-[11.5px] text-slate-800" title={item.sourcePath}>
             {item.sourcePath}
           </div>
           <div className="truncate font-mono text-[10.5px] text-slate-400" title={item.targetPath}>
             {item.targetPath}
           </div>
-          {item.error ? (
-            <div className="mt-0.5 text-[10px] text-rose-600">
-              {t('translation.queue.itemError', { message: item.error })}
-            </div>
-          ) : null}
+          {renderItemMessage(item)}
         </td>
         <td className="whitespace-nowrap px-2 py-1.5">
           <span

@@ -20,6 +20,7 @@ import type { AiSettingsService } from '../ai/ai-settings-service.js';
 import type { AiUsageService } from '../ai/ai-usage-service.js';
 import type { IdentityUser } from '../identity/identity-service.js';
 import { AiTranslationReviewer } from './ai-reviewer.js';
+import { AsyncSemaphore, mapWithConcurrency } from './concurrency.js';
 import {
   summarizeQaIssues,
   type TranslationAiReviewIssue,
@@ -42,8 +43,11 @@ import {
  * batch that is already fully translated never calls the model at all.
  */
 
-/** Soft cap per model call: ~6,000 characters of source text (§3.3). */
-const MAX_BATCH_CHARS = 6_000;
+/** Soft cap per model call: ~8,000 characters of source text (§3.3). */
+const MAX_BATCH_CHARS = 8_000;
+
+/** Batches of one document sent to the model in parallel (default; see `batchConcurrency`). */
+const DEFAULT_BATCH_CONCURRENCY = 3;
 
 /** Tag the model must use for each translated block. */
 const BLOCK_TAG = 'tblock';
@@ -153,6 +157,13 @@ export interface AiTranslationOrchestratorOptions {
   modelFactory: AiModelFactory;
   /** Phase 16: the independent reviewer AI; absent means "deterministic QA only". */
   reviewer?: AiTranslationReviewer;
+  /**
+   * Process-wide LLM concurrency gate shared with the reviewer. One semaphore across every
+   * translator/reviewer call is what keeps parallel batches inside the provider's rate limit.
+   */
+  llmSemaphore?: AsyncSemaphore;
+  /** Batches of one document translated in parallel (default 3, clamped to 1..8). */
+  batchConcurrency?: number;
   glossaries: {
     resolveEffectiveGlossary(query: {
       manualId?: string | null;
@@ -771,6 +782,8 @@ export class AiTranslationOrchestrator {
   private readonly modelFactory: AiModelFactory;
   private readonly glossaries: AiTranslationOrchestratorOptions['glossaries'];
   private readonly reviewer: AiTranslationReviewer | null;
+  private readonly llmSemaphore: AsyncSemaphore | null;
+  private readonly batchConcurrency: number;
 
   constructor(options: AiTranslationOrchestratorOptions) {
     this.aiSettings = options.aiSettings;
@@ -778,6 +791,18 @@ export class AiTranslationOrchestrator {
     this.modelFactory = options.modelFactory;
     this.glossaries = options.glossaries;
     this.reviewer = options.reviewer ?? null;
+    this.llmSemaphore = options.llmSemaphore ?? null;
+    this.batchConcurrency = Math.min(
+      8,
+      Math.max(1, Math.trunc(options.batchConcurrency ?? DEFAULT_BATCH_CONCURRENCY) || 1),
+    );
+  }
+
+  /** Runs one model call inside the shared LLM slot; without a semaphore it is a plain call. */
+  private async withLlmSlot<T>(signal: AbortSignal | undefined, task: () => Promise<T>): Promise<T> {
+    const semaphore = this.llmSemaphore;
+    if (!semaphore) return task();
+    return semaphore.run(task, signal);
   }
 
   private recordUsage(input: {
@@ -866,20 +891,29 @@ export class AiTranslationOrchestrator {
       const model = this.modelFactory(config);
       const system = buildSystemPrompt(link.targetLang, link.sourceLang, input.customInstruction);
       const batches = buildBatches(work);
-      for (const batch of batches) {
-        const batchTranslations = await this.translateBatch({
-          batch,
-          system,
-          targetLang: link.targetLang,
-          link,
-          sourcePath,
-          user: input.user,
-          model,
-          modelName,
-          maxRetries: Math.max(0, config.maxRetries),
-          mode: input.mode,
-          ...(input.signal ? { signal: input.signal } : {}),
-        });
+      // Batches are independent (each one retries only its own segments), so they run in
+      // parallel under the shared LLM semaphore. Merging stays in batch order, which keeps the
+      // prompt sequence and the usage accounting deterministic.
+      const batchResults = await mapWithConcurrency(
+        batches,
+        this.batchConcurrency,
+        (batch) =>
+          this.translateBatch({
+            batch,
+            system,
+            targetLang: link.targetLang,
+            link,
+            sourcePath,
+            user: input.user,
+            model,
+            modelName,
+            maxRetries: Math.max(0, config.maxRetries),
+            mode: input.mode,
+            ...(input.signal ? { signal: input.signal } : {}),
+          }),
+        input.signal,
+      );
+      for (const batchTranslations of batchResults) {
         for (const [key, value] of batchTranslations) translations.set(key, value);
       }
     }
@@ -959,9 +993,11 @@ export class AiTranslationOrchestrator {
       attempts += 1;
       let reply: string;
       try {
-        const message = await input.model.invoke(buildMessages(input.system, human), {
-          ...(input.signal ? { signal: input.signal } : {}),
-        });
+        const message = await this.withLlmSlot(input.signal, () =>
+          input.model.invoke(buildMessages(input.system, human), {
+            ...(input.signal ? { signal: input.signal } : {}),
+          }),
+        );
         usage = addUsage(usage, readUsage(message));
         reply = messageText(message.content);
       } catch (error) {
@@ -1065,9 +1101,11 @@ export class AiTranslationOrchestrator {
     while (refined === null && attempts <= Math.max(0, config.maxRetries)) {
       attempts += 1;
       try {
-        const message = await model.invoke(buildMessages(system, human), {
-          ...(input.signal ? { signal: input.signal } : {}),
-        });
+        const message = await this.withLlmSlot(input.signal, () =>
+          model.invoke(buildMessages(system, human), {
+            ...(input.signal ? { signal: input.signal } : {}),
+          }),
+        );
         usage = addUsage(usage, readUsage(message));
         const blocks = parseTranslatedBlocks(messageText(message.content));
         const raw = blocks.get(segment.segmentId) ?? normalizeSnippet(messageText(message.content));
@@ -1358,30 +1396,67 @@ export class AiTranslationOrchestrator {
       if (candidates.size === 0) break;
 
       let acceptedThisRound = 0;
-      for (const [segmentId, fragment] of candidates) {
-        const previous = translations.get(segmentId);
-        const previousErrors = countSegmentQaErrors(state, segmentId);
-        translations.set(segmentId, fragment);
-        const trial = this.buildState({
-          sourceXml: base.sourceXml,
-          targetLang: link.targetLang,
-          plan,
-          translations,
-          glossary: input.glossary,
-        });
-        const regressed = !trial.ok || countSegmentQaErrors(trial, segmentId) > previousErrors;
-        if (regressed) {
-          // No-regression guard: a repair that breaks the document or adds QA errors is reverted.
+      // Optimistic path first: assembling the document once for the whole round is much cheaper
+      // than one `buildState()` per repaired block. Only when that batch fails to assemble, or
+      // when a single block regresses, do we fall back to the per-segment no-regression loop.
+      const previousValues = new Map<string, string | undefined>();
+      const restoreAll = (): void => {
+        for (const [segmentId, previous] of previousValues) {
           if (previous === undefined) translations.delete(segmentId);
           else translations.set(segmentId, previous);
-          warnings.push(
-            `QA repair for segment ${segmentId} was reverted (${trial.ok ? 'it added deterministic QA errors' : trial.reason}).`,
-          );
-          continue;
         }
-        state = trial;
-        acceptedThisRound += 1;
-        repairedIds.add(segmentId);
+      };
+      for (const [segmentId, fragment] of candidates) {
+        previousValues.set(segmentId, translations.get(segmentId));
+        translations.set(segmentId, fragment);
+      }
+      const batchState = this.buildState({
+        sourceXml: base.sourceXml,
+        targetLang: link.targetLang,
+        plan,
+        translations,
+        glossary: input.glossary,
+      });
+      const regressedIds: string[] = [];
+      if (batchState.ok) {
+        for (const segmentId of candidates.keys()) {
+          if (countSegmentQaErrors(batchState, segmentId) > countSegmentQaErrors(state, segmentId)) {
+            regressedIds.push(segmentId);
+          }
+        }
+      }
+      if (batchState.ok && regressedIds.length === 0) {
+        state = batchState;
+        acceptedThisRound = candidates.size;
+        for (const segmentId of candidates.keys()) repairedIds.add(segmentId);
+      } else {
+        // Slow path: verify block by block so one bad repair cannot poison its neighbours.
+        restoreAll();
+        for (const [segmentId, fragment] of candidates) {
+          const previous = translations.get(segmentId);
+          const previousErrors = countSegmentQaErrors(state, segmentId);
+          translations.set(segmentId, fragment);
+          const trial = this.buildState({
+            sourceXml: base.sourceXml,
+            targetLang: link.targetLang,
+            plan,
+            translations,
+            glossary: input.glossary,
+          });
+          const regressed = !trial.ok || countSegmentQaErrors(trial, segmentId) > previousErrors;
+          if (regressed) {
+            // No-regression guard: a repair that breaks the document or adds QA errors is reverted.
+            if (previous === undefined) translations.delete(segmentId);
+            else translations.set(segmentId, previous);
+            warnings.push(
+              `QA repair for segment ${segmentId} was reverted (${trial.ok ? 'it added deterministic QA errors' : trial.reason}).`,
+            );
+            continue;
+          }
+          state = trial;
+          acceptedThisRound += 1;
+          repairedIds.add(segmentId);
+        }
       }
       repairedSegments += acceptedThisRound;
       if (acceptedThisRound === 0) break;
@@ -1467,10 +1542,13 @@ export class AiTranslationOrchestrator {
     while (pending.size > 0 && attempts <= Math.max(0, config.maxRetries)) {
       attempts += 1;
       try {
-        model = model ?? this.modelFactory(config);
-        const message = await model.invoke(
-          buildMessages(system, buildRepairPrompt([...pending.values()], link.targetLang, problems)),
-          { ...(input.signal ? { signal: input.signal } : {}) },
+        const activeModel: ReturnType<AiModelFactory> = model ?? this.modelFactory(config);
+        model = activeModel;
+        const message = await this.withLlmSlot(input.signal, () =>
+          activeModel.invoke(
+            buildMessages(system, buildRepairPrompt([...pending.values()], link.targetLang, problems)),
+            { ...(input.signal ? { signal: input.signal } : {}) },
+          ),
         );
         usage = addUsage(usage, readUsage(message));
         const blocks = parseTranslatedBlocks(messageText(message.content));
@@ -1590,9 +1668,10 @@ export class AiTranslationOrchestrator {
     while (accepted === null && attempts <= Math.max(0, config.maxRetries)) {
       attempts += 1;
       try {
-        const message = await model.invoke(
-          buildMessages(system, buildDitaOtRepairPrompt(input, problems)),
-          { ...(input.signal ? { signal: input.signal } : {}) },
+        const message = await this.withLlmSlot(input.signal, () =>
+          model.invoke(buildMessages(system, buildDitaOtRepairPrompt(input, problems)), {
+            ...(input.signal ? { signal: input.signal } : {}),
+          }),
         );
         usage = addUsage(usage, readUsage(message));
         const candidate = normalizeDocumentReply(messageText(message.content));

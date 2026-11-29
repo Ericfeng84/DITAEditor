@@ -60,6 +60,7 @@ const KEYDEF_MAP_PATTERN = /(^|\/)(keys\.ditamap|[^/]*-keys\.ditamap)$/i;
 const ACTIVE_ITEM_STATUSES = [
   'queued',
   'ai_translating',
+  'ai_reviewing',
   'validating',
   'ready_for_review',
   'in_review',
@@ -111,6 +112,7 @@ function fileStatusForItemStatus(itemStatus: string): TranslationFileStatus | nu
   switch (itemStatus) {
     case 'queued':
     case 'ai_translating':
+    case 'ai_reviewing':
     case 'validating':
       return 'in_queue';
     case 'ready_for_review':

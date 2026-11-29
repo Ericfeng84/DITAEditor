@@ -16,6 +16,7 @@ import {
   readUsage,
   type TokenUsage,
 } from './ai-translator.js';
+import { AsyncSemaphore, mapWithConcurrency } from './concurrency.js';
 import type { TranslationAiReviewCategory, TranslationAiReviewIssue } from './types.js';
 
 /**
@@ -33,7 +34,10 @@ import type { TranslationAiReviewCategory, TranslationAiReviewIssue } from './ty
  */
 
 /** Soft cap per review call (source + target characters of the reviewed blocks). */
-export const MAX_REVIEW_BATCH_CHARS = 6_000;
+export const MAX_REVIEW_BATCH_CHARS = 12_000;
+
+/** Review batches of one pass sent to the model in parallel (default). */
+const DEFAULT_BATCH_CONCURRENCY = 3;
 
 /** One model attempt plus one format-repair retry. */
 const MAX_FORMAT_ATTEMPTS = 2;
@@ -97,6 +101,10 @@ export interface AiTranslationReviewerOptions {
   aiSettings: AiSettingsService;
   aiUsage: AiUsageService;
   modelFactory: AiModelFactory;
+  /** Process-wide LLM concurrency gate shared with the translator. */
+  llmSemaphore?: AsyncSemaphore;
+  /** Review batches reviewed in parallel (default 3, clamped to 1..8). */
+  batchConcurrency?: number;
 }
 
 function buildReviewSystemPrompt(
@@ -239,11 +247,18 @@ export class AiTranslationReviewer {
   private readonly aiSettings: AiSettingsService;
   private readonly aiUsage: AiUsageService;
   private readonly modelFactory: AiModelFactory;
+  private readonly llmSemaphore: AsyncSemaphore | null;
+  private readonly batchConcurrency: number;
 
   constructor(options: AiTranslationReviewerOptions) {
     this.aiSettings = options.aiSettings;
     this.aiUsage = options.aiUsage;
     this.modelFactory = options.modelFactory;
+    this.llmSemaphore = options.llmSemaphore ?? null;
+    this.batchConcurrency = Math.min(
+      8,
+      Math.max(1, Math.trunc(options.batchConcurrency ?? DEFAULT_BATCH_CONCURRENCY) || 1),
+    );
   }
 
   /**
@@ -286,38 +301,30 @@ export class AiTranslationReviewer {
     const summaries: string[] = [];
     let failure: string | null = null;
 
-    for (const batch of buildReviewBatches(bundles)) {
-      let reminder: string | undefined;
-      let accepted: AiReviewReply | null = null;
-      let lastError: string | null = null;
-      for (let attempt = 0; attempt < MAX_FORMAT_ATTEMPTS && accepted === null; attempt += 1) {
-        const human = buildReviewHumanPrompt(batch, input.link.targetLang, reminder);
-        rounds += 1;
-        let reply: string;
-        try {
-          const message = await model.invoke(buildMessages(system, human), {
-            ...(input.signal ? { signal: input.signal } : {}),
-          });
-          usage = addUsage(usage, readUsage(message));
-          reply = messageText(message.content);
-        } catch (error) {
-          if (isAbortError(error, input.signal)) throw error;
-          lastError = describeError(error);
-          break;
-        }
-        const parsed = parseReviewReply(reply);
-        if (parsed.ok) {
-          accepted = parsed.reply;
-          break;
-        }
-        lastError = parsed.error;
-        reminder =
-          'Expected shape: {"verdict":"pass"|"revise","summary":"…","issues":[{"segmentId":"…","severity":"error"|"warning","category":"accuracy"|"omission"|"terminology"|"markup"|"style"|"qa_violation","message":"…","suggestion":"…"}]}';
-      }
+    const batches = buildReviewBatches(bundles);
+    // Batches are independent, so they review in parallel under the shared LLM semaphore. Folding
+    // happens strictly in batch order, which keeps the verdict/summary/issue list deterministic.
+    const batchResults = await mapWithConcurrency(
+      batches,
+      this.batchConcurrency,
+      (batch) =>
+        this.reviewBatch({
+          batch,
+          system,
+          targetLang: input.link.targetLang,
+          model,
+          ...(input.signal ? { signal: input.signal } : {}),
+        }),
+      input.signal,
+    );
 
+    for (const result of batchResults) {
+      rounds += result.rounds;
+      usage = addUsage(usage, result.usage);
+      const accepted = result.reply;
       if (!accepted) {
         verdict = 'error';
-        failure = failure ?? (lastError ?? 'the reviewer returned no usable answer');
+        failure = failure ?? (result.lastError ?? 'the reviewer returned no usable answer');
         continue;
       }
       if (accepted.verdict === 'revise') verdict = 'revise';
@@ -358,6 +365,63 @@ export class AiTranslationReviewer {
       rounds,
       usage,
     };
+  }
+
+  /**
+   * One review batch: prompt → JSON parse, with a single format-repair retry. Returns the accepted
+   * answer (or `null` plus the last error) so the caller can fold results in batch order.
+   */
+  private async reviewBatch(input: {
+    batch: ReviewSegmentBundle[];
+    system: string;
+    targetLang: string;
+    model: ReturnType<AiModelFactory>;
+    signal?: AbortSignal;
+  }): Promise<{
+    reply: AiReviewReply | null;
+    rounds: number;
+    usage: TokenUsage;
+    lastError: string | null;
+  }> {
+    let reminder: string | undefined;
+    let accepted: AiReviewReply | null = null;
+    let lastError: string | null = null;
+    let usage = ZERO_USAGE;
+    let rounds = 0;
+    for (let attempt = 0; attempt < MAX_FORMAT_ATTEMPTS && accepted === null; attempt += 1) {
+      const human = buildReviewHumanPrompt(input.batch, input.targetLang, reminder);
+      rounds += 1;
+      let reply: string;
+      try {
+        const message = await this.withLlmSlot(input.signal, () =>
+          input.model.invoke(buildMessages(input.system, human), {
+            ...(input.signal ? { signal: input.signal } : {}),
+          }),
+        );
+        usage = addUsage(usage, readUsage(message));
+        reply = messageText(message.content);
+      } catch (error) {
+        if (isAbortError(error, input.signal)) throw error;
+        lastError = describeError(error);
+        break;
+      }
+      const parsed = parseReviewReply(reply);
+      if (parsed.ok) {
+        accepted = parsed.reply;
+        break;
+      }
+      lastError = parsed.error;
+      reminder =
+        'Expected shape: {"verdict":"pass"|"revise","summary":"…","issues":[{"segmentId":"…","severity":"error"|"warning","category":"accuracy"|"omission"|"terminology"|"markup"|"style"|"qa_violation","message":"…","suggestion":"…"}]}';
+    }
+    return { reply: accepted, rounds, usage, lastError };
+  }
+
+  /** Runs one model call inside the shared LLM slot; without a semaphore it is a plain call. */
+  private async withLlmSlot<T>(signal: AbortSignal | undefined, task: () => Promise<T>): Promise<T> {
+    const semaphore = this.llmSemaphore;
+    if (!semaphore) return task();
+    return semaphore.run(task, signal);
   }
 
   private recordUsage(

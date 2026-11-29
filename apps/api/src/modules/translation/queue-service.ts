@@ -16,6 +16,7 @@ import type { GitManager } from '../git/git-manager.js';
 import type { IdentityService, IdentityUser } from '../identity/identity-service.js';
 import type { ManualRegistryService } from '../manuals/manual-registry-service.js';
 import type { AiTranslationOrchestrator } from './ai-translator.js';
+import { mapWithConcurrency } from './concurrency.js';
 import type {
   TranslationDitaOtValidator,
   ValidatedTranslationItem,
@@ -52,8 +53,11 @@ const COMPLETED_ITEM_STATUSES = ['ready_for_review', 'in_review', 'approved_draf
 /** A single item that failed this many times is not retried automatically again. */
 const MAX_ITEM_ATTEMPTS = 3;
 
-const DEFAULT_CONCURRENCY = 2;
-const MAX_CONCURRENCY = 8;
+const DEFAULT_CONCURRENCY = 4;
+const MAX_CONCURRENCY = 12;
+
+/** Source XML reads per validation batch: I/O-bound, so wider than the job workers. */
+const SOURCE_READ_CONCURRENCY = 8;
 
 export interface TranslationQueueServiceOptions {
   db: DitaDatabase;
@@ -104,7 +108,7 @@ function isAbortLike(error: unknown, signal: AbortSignal): boolean {
   return error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError');
 }
 
-function resolveConcurrency(explicit?: number): number {
+export function resolveConcurrency(explicit?: number): number {
   const fromEnv = Number(process.env.DITA_TRANSLATION_CONCURRENCY);
   const raw = explicit ?? (Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : DEFAULT_CONCURRENCY);
   const rounded = Math.round(raw);
@@ -953,27 +957,34 @@ export class TranslationQueueService {
     const { link, sourceWorkDir, targetWorkDir } = await this.resolveLink(job.linkId);
     const linkOptions = parseLinkOptions(link.optionsJson);
     const jobOptions = this.parseJobOptions(job.optionsJson);
-    const targets = [];
-    for (const item of work) {
-      let itemSourceXml = '';
-      try {
-        itemSourceXml =
-          (await this.git.fileAtRevision(
-            sourceWorkDir,
-            item.sourceCommit ?? job.sourceCommit ?? 'HEAD',
-            item.sourcePath,
-          )) ?? '';
-      } catch (error) {
-        this.logger(`translation source read failed for ${item.sourcePath}`, error);
-      }
-      targets.push({
-        itemId: item.id,
-        targetPath: item.targetPath,
-        proposedXml: item.proposedXml ?? '',
-        sourceXml: itemSourceXml,
-        segmentsJson: item.segmentsJson,
-      });
-    }
+    // One Git read per item is pure I/O; reading them serially used to dominate a validation
+    // batch. A bounded pool keeps the Git process count sane while preserving the item order the
+    // DITA-OT batch and the report rely on.
+    const targets = await mapWithConcurrency(
+      work,
+      SOURCE_READ_CONCURRENCY,
+      async (item) => {
+        let itemSourceXml = '';
+        try {
+          itemSourceXml =
+            (await this.git.fileAtRevision(
+              sourceWorkDir,
+              item.sourceCommit ?? job.sourceCommit ?? 'HEAD',
+              item.sourcePath,
+            )) ?? '';
+        } catch (error) {
+          this.logger(`translation source read failed for ${item.sourcePath}`, error);
+        }
+        return {
+          itemId: item.id,
+          targetPath: item.targetPath,
+          proposedXml: item.proposedXml ?? '',
+          sourceXml: itemSourceXml,
+          segmentsJson: item.segmentsJson,
+        };
+      },
+      controller.signal,
+    );
 
     const result = await this.ditaOtValidator.validateJobBatch({
       jobId,

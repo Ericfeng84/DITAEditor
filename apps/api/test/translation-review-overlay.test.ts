@@ -1496,7 +1496,22 @@ describe('Phase 16 multi-level lineage — check-in auto-rescan', () => {
     expect(zhToEn.targetLang).toBe('en-US');
     expect(enToAr.sourceLang).toBe('en-US');
     expect(enToAr.targetLang).toBe('ar-SA');
+
+    // Module 4: a fresh target manual no longer carries the source root map, so both editions
+    // start without it. The `ar-SA` source is the `en-US` manual itself, so its root-map row only
+    // appears after the middle manual gains one.
+    expect(await stateOf(app, zhToEn.id, ROOT_MAP)).toBe('untranslated');
+    expect(existsSync(path.join(zhToEn.targetManual.rootDir, ROOT_MAP))).toBe(false);
+    expect(await stateOf(app, enToAr.id, ROOT_MAP)).toBeUndefined();
+    writeFileSync(path.join(zhToEn.targetManual.rootDir, ROOT_MAP), rootMap('en-US'), 'utf8');
+    commitAll(zhToEn.targetManual.rootDir, 'translation: first pass on root map');
+    await scanLink(app, zhToEn.id);
     expect(await stateOf(app, zhToEn.id, ROOT_MAP)).toBe('synced');
+    await scanLink(app, enToAr.id);
+    expect(await stateOf(app, enToAr.id, ROOT_MAP)).toBe('untranslated');
+    writeFileSync(path.join(enToAr.targetManual.rootDir, ROOT_MAP), rootMap('ar-SA'), 'utf8');
+    commitAll(enToAr.targetManual.rootDir, 'translation: first pass on root map');
+    await scanLink(app, enToAr.id);
     expect(await stateOf(app, enToAr.id, ROOT_MAP)).toBe('synced');
     const jobsBefore = jobCount(fixture.dbPath);
 
@@ -1593,6 +1608,20 @@ describe('Phase 16 multi-level lineage — check-in auto-rescan', () => {
     expect(jobCount(fixture.dbPath)).toBe(jobsBefore);
     expect(model.prompts).toHaveLength(0);
 
+    // Module 4: the leaf edition has no root map until it is translated, so seed one first — the
+    // leaf check-in below must operate on a real baseline file, not a brand-new path. Its source
+    // (the middle manual) needs the file too before the pair can be scanned at all.
+    expect(existsSync(path.join(enToAr.targetManual.rootDir, ROOT_MAP))).toBe(false);
+    writeFileSync(path.join(zhToEn.targetManual.rootDir, ROOT_MAP), rootMap('en-US'), 'utf8');
+    commitAll(zhToEn.targetManual.rootDir, 'translation: first pass on root map');
+    await scanLink(app, zhToEn.id);
+    await scanLink(app, enToAr.id);
+    expect(await stateOf(app, enToAr.id, ROOT_MAP)).toBe('untranslated');
+    writeFileSync(path.join(enToAr.targetManual.rootDir, ROOT_MAP), rootMap('ar-SA'), 'utf8');
+    commitAll(enToAr.targetManual.rootDir, 'translation: first pass on root map');
+    await scanLink(app, enToAr.id);
+    expect(await stateOf(app, enToAr.id, ROOT_MAP)).toBe('synced');
+
     // A leaf check-in advances only its own inbound link; nothing has to rescan upstream.
     const leafHeaders = {
       ...WRITER_A,
@@ -1644,5 +1673,57 @@ describe('Phase 16 multi-level lineage — check-in auto-rescan', () => {
     expect(await stateOf(app, enToAr.id, ASSET)).toBe('outdated');
     expect(jobCount(fixture.dbPath)).toBe(jobsBefore);
     expect(model.prompts).toHaveLength(0);
+  }, 60_000);
+});
+
+/* -------------------------------------------------------------------------- */
+/* Module 4: translating the root map of a brand-new language                 */
+/* -------------------------------------------------------------------------- */
+
+describe('root map — new language translation flow', () => {
+  it('translates, applies and checks in the root map, flipping it to synced', async () => {
+    const model = translationModel();
+    const { fixture, app } = boot(model.factory);
+    const source = await createSourceManual(app);
+    const link = await createLink(app, source.id, 'ja-JP');
+    const targetRoot = link.targetManual.rootDir;
+
+    // A new language starts without any XML: the root map is simply `untranslated`.
+    expect(existsSync(path.join(targetRoot, ROOT_MAP))).toBe(false);
+    expect(await stateOf(app, link.id, ROOT_MAP)).toBe('untranslated');
+    expect(model.prompts).toHaveLength(0);
+
+    // Incremental run on a missing target assembles a fresh translated document.
+    const snapshot = await runJob(app, link.id, [ROOT_MAP], 'incremental');
+    const item = snapshot.items.find((entry) => entry.sourcePath === ROOT_MAP)!;
+    expect(item.status).toBe('ready_for_review');
+    expect(model.prompts.length).toBeGreaterThan(0);
+
+    const applied = await applyDraft(app, item.id, WRITER_A);
+    expect(applied.statusCode).toBe(200);
+    // Applying never touches the shared worktree (Phase 13 boundary).
+    expect(porcelain(targetRoot)).toBe('');
+    expect(existsSync(path.join(targetRoot, ROOT_MAP))).toBe(false);
+    expect(await stateOf(app, link.id, ROOT_MAP)).toBe('draft_ready');
+
+    const checkin = await app.inject({
+      method: 'POST',
+      url: `/api/translation/links/${link.id}/batch-checkin`,
+      headers: WRITER_A,
+      payload: { paths: [ROOT_MAP], message: '翻译：新增日语根映射' },
+    });
+    expect(checkin.statusCode).toBe(200);
+    expect((checkin.json() as { checkedInPaths: string[] }).checkedInPaths).toEqual([ROOT_MAP]);
+    expect(porcelain(targetRoot)).toBe('');
+
+    // The translated root map is now in the target `HEAD` with the target language and text.
+    expect(existsSync(path.join(targetRoot, ROOT_MAP))).toBe(true);
+    const committed = git(targetRoot, `show HEAD:${ROOT_MAP}`);
+    expect(committed).toContain('xml:lang="ja-JP"');
+    expect(committed).not.toContain('xml:lang="en-US"');
+    expect(committed).toContain('译文：');
+    expect(committed).toContain('<!DOCTYPE map PUBLIC "-//OASIS//DTD DITA Map//EN" "map.dtd">');
+    expect(await stateOf(app, link.id, ROOT_MAP)).toBe('synced');
+    expect(jobCount(fixture.dbPath)).toBe(1);
   }, 60_000);
 });

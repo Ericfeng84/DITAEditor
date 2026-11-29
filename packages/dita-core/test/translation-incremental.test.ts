@@ -677,3 +677,106 @@ describe('assembleTranslatedXml', () => {
     expect(checked.ok).toBe(true);
   });
 });
+
+describe('assembleTranslatedXml single inline-element unwrapping', () => {
+  const INLINE_DOC = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="r1" xml:lang="en-US">
+  <shortdesc>Summary text</shortdesc>
+  <title>API</title>
+  <refbody>
+    <dl>
+      <dlentry>
+        <dt><codeph>--max-workers</codeph></dt>
+        <dd>Workers.</dd>
+      </dlentry>
+    </dl>
+    <simpletable>
+      <strow>
+        <stentry><codeph>POST /api/v1/jobs</codeph></stentry>
+        <stentry><uicontrol outputclass="primary">Save</uicontrol></stentry>
+      </strow>
+      <strow>
+        <stentry><custom-tag id="x">Val</custom-tag></stentry>
+      </strow>
+    </simpletable>
+    <p id="pp" outputclass="lead"><image href="a.png"/></p>
+  </refbody>
+</reference>`;
+
+  const DT_PATH = '/reference[0]/refbody[0]/dl[0]/dlentry[0]/dt[0]';
+  const STENTRY_PATH = '/reference[0]/refbody[0]/simpletable[0]/strow[0]/stentry[0]';
+  const UICONTROL_PATH = '/reference[0]/refbody[0]/simpletable[0]/strow[0]/stentry[1]';
+  const CUSTOM_PATH = '/reference[0]/refbody[0]/simpletable[0]/strow[1]/stentry[0]';
+  const IMAGE_PATH = '/reference[0]/refbody[0]/p[0]';
+
+  function expectLossless(xml: string): void {
+    expect(checkXmlWellFormed(xml).ok).toBe(true);
+    expect(serializeXml(parseXml(xml, { position: false }))).toBe(xml);
+    expect(assembleTranslatedXml({ sourceXml: xml, translatedSegments: {} }).xml).toBe(xml);
+  }
+
+  it('keeps a sole <codeph> child of <dt> and <stentry> instead of unwrapping it', () => {
+    const result = assembleTranslatedXml({
+      sourceXml: INLINE_DOC,
+      translatedSegments: {
+        [DT_PATH]: '<codeph>--max-workers</codeph>',
+        [STENTRY_PATH]: '<codeph>POST /api/v1/jobs</codeph>',
+      },
+    });
+
+    expect(result.warnings).toEqual([]);
+    expect(result.xml).toContain('<dt><codeph>--max-workers</codeph></dt>');
+    expect(result.xml).toContain('<stentry><codeph>POST /api/v1/jobs</codeph></stentry>');
+    expect(result.xml).not.toContain('only its children were applied');
+    expectLossless(result.xml);
+  });
+
+  it('keeps inline attributes and custom specialized children verbatim', () => {
+    const result = assembleTranslatedXml({
+      sourceXml: INLINE_DOC,
+      translatedSegments: {
+        [UICONTROL_PATH]: '<uicontrol outputclass="primary">保存</uicontrol>',
+        [CUSTOM_PATH]: '<custom-tag id="x">值</custom-tag>',
+        [IMAGE_PATH]: '<image href="a.png"/>',
+      },
+    });
+
+    expect(result.warnings).toEqual([]);
+    expect(result.xml).toContain('<stentry><uicontrol outputclass="primary">保存</uicontrol></stentry>');
+    expect(result.xml).toMatch(
+      /<stentry>\s*<custom-tag id="x">值<\/custom-tag>\s*<\/stentry>/,
+    );
+    expect(result.xml).toContain('<p id="pp" outputclass="lead"><image href="a.png"/></p>');
+    expectLossless(result.xml);
+  });
+
+  it('still unwraps a model reply echoing the outer container tag', () => {
+    const result = assembleTranslatedXml({
+      sourceXml: INLINE_DOC,
+      translatedSegments: {
+        [DT_PATH]: '<dt><codeph>--max-workers</codeph></dt>',
+        [IMAGE_PATH]: '<p>来自模型</p>',
+      },
+    });
+
+    expect(result.warnings).toEqual([]);
+    expect(result.xml).toContain('<dt><codeph>--max-workers</codeph></dt>');
+    // The source element keeps its own attributes; only children are taken from the reply.
+    expect(result.xml).toContain('<p id="pp" outputclass="lead">来自模型</p>');
+    expectLossless(result.xml);
+  });
+
+  it('still unwraps a mismatched block wrapper with a warning', () => {
+    const result = assembleTranslatedXml({
+      sourceXml: INLINE_DOC,
+      translatedSegments: { '/reference[0]/shortdesc[0]': '<p>摘要</p>' },
+    });
+
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain('translated element is <p>');
+    expect(result.warnings[0]).toContain('source element is <shortdesc>');
+    expect(result.xml).toContain('<shortdesc>摘要</shortdesc>');
+    expectLossless(result.xml);
+  });
+});

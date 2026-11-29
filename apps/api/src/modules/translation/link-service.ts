@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { setRootXmlLang } from '@dita/core';
 import { and, eq } from 'drizzle-orm';
 import type { DitaDatabase } from '../../db/client.js';
 import {
@@ -56,25 +55,6 @@ function parseOptions(raw: string): Record<string, unknown> {
 
 function toIso(ms: number): string {
   return new Date(ms).toISOString();
-}
-
-/** Root map of the source manual: explicit default → root-level map → first map anywhere. */
-function pickSkeletonMap(
-  tree: ReadonlyArray<{ path: string }>,
-  defaultRootMap: string | null | undefined,
-): string | null {
-  const paths = tree.map((entry) => entry.path);
-  const declared = defaultRootMap?.trim();
-  if (declared && paths.includes(declared)) return declared;
-  const isKeyMap = (entry: string): boolean =>
-    /(^|\/)(keys\.ditamap|[^/]*-keys\.ditamap)$/i.test(entry);
-  const maps = paths
-    .filter((entry) => entry.toLowerCase().endsWith('.ditamap'))
-    .sort((a, b) => a.localeCompare(b));
-  // A key-definition map is a supporting map: never let it become the target's root map.
-  const preferred = maps.filter((entry) => !isKeyMap(entry));
-  const candidates = preferred.length > 0 ? preferred : maps;
-  return candidates.find((entry) => !entry.includes('/')) ?? candidates[0] ?? null;
 }
 
 /** Node identity inside the lineage graph: one manual at one branch. */
@@ -175,8 +155,10 @@ export interface TranslationLinkServiceOptions {
  * Phase 16 Stage 2 — pairing a source manual with a target-language manual.
  *
  * Every operation is metadata-only: links and their per-file watermarks live in SQLite, and the
- * only files ever written are the ones of a *newly created* target manual (skeleton map + images,
- * committed as its initial baseline). Existing target manuals are never touched here.
+ * only files ever written are the binary image assets of a *newly created* target manual (committed
+ * as its initial baseline). Every XML file — including the root `.ditamap` / `.bookmap` — is
+ * deferred until it is translated, reviewed and checked in, so a fresh target manual never carries
+ * untranslated source XML. Existing target manuals are never touched here.
  */
 export class TranslationLinkService {
   private readonly db: DitaDatabase;
@@ -328,10 +310,14 @@ export class TranslationLinkService {
   /**
    * Creates a source→target link.
    *
-   * Default mode materialises a **new** target manual containing only the skeleton: the root
-   * `.ditamap` with `xml:lang` rewritten plus every image/binary asset. Topics are deliberately
-   * deferred until a reviewed translation is checked in (§1.2 default #1), so the target manual
-   * is a truthful translation of the source rather than a copy of it.
+   * Default mode materialises a **new** target manual containing only the binary image assets of
+   * the source. Every XML file (root map, child maps, key-definition maps, topics and DITAVAL
+   * filters) is deliberately deferred until a reviewed translation is checked in (§1.2 default
+   * #1): the target manual is a truthful translation of the source rather than a copy of it, so
+   * the root map starts `untranslated` and joins the normal queue → review → check-in flow.
+   *
+   * Binding an existing target manual (`input.targetManualId`) is unchanged: the files already in
+   * that manual keep their existing status.
    */
   async createLink(
     input: CreateTranslationLinkInput,
@@ -458,11 +444,16 @@ export class TranslationLinkService {
   }
 
   /**
-   * Creates the paired target manual: a blank workspace, the source root map with `xml:lang`
-   * rewritten, every source image/binary asset, and one baseline commit.
+   * Creates the paired target manual: a blank workspace seeded with every source image/binary
+   * asset, then one baseline commit when there is anything to commit.
+   *
+   * The source root map (and every other XML file) is **not** copied: `git.init()` already leaves
+   * the blank manual with a committed `.gitignore`, so `HEAD` and `main` exist even when the source
+   * has no assets. The first `scanLink()` therefore sees a missing target file for the root map
+   * (`targetBlobHash === null`) and records it as `untranslated`, exactly like the topics.
    */
   private async createTargetManual(
-    sourceRow: { id: string; name: string; rootDir: string; defaultRootMap: string | null },
+    sourceRow: { id: string; name: string; rootDir: string },
     targetLang: string,
     input: CreateTranslationLinkInput,
     user: IdentityUser,
@@ -490,17 +481,6 @@ export class TranslationLinkService {
 
     const tree = await this.git.listTreeFiles(sourceWorkDir, 'HEAD');
     const skeleton: Array<{ path: string; buffer: Buffer }> = [];
-
-    const mapPath = pickSkeletonMap(tree, sourceRow.defaultRootMap);
-    if (mapPath) {
-      const xml = await this.git.fileAtRevision(sourceWorkDir, 'HEAD', mapPath);
-      if (xml) {
-        skeleton.push({
-          path: mapPath,
-          buffer: Buffer.from(setRootXmlLang(xml, targetLang), 'utf8'),
-        });
-      }
-    }
 
     for (const entry of tree) {
       if (isIgnoredTranslationPath(entry.path)) continue;

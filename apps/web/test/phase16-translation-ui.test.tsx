@@ -3021,6 +3021,73 @@ describe('Phase 16 dual-AI and strict gates', () => {
     );
   });
 
+  it('renders a reviewable item log as a collapsed amber warning and toggles the full detail', async () => {
+    const warning = [
+      'maps/keys.ditamap: unresolved keyref "prod_name" kept as-is',
+      'topics/gateway-setup.dita: segment 4 fell back to the source text',
+      'images/screenshot.png: localized asset override not found',
+    ].join('\n');
+    installFetch(
+      gatesHandler({ items: [gateItem({ status: 'ready_for_review', error: warning })] }),
+    );
+    render(<TranslationQueueTab link={makeLink()} identity={IDENTITY} onOpenReview={() => {}} />);
+
+    fireEvent.click(await screen.findByTestId('translation-job-job-1'));
+
+    const message = await screen.findByTestId('translation-item-message-item-1');
+    // a non-fatal log on a reviewable row must never read as a red error
+    expect(message.getAttribute('data-variant')).toBe('warning');
+    expect(message.className).toContain('border-amber-200');
+    expect(message.className).toContain('text-amber-800');
+    expect(message.className).not.toContain('text-rose-700');
+    // collapsed: only the first line plus a line-count pill, no red prefix
+    expect(message.textContent).toContain('unresolved keyref "prod_name" kept as-is');
+    expect(message.textContent).toContain(translate('translation.queue.itemWarningCount', { count: 3 }));
+    expect(message.textContent).not.toContain('localized asset override not found');
+
+    const toggle = screen.getByTestId('translation-item-message-toggle-item-1');
+    expect(toggle.textContent).toBe(translate('translation.queue.expandDetail'));
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+
+    fireEvent.click(toggle);
+
+    // expanded: the whole log inside a bounded, scrollable box
+    const expandedMessage = screen.getByTestId('translation-item-message-item-1');
+    expect(expandedMessage.textContent).toContain('localized asset override not found');
+    expect(expandedMessage.querySelector('.max-h-40.overflow-y-auto')).toBeTruthy();
+    const collapse = screen.getByTestId('translation-item-message-toggle-item-1');
+    expect(collapse.textContent).toBe(translate('translation.queue.collapseDetail'));
+    expect(collapse.getAttribute('aria-expanded')).toBe('true');
+
+    fireEvent.click(collapse);
+
+    expect(
+      screen.getByTestId('translation-item-message-item-1').textContent,
+    ).not.toContain('localized asset override not found');
+    expect(screen.getByTestId('translation-item-message-toggle-item-1').textContent).toBe(
+      translate('translation.queue.expandDetail'),
+    );
+  });
+
+  it('keeps a failed item log in the red error tone', async () => {
+    const failure = 'DITA-OT failed: [DITAOT001] Element "ph" not allowed here.';
+    installFetch(gatesHandler({ items: [gateItem({ status: 'failed', error: failure })] }));
+    render(<TranslationQueueTab link={makeLink()} identity={IDENTITY} onOpenReview={() => {}} />);
+
+    fireEvent.click(await screen.findByTestId('translation-job-job-1'));
+
+    const message = await screen.findByTestId('translation-item-message-item-1');
+    expect(message.getAttribute('data-variant')).toBe('error');
+    expect(message.className).toContain('border-rose-200');
+    expect(message.className).toContain('bg-rose-50');
+    expect(message.className).toContain('text-rose-700');
+    expect(message.textContent).toContain(
+      translate('translation.queue.itemError', { message: failure }),
+    );
+    // a single short line needs no disclosure control
+    expect(screen.queryByTestId('translation-item-message-toggle-item-1')).toBeNull();
+  });
+
   it('renders the reviewer report, jumps to an issue segment and re-runs the strict gate', async () => {
     const calls = installFetch(
       gatesHandler({

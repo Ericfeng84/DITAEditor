@@ -133,7 +133,12 @@ interface ManualLite {
   defaultRootMap?: string | null;
 }
 
-async function createSourceManual(app: App, lang = 'en-US'): Promise<ManualLite> {
+async function createSourceManual(
+  app: App,
+  lang = 'en-US',
+  options: { includeAssets?: boolean } = {},
+): Promise<ManualLite> {
+  const includeAssets = options.includeAssets ?? true;
   const response = await app.inject({
     method: 'POST',
     url: '/api/manuals',
@@ -149,7 +154,7 @@ async function createSourceManual(app: App, lang = 'en-US'): Promise<ManualLite>
         { path: TOPIC_INSTALL, content: topic('install', 'Install', lang) },
         { path: TOPIC_CONFIGURE, content: topic('configure', 'Configure', lang) },
         { path: TOPIC_RETIRE, content: topic('retire', 'Retire', lang) },
-        { path: LOGO, content: PNG_BASE64, encoding: 'base64' },
+        ...(includeAssets ? [{ path: LOGO, content: PNG_BASE64, encoding: 'base64' as const }] : []),
       ],
     },
   });
@@ -310,7 +315,7 @@ function boot() {
 /* -------------------------------------------------------------------------- */
 
 describe('translation links — pairing two manuals', () => {
-  it('creates a paired target manual with the skeleton map, images and no topics', async () => {
+  it('creates a paired target manual with images only and no untranslated XML', async () => {
     const { fixture, app } = boot();
     const source = await createSourceManual(app);
 
@@ -338,15 +343,12 @@ describe('translation links — pairing two manuals', () => {
     expect(link.targetManual.sourceLang).toBe('zh-CN');
 
     const targetRoot = link.targetManual.rootDir;
-    expect(existsSync(path.join(targetRoot, ROOT_MAP))).toBe(true);
+    // Module 4: the root map is NOT copied — it must start `untranslated` and be translated.
+    expect(existsSync(path.join(targetRoot, ROOT_MAP))).toBe(false);
     expect(existsSync(path.join(targetRoot, LOGO))).toBe(true);
-    // §1.2 default #1: topics are deferred until a reviewed check-in.
+    // §1.2 default #1: topics and every other XML file are deferred until a reviewed check-in.
     expect(existsSync(path.join(targetRoot, TOPIC_INSTALL))).toBe(false);
     expect(existsSync(path.join(targetRoot, KEYS_MAP))).toBe(false);
-
-    const skeleton = execSync('cat product-manual.ditamap', { cwd: targetRoot, encoding: 'utf8' });
-    expect(skeleton).toContain('xml:lang="zh-CN"');
-    expect(skeleton).not.toContain('xml:lang="en-US"');
     expect(git(targetRoot, 'log --oneline')).toContain('seed zh-CN skeleton');
 
     // Both shared worktrees stay clean at HEAD (Phase 13 boundary).
@@ -357,7 +359,7 @@ describe('translation links — pairing two manuals', () => {
     const manual = await app.inject({ method: 'GET', url: `/api/manuals/${source.id}`, headers: ADMIN });
     expect((manual.json() as { manual: ManualLite }).manual.sourceLang).toBe('en-US');
 
-    // The initial scan already populated file states: the skeleton pair starts `synced`.
+    // The initial scan already populated file states: only the seeded image starts `synced`.
     const files = await app.inject({
       method: 'GET',
       url: `/api/translation/links/${link.id}/files`,
@@ -369,7 +371,7 @@ describe('translation links — pairing two manuals', () => {
       counts: { total: number; synced: number; untranslated: number };
     };
     expect(body.files).toHaveLength(7);
-    expect(byPath(body.files, ROOT_MAP)?.status).toBe('synced');
+    expect(byPath(body.files, ROOT_MAP)?.status).toBe('untranslated');
     expect(byPath(body.files, LOGO)?.status).toBe('synced');
     expect(byPath(body.files, TOPIC_INSTALL)?.status).toBe('untranslated');
     expect(byPath(body.files, DITAVAL)?.status).toBe('untranslated');
@@ -377,9 +379,53 @@ describe('translation links — pairing two manuals', () => {
     expect(keys?.fileKind).toBe('keydef_map');
     expect(keys?.needsHumanReview).toBe(true);
     expect(body.counts.total).toBe(7);
-    expect(body.counts.synced).toBe(2);
-    expect(body.counts.untranslated).toBe(5);
+    expect(body.counts.synced).toBe(1);
+    expect(body.counts.untranslated).toBe(6);
     expect(fixture.dbPath).toContain('translation.sqlite');
+  });
+
+  it('keeps a clean Git baseline when the source has no assets and marks the root map untranslated', async () => {
+    const { app } = boot();
+    const source = await createSourceManual(app, 'en-US', { includeAssets: false });
+
+    const response = await createLink(app, { sourceManualId: source.id, targetLang: 'ja-JP' });
+    expect(response.statusCode).toBe(201);
+    const { link } = response.json() as {
+      link: {
+        id: string;
+        targetManual: ManualLite;
+        counts: { total: number; synced: number; untranslated: number };
+      };
+    };
+    const targetRoot = link.targetManual.rootDir;
+
+    // Nothing was seeded: no XML, and the source had no image to copy.
+    expect(existsSync(path.join(targetRoot, ROOT_MAP))).toBe(false);
+    expect(existsSync(path.join(targetRoot, LOGO))).toBe(false);
+    expect(porcelain(targetRoot)).toBe('');
+
+    // `git.init()`'s `.gitignore` commit is a legal baseline: `HEAD` and `main` exist, so no
+    // skeleton commit is required for `scanLink()` to work.
+    expect(git(targetRoot, 'rev-parse --abbrev-ref HEAD')).toBe('main');
+    expect(git(targetRoot, 'rev-parse HEAD').length).toBe(40);
+    expect(git(targetRoot, 'log --oneline')).toContain('initialize DITA workspace');
+
+    const files = await app.inject({
+      method: 'GET',
+      url: `/api/translation/links/${link.id}/files`,
+      headers: ADMIN,
+    });
+    expect(files.statusCode).toBe(200);
+    const body = files.json() as {
+      files: Array<{ sourcePath: string; status: string }>;
+      counts: { total: number; synced: number; untranslated: number };
+    };
+    expect(body.counts.total).toBe(6);
+    expect(body.counts.synced).toBe(0);
+    expect(body.counts.untranslated).toBe(6);
+    expect(byPath(body.files, ROOT_MAP)?.status).toBe('untranslated');
+    expect(byPath(body.files, TOPIC_INSTALL)?.status).toBe('untranslated');
+    expect(link.counts.untranslated).toBe(6);
   });
 
   it('binds an existing manual and rejects self-links, duplicate languages and cycles', async () => {
@@ -449,15 +495,21 @@ describe('translation links — incremental scan', () => {
     // Keep the fixture referenced so the temp dir lifetime is explicit in this test.
     expect(existsSync(fixture.dbPath)).toBe(true);
 
-    // Seed a translated topic into the target baseline so the pair starts `synced`.
+    // Seed a translated topic and root map into the target baseline so the pair starts `synced`.
     writeFileSync(
       path.join(link.targetManual.rootDir, TOPIC_INSTALL),
       topic('install', '安装', 'zh-CN'),
       'utf8',
     );
+    writeFileSync(
+      path.join(link.targetManual.rootDir, ROOT_MAP),
+      rootMap('zh-CN').replace('<title>Product Manual</title>', '<title>产品手册</title>'),
+      'utf8',
+    );
     commitAll(link.targetManual.rootDir, 'translation: first pass on install');
     const seeded = await scan(app, link.id);
     expect(byPath(seeded.files, TOPIC_INSTALL)?.status).toBe('synced');
+    expect(byPath(seeded.files, ROOT_MAP)?.status).toBe('synced');
 
     // A content change to one topic => `outdated`.
     writeFileSync(
@@ -1058,6 +1110,22 @@ describe('Phase 16 multi-level translation lineage', () => {
     const enToAr = await addLink(app, zhToEn.targetManualId, 'ar-SA');
 
     const middleRoot = zhToEn.targetManual.rootDir;
+
+    // Module 4: a new target manual no longer carries the source root map, so seed a translated
+    // root map into the middle manual and the leaf before asserting anything survives the unlink.
+    writeFileSync(path.join(middleRoot, ROOT_MAP), rootMap('en-US'), 'utf8');
+    commitAll(middleRoot, 'translation: first pass on root map');
+    writeFileSync(
+      path.join(enToAr.targetManual.rootDir, ROOT_MAP),
+      rootMap('ar-SA').replace('<title>Product Manual</title>', '<title>دليل المنتج</title>'),
+      'utf8',
+    );
+    commitAll(enToAr.targetManual.rootDir, 'translation: first pass on root map');
+    await scan(app, zhToEn.id);
+    await scan(app, enToAr.id);
+    expect(fileStateRow(fixture.dbPath, zhToEn.id, ROOT_MAP)?.status).toBe('synced');
+    expect(fileStateRow(fixture.dbPath, enToAr.id, ROOT_MAP)?.status).toBe('synced');
+
     const removed = await app.inject({
       method: 'DELETE',
       url: `/api/translation/links/${zhToEn.id}`,
@@ -1093,6 +1161,15 @@ describe('Phase 16 multi-level translation lineage', () => {
     const zh = await createSourceManual(app, 'zh-CN');
     const zhToEn = await addLink(app, zh.id, 'en-US');
     const zhToEs = await addLink(app, zh.id, 'es-ES');
+
+    // Module 4: seeded target manuals start without the root map; translate it into both editions
+    // first so the check-in below can prove the downstream rescan flips `synced` → `outdated`.
+    writeFileSync(path.join(zhToEn.targetManual.rootDir, ROOT_MAP), rootMap('en-US'), 'utf8');
+    commitAll(zhToEn.targetManual.rootDir, 'translation: first pass on root map');
+    writeFileSync(path.join(zhToEs.targetManual.rootDir, ROOT_MAP), rootMap('es-ES'), 'utf8');
+    commitAll(zhToEs.targetManual.rootDir, 'translation: first pass on root map');
+    await scan(app, zhToEn.id);
+    await scan(app, zhToEs.id);
     expect(fileStateRow(fixture.dbPath, zhToEn.id, ROOT_MAP)?.status).toBe('synced');
     expect(fileStateRow(fixture.dbPath, zhToEs.id, ROOT_MAP)?.status).toBe('synced');
 

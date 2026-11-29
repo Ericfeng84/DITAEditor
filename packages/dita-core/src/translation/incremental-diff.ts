@@ -11,7 +11,11 @@
  */
 
 import type * as slimdom from 'slimdom';
-import { DITA_TOPIC_ROOT_TAGS } from '../model/dita-elements.js';
+import {
+  DITA_TOPIC_ROOT_TAGS,
+  isBlockElementName,
+  isInlineElementName,
+} from '../model/dita-elements.js';
 import { xmlToPmDoc } from '../prosemirror/converter.js';
 import { checkXmlWellFormed, parseXml } from '../xml/parser.js';
 import { serializeXml } from '../xml/serializer.js';
@@ -494,8 +498,17 @@ interface ParsedSnippet {
  * Parse a translated snippet. Accepts a full `<tag …>inner</tag>` element or a bare inner
  * fragment; for a full element only the children are used, because the target element keeps the
  * `S1` element's own attributes (`id`, `href`, `keyref`, `conref`, conditional/CALS attrs, order).
+ *
+ * A single element is only unwrapped when it either echoes the target tag (`<dt>` for `<dt>`) or is
+ * itself a block element (`<p>` for `<shortdesc>`). A block whose whole content is one inline
+ * element (`<dt><codeph>--max-workers</codeph></dt>` translated as `<codeph>--max-workers</codeph>`)
+ * must keep that inline element, otherwise its tag and attributes would be silently stripped.
  */
-function parseSnippet(xml: string, targetDoc: slimdom.Document): ParsedSnippet | null {
+function parseSnippet(
+  xml: string,
+  targetDoc: slimdom.Document,
+  targetTagName?: string,
+): ParsedSnippet | null {
   const text = stripModelNoise(xml);
   if (text.length === 0) return { nodes: [], tagName: null };
 
@@ -515,10 +528,16 @@ function parseSnippet(xml: string, targetDoc: slimdom.Document): ParsedSnippet |
   const singleElement = children.length === 1 && wrapper.childNodes.length === 1;
   if (singleElement) {
     const element = children[0]!;
-    const nodes = Array.from(element.childNodes).map((child) =>
-      cloneNodeIntoDocument(child, targetDoc),
-    );
-    return { nodes, tagName: element.tagName };
+    const echoedTarget = targetTagName !== undefined && element.tagName === targetTagName;
+    const blockWrapper = isBlockElementName(element.tagName) && !isInlineElementName(element.tagName);
+    if (echoedTarget || blockWrapper) {
+      const nodes = Array.from(element.childNodes).map((child) =>
+        cloneNodeIntoDocument(child, targetDoc),
+      );
+      return { nodes, tagName: element.tagName };
+    }
+    // Inline or unknown/specialized single element: keep it verbatim, never unwrap.
+    return { nodes: [cloneNodeIntoDocument(element, targetDoc)], tagName: null };
   }
 
   const nodes = Array.from(wrapper.childNodes).map((child) =>
@@ -698,7 +717,7 @@ export function assembleTranslatedXml(input: AssembleTranslatedXmlInput): Assemb
       );
       continue;
     }
-    const snippet = parseSnippet(snippetXml, doc);
+    const snippet = parseSnippet(snippetXml, doc, target.tagName);
     if (!snippet) {
       warnings.push(
         `Segment "${structuralPath}" translated XML is not well-formed; the original source block was kept.`,

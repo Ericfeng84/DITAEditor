@@ -297,6 +297,11 @@ export const zhCNTranslation = {
   'translation.queue.noItems': '任务里还没有文件。',
   'translation.queue.retryCount': '已重试 {count} 次',
   'translation.queue.itemError': '错误：{message}',
+  'translation.queue.itemWarning': '告警：{message}',
+  'translation.queue.itemWarningCount': '{count} 条告警',
+  'translation.queue.itemErrorCount': '{count} 条错误',
+  'translation.queue.expandDetail': '展开详情',
+  'translation.queue.collapseDetail': '收起',
   'translation.queue.cancelConfirm': '确定取消这个翻译任务吗？已完成的文件不会受影响。',
 
   /* ---------------------------------------------------------- settings tab */

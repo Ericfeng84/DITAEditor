@@ -313,6 +313,11 @@ export const enTranslation = {
   'translation.queue.noItems': 'This job has no files yet.',
   'translation.queue.retryCount': 'retried {count}×',
   'translation.queue.itemError': 'Error: {message}',
+  'translation.queue.itemWarning': 'Warning: {message}',
+  'translation.queue.itemWarningCount': '{count} warnings',
+  'translation.queue.itemErrorCount': '{count} errors',
+  'translation.queue.expandDetail': 'Show details',
+  'translation.queue.collapseDetail': 'Hide',
   'translation.queue.cancelConfirm': 'Cancel this translation job? Files already finished are kept.',
 
   /* ---------------------------------------------------------- settings tab */

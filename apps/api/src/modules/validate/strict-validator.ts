@@ -16,6 +16,7 @@ import {
   parseDitaLog,
   type DitaDiagnostic,
 } from '../dita-ot/dita-log-parser.js';
+import { mapWithConcurrency } from '../translation/concurrency.js';
 
 export type StrictDiagnostic = DitaDiagnostic;
 
@@ -38,6 +39,18 @@ export interface StrictValidationInput {
    * one JVM call, so a multi-topic repair pass can see all failures at once.
    */
   processingMode?: 'strict' | 'lax';
+  /**
+   * DITA-OT transtype. `html5` (default) parses and renders every target, so it also validates
+   * assets; `dita` skips the HTML rendering step but still runs the DTD/RNG validation and key
+   * resolution, which is what a repair loop needs and is measurably cheaper per file.
+   */
+  transtype?: 'html5' | 'dita';
+  /**
+   * How many targets are validated in parallel when no root map is given (default 3, clamped
+   * 1..4). Each target gets its own temp output directory and its own JVM, so this is bounded by
+   * memory rather than by DITA-OT itself.
+   */
+  concurrency?: number;
 }
 
 export interface StrictValidationResult {
@@ -55,7 +68,9 @@ export interface StrictValidationResult {
   message?: string;
 }
 
-const VALIDATABLE_EXTENSIONS = new Set(['.dita', '.ditamap']);
+const VALIDATABLE_EXTENSIONS = new Set(['.dita', '.ditamap', '.bookmap']);
+const DEFAULT_TARGET_CONCURRENCY = 3;
+const MAX_TARGET_CONCURRENCY = 4;
 const DEFAULT_TIMEOUT_MS = 240_000;
 const LOG_TAIL_BYTES = 12_000;
 
@@ -217,53 +232,66 @@ export async function validateStrict(input: StrictValidationInput): Promise<Stri
   }
 
   const tempRoot = mkdtempSync(join(tmpdir(), 'dita-strict-'));
-  const results: SingleTargetResult[] = [];
   // With a root map, run a single contextual build so keyref/conkeyref and conref targets
   // resolve exactly as they will during publishing. Without it, each topic is validated in
   // isolation and key-resolution diagnostics are downgraded to warnings.
   const entries = rootMap ? [rootMap] : targets;
-  try {
-    for (const [index, target] of entries.entries()) {
-      if (input.signal?.aborted) break;
-      const outputDir = join(tempRoot, `out-${index}`);
-      const args = [
-        `--input=${join(workDir, target)}`,
-        '--format=html5',
-        `--output=${outputDir}`,
-        '--validate=yes',
-        `--processing-mode=${input.processingMode ?? 'strict'}`,
-      ];
-      if (filterAbs) args.push(`--filter=${filterAbs}`);
-      try {
-        const result = await runDita({
-          command,
-          args,
-          cwd: workDir,
-          timeoutMs,
-          signal: input.signal,
-          onOutput: undefined,
-        });
-        results.push({
-          target,
-          exitCode: result.exitCode,
-          timedOut: result.timedOut,
-          cancelled: result.cancelled,
-          stdout: result.stdout,
-          stderr: result.stderr,
-          commandLine: result.commandLine,
-        });
-      } catch (err) {
-        results.push({
-          target,
-          exitCode: null,
-          timedOut: false,
-          cancelled: false,
-          stdout: '',
-          stderr: err instanceof Error ? err.message : String(err),
-          commandLine: [command, ...args].join(' '),
-        });
-      }
+  const transtype = input.transtype ?? 'html5';
+  const concurrency = Math.min(
+    MAX_TARGET_CONCURRENCY,
+    Math.max(1, Math.trunc(input.concurrency ?? DEFAULT_TARGET_CONCURRENCY) || 1),
+  );
+  const validateTarget = async (
+    target: string,
+    index: number,
+  ): Promise<SingleTargetResult | undefined> => {
+    // The worker is the abort gate rather than `mapWithConcurrency`: a cancelled batch keeps the
+    // diagnostics it already collected instead of throwing them away.
+    if (input.signal?.aborted) return undefined;
+    const outputDir = join(tempRoot, `out-${index}`);
+    const args = [
+      `--input=${join(workDir, target)}`,
+      `--format=${transtype}`,
+      `--output=${outputDir}`,
+      '--validate=yes',
+      `--processing-mode=${input.processingMode ?? 'strict'}`,
+    ];
+    if (filterAbs) args.push(`--filter=${filterAbs}`);
+    try {
+      const result = await runDita({
+        command,
+        args,
+        cwd: workDir,
+        timeoutMs,
+        signal: input.signal,
+        onOutput: undefined,
+      });
+      return {
+        target,
+        exitCode: result.exitCode,
+        timedOut: result.timedOut,
+        cancelled: result.cancelled,
+        stdout: result.stdout,
+        stderr: result.stderr,
+        commandLine: result.commandLine,
+      };
+    } catch (err) {
+      return {
+        target,
+        exitCode: null,
+        timedOut: false,
+        cancelled: false,
+        stdout: '',
+        stderr: err instanceof Error ? err.message : String(err),
+        commandLine: [command, ...args].join(' '),
+      };
     }
+  };
+
+  let results: SingleTargetResult[] = [];
+  try {
+    const mapped = await mapWithConcurrency(entries, concurrency, validateTarget);
+    results = mapped.filter((result): result is SingleTargetResult => result !== undefined);
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }

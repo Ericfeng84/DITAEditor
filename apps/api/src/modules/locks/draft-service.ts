@@ -601,6 +601,10 @@ export class DraftService {
         }
       } else if (entry.isFile()) {
         try {
+          // Drop the previously linked inode first: without this, `linkSync` fails with EEXIST
+          // and the `copyFileSync` fallback would write *through* the shared inode of the layer
+          // being cloned, corrupting the source tree a staging copy is supposed to protect.
+          rmSync(to, { force: true });
           linkSync(from, to);
         } catch {
           copyFileSync(from, to);
