@@ -12,9 +12,9 @@
     "semantic_hash": ""
   },
   "apps/api/src/index.ts": {
-    "mtime": 1796018127.1065717,
-    "seen": 1796018645.4473128,
-    "ast_hash": "4769c6009c9294e015d860a1d1630d40",
+    "mtime": 1796022353.0975785,
+    "seen": 1796023103.944688,
+    "ast_hash": "700b44f7784f3186688bf3020a7ae433",
     "semantic_hash": ""
   },
   "apps/api/tsconfig.json": {
@@ -408,9 +408,9 @@
     "semantic_hash": ""
   },
   "apps/api/src/modules/files/workspace-fs.ts": {
-    "mtime": 1796017514.8062847,
-    "seen": 1796018645.4473312,
-    "ast_hash": "3a7677d74646ff046939f93b37aa63ce",
+    "mtime": 1796022685.1613545,
+    "seen": 1796023103.944705,
+    "ast_hash": "495defd5d1994f3af6b9ecda2194326a",
     "semantic_hash": ""
   },
   "apps/api/test/workspace-api.test.ts": {
@@ -1476,9 +1476,9 @@
     "semantic_hash": ""
   },
   "apps/api/src/i18n/messages.ts": {
-    "mtime": 1796017582.8343625,
-    "seen": 1796018645.4473119,
-    "ast_hash": "2c57b445106c55200312ec51a51d4596",
+    "mtime": 1796022356.6215496,
+    "seen": 1796023103.9446871,
+    "ast_hash": "f3a99b2d97a6bb50788e6618e89f0e1a",
     "semantic_hash": ""
   },
   "apps/api/test/phase8-i18n.test.ts": {
@@ -2076,9 +2076,9 @@
     "semantic_hash": ""
   },
   "apps/api/src/modules/manuals/manual-registry-service.ts": {
-    "mtime": 1795905439.7379868,
-    "seen": 1795905581.404417,
-    "ast_hash": "9607a25331a2a8ca6bd64f1f31d419e4",
+    "mtime": 1796022879.140763,
+    "seen": 1796023103.944733,
+    "ast_hash": "a3a7f3a3744ffee15e08ffae9d36bfa0",
     "semantic_hash": ""
   },
   "apps/api/src/modules/manuals/routes.ts": {
@@ -3006,15 +3006,15 @@
     "semantic_hash": ""
   },
   "apps/api/src/modules/ingest/ingest-service.ts": {
-    "mtime": 1796018127.1065712,
-    "seen": 1796018645.4473448,
-    "ast_hash": "545a2921cc76f043b1b631fd730a73df",
+    "mtime": 1796022348.4780462,
+    "seen": 1796023103.944719,
+    "ast_hash": "175728bf493248b7b66cafda715317e2",
     "semantic_hash": ""
   },
   "apps/api/src/modules/ingest/materializer.ts": {
-    "mtime": 1795725773.0186422,
-    "seen": 1795726283.822922,
-    "ast_hash": "4051a67f9bb9d1485808638624fa27fe",
+    "mtime": 1796022692.446441,
+    "seen": 1796023103.944719,
+    "ast_hash": "6a99a6683627ba86382805125f14b7ef",
     "semantic_hash": ""
   },
   "apps/api/src/modules/ingest/routes.ts": {
@@ -4389,6 +4389,12 @@
     "mtime": 1796018579.1445868,
     "seen": 1796018645.447823,
     "ast_hash": "95ec28dab0550562af8afe63cc960549",
+    "semantic_hash": ""
+  },
+  "apps/api/test/manual-registry-internal-dirs.test.ts": {
+    "mtime": 1796022721.8140845,
+    "seen": 1796023103.944769,
+    "ast_hash": "38392e021e82a962e0f475a3111d65e3",
     "semantic_hash": ""
   },
   "pnpm-lock.yaml": {
