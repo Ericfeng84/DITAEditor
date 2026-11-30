@@ -170,6 +170,15 @@ export const apiMessagesZh = {
   'manuals.nameRequired': '手册名称不能为空',
   'manuals.createFailed': '手册创建失败',
   'manuals.legacyWorkspaceOnly': '旧工作区接口仅支持切换请求上下文中的手册',
+  'manuals.adminOnlyPurge': '仅管理员可以彻底删除手册',
+  'manuals.purgeConfirmMismatch': '请输入完整的手册名称以确认删除',
+  'manuals.purgeExternalPath': '该手册位于工作区外，请勾选“允许删除工作区外目录”并确认手册标识匹配',
+  'manuals.purgeUnsafePath': '该目录属于系统目录或数据根目录，禁止彻底删除',
+  'manuals.purgeRunningJobs': '该手册仍有运行中的发布或导入任务，暂时无法彻底删除',
+  'manuals.purgeFailed': '彻底删除手册失败，请稍后重试或查看服务日志',
+  'manuals.purgeSucceeded': '手册已彻底删除，但部分清理操作未完成：',
+  'manuals.exportFailed': '导出手册失败，请稍后重试',
+  'manuals.exportEmpty': '该手册没有可导出的基线内容',
 
   'assignments.notFound': '编辑任务不存在：{id}',
   'assignments.viewerForbidden': '只读角色无法参与编辑任务委派',
@@ -524,6 +533,18 @@ export const apiMessagesEn: Record<ApiMessageKey, string> = {
   'manuals.createFailed': 'Creating the manual failed',
   'manuals.legacyWorkspaceOnly':
     'The legacy workspace endpoints can only switch the manual in the request context',
+  'manuals.adminOnlyPurge': 'Only an admin can purge a manual permanently',
+  'manuals.purgeConfirmMismatch': 'Type the complete manual name to confirm the purge',
+  'manuals.purgeExternalPath':
+    'This manual lives outside the workspace. Tick "Allow deleting an external folder" and make sure the manual marker matches',
+  'manuals.purgeUnsafePath':
+    'That folder is a system directory, a data root or one of their ancestors and cannot be purged',
+  'manuals.purgeRunningJobs':
+    'The manual still has running publish or ingest jobs and cannot be purged yet',
+  'manuals.purgeFailed': 'Purging the manual failed; retry later or check the server log',
+  'manuals.purgeSucceeded': 'The manual was purged, but some cleanup steps failed: ',
+  'manuals.exportFailed': 'Exporting the manual failed; retry later',
+  'manuals.exportEmpty': 'This manual has no baseline content to export',
 
   'assignments.notFound': 'Assignment not found: {id}',
   'assignments.viewerForbidden': 'A read-only role cannot take part in assignment delegation',

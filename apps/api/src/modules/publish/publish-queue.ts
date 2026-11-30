@@ -60,6 +60,13 @@ export class PublishQueue {
     return this.running.has(jobId) || this.pending.includes(jobId);
   }
 
+  /** Phase 18: await one in-flight build (never rejects). Resolves immediately when idle. */
+  async waitFor(jobId: string): Promise<void> {
+    const task = this.activeRuns.get(jobId);
+    if (!task) return;
+    await task.catch(() => undefined);
+  }
+
   async shutdown(): Promise<void> {
     this.closed = true;
     this.pending.length = 0;

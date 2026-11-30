@@ -1,6 +1,7 @@
 import {
   Archive,
   ArchiveRestore,
+  Download,
   FolderTree,
   GitBranch,
   Globe,
@@ -21,11 +22,20 @@ export interface ManualCardProps {
   manual: Manual;
   busy: boolean;
   canManage: boolean;
+  /**
+   * Phase 18 — the destructive "purge" item is admin-only. Optional so existing call sites keep
+   * working; defaults to a non-admin card.
+   */
+  isAdmin?: boolean;
   /** Accepted for backward compatibility; the card's bottom bar no longer varies with it. */
   offline?: boolean;
   /** Language editions of this manual, base/source language first (Phase 16 hub grouping). */
   editions?: ManualLanguageEdition[];
   onOpenEdition?: (edition: ManualLanguageEdition) => void;
+  /** Phase 18 — export is allowed for every role, so it is offered independently of `canManage`. */
+  onExport?: (manual: Manual) => void;
+  /** Phase 18 — admin-only physical delete; only rendered when `isAdmin`. */
+  onPurge?: (manual: Manual) => void;
   onOpen: (manual: Manual) => void;
   onEdit: (manual: Manual) => void;
   onToggleArchive: (manual: Manual) => void;
@@ -36,8 +46,12 @@ export function ManualCard({
   manual,
   busy,
   canManage,
+  isAdmin = false,
+  offline,
   editions,
   onOpenEdition,
+  onExport,
+  onPurge,
   onOpen,
   onEdit,
   onToggleArchive,
@@ -79,6 +93,12 @@ export function ManualCard({
   const displayBranch = selectedEdition?.branch ?? manual.currentBranch;
   const displayLastOpenedAt = selectedEdition ? selectedEdition.lastOpenedAt ?? null : manual.lastOpenedAt;
   const displayExists = selectedEdition ? selectedEdition.exists : manual.exists;
+  /**
+   * Phase 18: viewers must be able to export, so the menu no longer depends on `canManage`
+   * alone. Individual items decide their own visibility below.
+   */
+  const showMenu = !offline || canManage;
+  const canPurge = isAdmin && !manual.isBuiltin;
 
   const lastOpened = displayLastOpenedAt
     ? t('workbench.lastOpened', { time: formatRelativeTime(displayLastOpenedAt, locale) })
@@ -204,14 +224,15 @@ export function ManualCard({
           </p>
         </div>
 
-        {canManage ? (
+        {showMenu ? (
           <div className="relative" ref={menuRef}>
             <button
               type="button"
               onClick={() => setMenuOpen((value) => !value)}
               aria-haspopup="menu"
               aria-expanded={menuOpen}
-              aria-label={t('workbench.edit')}
+              aria-label={t('workbench.menuAria')}
+              data-testid={`manual-menu-${manual.id}`}
               className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
             >
               <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
@@ -221,19 +242,42 @@ export function ManualCard({
                 role="menu"
                 className="absolute right-0 top-7 z-20 w-44 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 text-[11.5px] shadow-lg"
               >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onEdit(manual);
-                  }}
-                  className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-slate-700 hover:bg-slate-50"
-                >
-                  <Pencil className="h-3 w-3" aria-hidden="true" />
-                  {t('workbench.edit')}
-                </button>
-                {manual.isBuiltin ? null : (
+                {offline ? null : (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={busy || !displayExists}
+                    title={t('workbench.exportHint')}
+                    data-testid={`manual-export-${manual.id}`}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onExport?.(manual);
+                    }}
+                    className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {busy ? (
+                      <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Download className="h-3 w-3" aria-hidden="true" />
+                    )}
+                    {busy ? t('workbench.exporting') : t('workbench.export')}
+                  </button>
+                )}
+                {canManage ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onEdit(manual);
+                    }}
+                    className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-slate-700 hover:bg-slate-50"
+                  >
+                    <Pencil className="h-3 w-3" aria-hidden="true" />
+                    {t('workbench.edit')}
+                  </button>
+                ) : null}
+                {canManage && !manual.isBuiltin ? (
                   <button
                     type="button"
                     role="menuitem"
@@ -250,8 +294,8 @@ export function ManualCard({
                     )}
                     {manual.archived ? t('workbench.unarchive') : t('workbench.archive')}
                   </button>
-                )}
-                {manual.isBuiltin ? null : (
+                ) : null}
+                {canManage && !manual.isBuiltin ? (
                   <div className="mt-0.5 border-t border-slate-100 pt-0.5">
                     <button
                       type="button"
@@ -267,7 +311,30 @@ export function ManualCard({
                       {t('workbench.remove')}
                     </button>
                   </div>
-                )}
+                ) : null}
+                {canPurge ? (
+                  <>
+                    <div
+                      role="separator"
+                      aria-orientation="horizontal"
+                      className="mt-1 border-t border-slate-200"
+                    />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      title={t('workbench.purgeHint')}
+                      data-testid={`manual-purge-${manual.id}`}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onPurge?.(manual);
+                      }}
+                      className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left font-medium text-rose-700 hover:bg-rose-50"
+                    >
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      {t('workbench.purge')}
+                    </button>
+                  </>
+                ) : null}
               </div>
             ) : null}
           </div>

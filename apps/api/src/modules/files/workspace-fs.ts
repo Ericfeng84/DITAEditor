@@ -727,6 +727,25 @@ export class WorkspaceManager {
     });
   }
 
+  /**
+   * Phase 18: fully removes a directory from `workspaces.json` — visible *and* hidden tombstone
+   * entries — so a purged manual's path can be registered again later. Safe removal of a manual
+   * from the workbench keeps using `hideWorkspaceDir()`.
+   */
+  async removeRegistryEntry(targetDir: string): Promise<void> {
+    const resolved = path.resolve(targetDir);
+    const realResolved = await fs.realpath(resolved).catch(() => resolved);
+    await this.withRegistryLock(async () => {
+      const entries = await this.readRegistry();
+      const remaining = entries.filter(
+        (entry) => entry.path !== resolved && entry.path !== realResolved,
+      );
+      const visible = remaining.filter((entry) => !entry.hidden).slice(0, MAX_RECENT_WORKSPACES);
+      const hidden = remaining.filter((entry) => entry.hidden).slice(-MAX_HIDDEN_WORKSPACES);
+      await this.writeRegistry([...visible, ...hidden]);
+    });
+  }
+
   /** Raw registry entries, including hidden tombstones (used by the Phase 10 manual sync). */
   async listRegistryEntries(): Promise<WorkspaceRegistryEntry[]> {
     return this.readRegistry();

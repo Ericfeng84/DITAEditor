@@ -10,7 +10,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import type { DitaDatabase } from '../../db/client.js';
 import { workingDrafts, type WorkingDraftRow } from '../../db/schema.js';
@@ -478,6 +478,39 @@ export class DraftService {
     for (const path of paths) {
       const row = this.getUserDraft(projectId, branch, userId, path);
       if (row) this.removeDraftRow(row);
+    }
+  }
+
+  /**
+   * Phase 18: collects the binary blob paths of every draft row of a manual and deletes the rows.
+   * Called inside the physical-delete transaction; blob files are unlinked afterwards via
+   * `removeDraftBlobs()` so a failed transaction never loses images of a surviving manual.
+   */
+  deleteDraftsForProject(projectId: string): { count: number; blobPaths: string[] } {
+    const rows = this.db
+      .select()
+      .from(workingDrafts)
+      .where(eq(workingDrafts.projectId, projectId))
+      .all();
+    const blobPaths = rows
+      .map((row) => row.assetBlobPath)
+      .filter((path): path is string => typeof path === 'string' && path.length > 0);
+    if (rows.length > 0) {
+      this.db.delete(workingDrafts).where(eq(workingDrafts.projectId, projectId)).run();
+      for (const row of rows) {
+        this.draftRevs.delete(this.revKey(row.projectId, row.branch, row.userId));
+      }
+    }
+    return { count: rows.length, blobPaths };
+  }
+
+  /** Phase 18: best-effort unlink of draft blobs; paths escaping the assets root are ignored. */
+  removeDraftBlobs(blobPaths: readonly string[]): void {
+    const root = resolve(this.draftAssetsRootDir);
+    for (const blobPath of blobPaths) {
+      const absolute = resolve(root, blobPath);
+      if (absolute === root || !absolute.startsWith(`${root}${sep}`)) continue;
+      this.removeBlob(blobPath);
     }
   }
 

@@ -10,6 +10,7 @@ import { HubHeader } from './HubHeader';
 import { ManualFormDialog, type ManualFormMode } from './ManualFormDialog';
 import { ManualListSection } from './ManualListSection';
 import { MyAssignmentsPanel } from './MyAssignmentsPanel';
+import { PurgeManualDialog } from './PurgeManualDialog';
 import {
   groupHubManualsByLanguageFamily,
   type ManualLanguageEdition,
@@ -54,6 +55,7 @@ export function WorkbenchHubPage() {
   const createManual = useWorkbenchStore((state) => state.createManual);
   const updateManual = useWorkbenchStore((state) => state.updateManual);
   const deleteManual = useWorkbenchStore((state) => state.deleteManual);
+  const exportManual = useWorkbenchStore((state) => state.exportManual);
   const touchManual = useWorkbenchStore((state) => state.touchManual);
   const setAssignmentStatus = useWorkbenchStore((state) => state.setAssignmentStatus);
   const cancelAssignment = useWorkbenchStore((state) => state.cancelAssignment);
@@ -63,6 +65,8 @@ export function WorkbenchHubPage() {
   const [formManual, setFormManual] = useState<Manual | null>(null);
   const [formBusy, setFormBusy] = useState(false);
   const [ingestOpen, setIngestOpen] = useState(false);
+  const [purgeOpen, setPurgeOpen] = useState(false);
+  const [purgeTarget, setPurgeTarget] = useState<Manual | null>(null);
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
   const [aiSettingsTab, setAiSettingsTab] = useState<'llm' | 'parsers'>('llm');
   const [translationLinks, setTranslationLinks] = useState<TranslationLinkView[]>([]);
@@ -185,6 +189,30 @@ export function WorkbenchHubPage() {
   };
 
   const canManage = currentUser ? currentUser.role !== 'viewer' : false;
+  // Phase 18: exporting an entire manual is a read-only operation open to every role; physically
+  // deleting one is admin-only.
+  const isAdmin = currentUser?.role === 'admin';
+
+  const handleExport = (manual: Manual) => {
+    void exportManual(manual.id);
+  };
+
+  const handlePurge = (manual: Manual) => {
+    setPurgeTarget(manual);
+    setPurgeOpen(true);
+  };
+
+  const closePurge = () => {
+    const purgedId = purgeTarget?.id ?? null;
+    setPurgeOpen(false);
+    setPurgeTarget(null);
+    // A successful purge removes the manual from the store; its translation links must go too,
+    // otherwise the language strip keeps offering a pill to a folder that no longer exists.
+    const stillListed =
+      purgedId !== null &&
+      useWorkbenchStore.getState().manuals.some((manual) => manual.id === purgedId);
+    if (purgedId && !stillListed) void loadTranslationLinks();
+  };
 
   /* A finished import creates the manual server-side; reload the list, then open it. */
   const handleIngestManualCreated = (newManualId: string) => {
@@ -260,6 +288,7 @@ export function WorkbenchHubPage() {
             includeArchived={includeArchived}
             busyManualId={busyManualId}
             canManage={canManage}
+            isAdmin={isAdmin}
             offline={offline}
             onQueryChange={setQuery}
             onToggleArchived={setIncludeArchived}
@@ -282,6 +311,8 @@ export function WorkbenchHubPage() {
             }}
             onToggleArchive={(manual) => void handleToggleArchive(manual)}
             onRemove={(manual) => void handleRemove(manual)}
+            onExport={handleExport}
+            onPurge={handlePurge}
           />
 
           <MyAssignmentsPanel
@@ -307,6 +338,8 @@ export function WorkbenchHubPage() {
         onCreate={(input) => void handleCreate(input)}
         onUpdate={(id, patch) => void handleUpdate(id, patch)}
       />
+
+      <PurgeManualDialog open={purgeOpen} manual={purgeTarget} onClose={closePurge} />
 
       {canManage && !offline ? (
         <DocumentIngestDialog

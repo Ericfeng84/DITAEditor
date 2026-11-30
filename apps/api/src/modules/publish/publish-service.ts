@@ -256,6 +256,14 @@ function parseDirtyFiles(raw: string | null | undefined): string[] {
   }
 }
 
+/** Phase 18: small sleep helper that never keeps the process alive. */
+function wait(ms: number): Promise<void> {
+  return new Promise((resolvePromise) => {
+    const timer = setTimeout(resolvePromise, ms);
+    timer.unref?.();
+  });
+}
+
 export class PublishService {
   private readonly db: DitaDatabase;
   private readonly workspace: WorkspaceManager;
@@ -480,6 +488,99 @@ export class PublishService {
         .run();
     }
     return this.getJob(job.id) ?? this.toView(job);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Phase 18: physical manual deletion support
+  // -------------------------------------------------------------------------------------------
+
+  /** Publish jobs of the given projects that are still queued or running. */
+  listActiveJobsForProject(projectIds: readonly string[]): PublishJobRow[] {
+    if (projectIds.length === 0) return [];
+    return this.db
+      .select()
+      .from(publishJobs)
+      .where(
+        and(
+          inArray(publishJobs.projectId, [...projectIds]),
+          inArray(publishJobs.status, ['queued', 'running']),
+        ),
+      )
+      .all();
+  }
+
+  /**
+   * Cancels every publish job of the given projects and waits for the queue to drop them.
+   * Returns how many jobs are still non-terminal after `timeoutMs` (0 = safe to delete).
+   */
+  async cancelAndWaitForProject(
+    projectIds: readonly string[],
+    timeoutMs = 30_000,
+  ): Promise<number> {
+    const rows = this.listActiveJobsForProject(projectIds);
+    if (rows.length === 0) return 0;
+    const deadline = Date.now() + timeoutMs;
+    const waits: Promise<void>[] = [];
+    for (const row of rows) {
+      this.queue.cancel(row.id);
+      if (row.status === 'queued') {
+        this.db
+          .update(publishJobs)
+          .set({
+            status: 'cancelled',
+            error: apiT(this.localeForRow(row), 'publish.cancelled'),
+            finishedAt: Date.now(),
+            cancelRequested: 1,
+          })
+          .where(eq(publishJobs.id, row.id))
+          .run();
+      } else {
+        this.db
+          .update(publishJobs)
+          .set({ cancelRequested: 1 })
+          .where(eq(publishJobs.id, row.id))
+          .run();
+        waits.push(this.queue.waitFor(row.id));
+      }
+    }
+    if (waits.length > 0) {
+      // `runJob` records `cancelled` once the child process exits; the poll below is the source of
+      // truth, so a hung build simply reports as still non-terminal when the deadline passes.
+      await Promise.race([
+        Promise.allSettled(waits).then(() => undefined),
+        wait(timeoutMs),
+      ]);
+    }
+    while (true) {
+      const remaining = this.listActiveJobsForProject(projectIds);
+      if (remaining.length === 0) return 0;
+      if (Date.now() >= deadline) return remaining.length;
+      await wait(100);
+    }
+  }
+
+  /**
+   * Deletes the publish rows of the given projects and returns their job directories so the
+   * caller can remove the artifacts/ logs after the surrounding DB transaction commits.
+   */
+  deleteProjectJobs(projectIds: readonly string[]): { count: number; jobDirs: string[] } {
+    if (projectIds.length === 0) return { count: 0, jobDirs: [] };
+    const rows = this.db
+      .select()
+      .from(publishJobs)
+      .where(inArray(publishJobs.projectId, [...projectIds]))
+      .all();
+    const jobDirs = [
+      ...new Set(
+        rows.map((row) =>
+          row.logPath ? dirname(row.logPath) : join(this.publishRootDir, 'jobs', row.id),
+        ),
+      ),
+    ];
+    if (rows.length > 0) {
+      this.db.delete(publishJobs).where(inArray(publishJobs.projectId, [...projectIds])).run();
+    }
+    return { count: rows.length, jobDirs };
   }
 
   /**

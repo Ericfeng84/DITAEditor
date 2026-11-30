@@ -11,6 +11,8 @@ export interface ManualListSectionProps {
   includeArchived: boolean;
   busyManualId: string | null;
   canManage: boolean;
+  /** Phase 18 — admin-only purge menu item. Optional for backward compatibility. */
+  isAdmin?: boolean;
   offline: boolean;
   /** Phase 16 — base-first language editions per manual id (optional, purely additive). */
   editionsByManualId?: Map<string, ManualLanguageEdition[]>;
@@ -24,6 +26,10 @@ export interface ManualListSectionProps {
   onEdit: (manual: Manual) => void;
   onToggleArchive: (manual: Manual) => void;
   onRemove: (manual: Manual) => void;
+  /** Phase 18 — export is offered to every role. */
+  onExport?: (manual: Manual) => void;
+  /** Phase 18 — admin-only physical delete. */
+  onPurge?: (manual: Manual) => void;
 }
 
 export function ManualListSection({
@@ -33,6 +39,7 @@ export function ManualListSection({
   includeArchived,
   busyManualId,
   canManage,
+  isAdmin = false,
   offline,
   editionsByManualId,
   onOpenEdition,
@@ -45,6 +52,8 @@ export function ManualListSection({
   onEdit,
   onToggleArchive,
   onRemove,
+  onExport,
+  onPurge,
 }: ManualListSectionProps) {
   const { t } = useI18n();
   return (
@@ -157,6 +166,7 @@ export function ManualListSection({
               manual={manual}
               busy={busyManualId === manual.id}
               canManage={canManage}
+              isAdmin={isAdmin}
               offline={offline}
               editions={editionsByManualId?.get(manual.id)}
               onOpenEdition={onOpenEdition}
@@ -164,6 +174,8 @@ export function ManualListSection({
               onEdit={onEdit}
               onToggleArchive={onToggleArchive}
               onRemove={onRemove}
+              onExport={onExport}
+              onPurge={onPurge}
             />
           ))}
         </div>

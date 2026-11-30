@@ -1,9 +1,12 @@
+import { createReadStream, statSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { resolveRequestLocale } from '../../i18n/locale.js';
-import { localizeErrorMessage } from '../errors.js';
+import { isHttpError, localizeErrorMessage } from '../errors.js';
 import type { IdentityService } from '../identity/identity-service.js';
 import type { ManualContextResolver } from './manual-context-resolver.js';
+import type { ManualPurgeService } from './manual-purge-service.js';
+import type { ManualExportService } from './manual-export-service.js';
 import type { ManualRegistryService } from './manual-registry-service.js';
 import type { WorkspaceScaffold } from '../files/workspace-fs.js';
 
@@ -39,10 +42,28 @@ const updateManualSchema = z.object({
   sourceLang: z.string().trim().min(2).max(35).nullable().optional(),
 });
 
+/** Phase 18: admin-only physical delete; `confirmName` must match the manual name. */
+const purgeManualSchema = z.object({
+  confirmName: z.string(),
+  allowExternalPath: z.boolean().optional(),
+});
+
+/** ASCII fallback plus RFC 5987 encoding so CJK manual names survive the download. */
+function contentDisposition(fileName: string): string {
+  const fallback = fileName
+    .replace(/[^\x20-\x7e]/g, '_')
+    .replace(/["\\]/g, '_');
+  return `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}; filename="${fallback}"`;
+}
+
 export interface ManualRouteOptions {
   registry: ManualRegistryService;
   resolver: ManualContextResolver;
   identity: IdentityService;
+  /** Phase 18: admin-only physical deletion. */
+  purge: ManualPurgeService;
+  /** Phase 18: whole-language-family DITA export. */
+  exporter: ManualExportService;
 }
 
 function flag(value: unknown): boolean {
@@ -50,7 +71,7 @@ function flag(value: unknown): boolean {
 }
 
 export function registerManualRoutes(app: FastifyInstance, options: ManualRouteOptions): void {
-  const { registry, resolver, identity } = options;
+  const { registry, resolver, identity, purge, exporter } = options;
 
   app.get('/api/manuals', async (req, reply) => {
     try {
@@ -121,6 +142,78 @@ export function registerManualRoutes(app: FastifyInstance, options: ManualRouteO
     const manual = await registry.touch(id);
     resolver.setActiveManual(manual.id);
     return { manual };
+  });
+
+  app.get('/api/manuals/:id/purge-preview', async (req, reply) => {
+    try {
+      const { id } = req.params as { id: string };
+      const user = identity.resolve(req.headers['x-dita-user-id']);
+      return await purge.preview(id, user);
+    } catch (err) {
+      // The workbench client (`requestJson`) reads `{ error }`; `{ message }` would surface as a
+      // bare `HTTP 4xx` and hide the localized reason.
+      const locale = resolveRequestLocale(req);
+      reply.code(isHttpError(err) ? err.statusCode : 500);
+      return { error: localizeErrorMessage(err, locale) };
+    }
+  });
+
+  app.post('/api/manuals/:id/purge', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const locale = resolveRequestLocale(req);
+    try {
+      const user = identity.resolve(req.headers['x-dita-user-id']);
+      const parsed = purgeManualSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return reply.status(400).send({ error: parsed.error.message });
+      }
+      const result = await purge.purge(id, parsed.data, user);
+      resolver.invalidateManual(id);
+      const snapshot = await registry.list({ userId: user.id });
+      return {
+        removed: result.removed,
+        purged: true,
+        warnings: result.warnings,
+        manuals: snapshot.manuals,
+      };
+    } catch (err) {
+      reply.code(isHttpError(err) ? err.statusCode : 500);
+      return { error: localizeErrorMessage(err, locale) };
+    }
+  });
+
+  app.get('/api/manuals/:id/export', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const locale = resolveRequestLocale(req);
+    try {
+      // Export is intentionally available to every role (including viewer) and never requires a
+      // checkout: it reads the clean baseline only, so `createdBy` is irrelevant.
+      identity.resolve(req.headers['x-dita-user-id']);
+      const { zipPath, fileName, cleanup } = await exporter.createExport(id);
+      const size = statSync(zipPath).size;
+      const stream = createReadStream(zipPath);
+      let cleaned = false;
+      const runCleanup = (): void => {
+        if (cleaned) return;
+        cleaned = true;
+        void cleanup().catch(() => undefined);
+      };
+      reply.raw.once('close', runCleanup);
+      reply.raw.once('error', runCleanup);
+      stream.once('error', (err) => {
+        runCleanup();
+        reply.raw.destroy(err);
+      });
+      reply.header('content-type', 'application/zip');
+      reply.header('content-disposition', contentDisposition(fileName));
+      reply.header('content-length', String(size));
+      return reply.send(stream);
+    } catch (err) {
+      // The web client parses the JSON body when `!res.ok`, so failures must use `error`.
+      reply.code(isHttpError(err) ? err.statusCode : 500);
+      reply.type('application/json');
+      return { error: localizeErrorMessage(err, locale) };
+    }
   });
 
   app.delete('/api/manuals/:id', async (req, reply) => {

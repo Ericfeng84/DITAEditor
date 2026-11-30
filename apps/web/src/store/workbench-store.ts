@@ -21,16 +21,25 @@ import {
 } from '../services/assignments-api';
 import {
   createManual as createManualRequest,
+  exportManual as exportManualRequest,
   fetchManuals,
+  fetchPurgePreview as fetchPurgePreviewRequest,
+  purgeManual as purgeManualRequest,
   removeManual,
   touchManual,
   updateManual as updateManualRequest,
   type Manual,
   type ManualCreateInput,
+  type ManualPurgePreview,
   type ManualUpdateInput,
 } from '../services/manuals-api.js';
 
 const OFFLINE = import.meta.env.VITE_STATIC_DEMO === 'true';
+
+export interface ManualPurgeInput {
+  confirmName: string;
+  allowExternalPath?: boolean;
+}
 
 export interface WorkbenchState {
   manuals: Manual[];
@@ -55,6 +64,12 @@ export interface WorkbenchState {
   createManual: (input: ManualCreateInput) => Promise<Manual | null>;
   updateManual: (id: string, patch: ManualUpdateInput) => Promise<Manual | null>;
   deleteManual: (id: string) => Promise<boolean>;
+  /** Phase 18 — download the whole language family as a DITA source ZIP. */
+  exportManual: (id: string) => Promise<boolean>;
+  /** Phase 18 — admin-only physical delete (folder, repository and operational data). */
+  purgeManual: (id: string, input: ManualPurgeInput) => Promise<boolean>;
+  /** Phase 18 — read-only impact report for the purge confirmation dialog. */
+  fetchPurgePreview: (id: string) => Promise<ManualPurgePreview | null>;
   touchManual: (id: string) => Promise<void>;
   delegateTopic: (input: AssignmentCreateInput) => Promise<Assignment | null>;
   setAssignmentStatus: (id: string, status: AssignmentStatus) => Promise<Assignment | null>;
@@ -64,6 +79,32 @@ export interface WorkbenchState {
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * Phase 18 — a fetch-based export cannot use a plain `<a href>` (no identity header), so the
+ * response blob is handed to a temporary anchor. Guarded because the marketing-site build runs
+ * this store in environments without `URL.createObjectURL`.
+ */
+function triggerBlobDownload(blob: Blob, fileName: string): void {
+  if (typeof document === 'undefined' || typeof URL.createObjectURL !== 'function') return;
+  const url = URL.createObjectURL(blob);
+  try {
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = fileName;
+    anchor.rel = 'noopener';
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    // Revoking synchronously can abort the download in some browsers; release on the next tick.
+    setTimeout(() => {
+      if (typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(url);
+    }, 0);
+  } catch {
+    if (typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(url);
+  }
 }
 
 /** Offline demo manual: the marketing site sandbox must never hit `/api`. */
@@ -216,6 +257,47 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => {
       } catch (err) {
         set({ error: messageOf(err) });
         return false;
+      }
+    },
+
+    async exportManual(id) {
+      if (OFFLINE) return false;
+      set({ busyManualId: id });
+      try {
+        const { blob, fileName } = await exportManualRequest(id);
+        triggerBlobDownload(blob, fileName);
+        set({ busyManualId: null, error: null });
+        return true;
+      } catch (err) {
+        set({ busyManualId: null, error: messageOf(err) });
+        return false;
+      }
+    },
+
+    async purgeManual(id, input) {
+      if (OFFLINE) return false;
+      set({ busyManualId: id });
+      try {
+        const result = await purgeManualRequest(id, input);
+        set({
+          manuals: result.manuals,
+          busyManualId: null,
+          error: null,
+        });
+        return true;
+      } catch (err) {
+        set({ busyManualId: null, error: messageOf(err) });
+        return false;
+      }
+    },
+
+    async fetchPurgePreview(id) {
+      if (OFFLINE) return null;
+      try {
+        return await fetchPurgePreviewRequest(id);
+      } catch (err) {
+        set({ error: messageOf(err) });
+        return null;
       }
     },
 

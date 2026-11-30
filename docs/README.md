@@ -10,7 +10,7 @@
 
 | 文档 | 说明 |
 | :--- | :--- |
-| [architecture-and-plan.md](./architecture-and-plan.md) | **总架构基线与实施路线图**：系统总体架构、核心难点攻关、技术选型矩阵与 Phase 0–17 演进记录 |
+| [architecture-and-plan.md](./architecture-and-plan.md) | **总架构基线与实施路线图**：系统总体架构、核心难点攻关、技术选型矩阵与 Phase 0–18 演进记录 |
 | [design/versioning-model.md](./design/versioning-model.md) | **版本管理与并发协作模型（现状）**：Git 干净基线 + 个人草稿叠加层、独占锁、签入、合并、回滚与发布溯源 |
 | [design/dita-authoring-compliance.md](./design/dita-authoring-compliance.md) | **DITA 1.3 结构化写作合规实现**：规则单一来源、引导式插入与三处同源结构诊断 |
 | [design/content-reuse-workflow.md](./design/content-reuse-workflow.md) | **内容复用工作流设计**：Warehouse 复用仓库、新建/提取复用片段与全入口插入闭环 |
@@ -48,7 +48,7 @@
 
 ## 五、阶段规划与专项方案归档
 
-位于 [`plans/`](./plans/)，记录各阶段落地前的详细设计蓝图与专项方案。其中 Phase 6–17 **均已实现**（细节演进以源码与上方「现行架构与设计」为准）：
+位于 [`plans/`](./plans/)，记录各阶段落地前的详细设计蓝图与专项方案。其中 Phase 6–18 **均已实现**（细节演进以源码与上方「现行架构与设计」为准）：
 
 | 文档 | 状态 | 覆盖范围 |
 | :--- | :--- | :--- |
@@ -71,4 +71,5 @@
 | [plans/phase16-reviewer-assignment.md](./plans/phase16-reviewer-assignment.md) | ✅ 已实现 | Phase 16 补充方案：文件级审阅人软指派、批量指派/筛选与审阅未保存提示 |
 | [plans/phase16-review-tagless-reading.md](./plans/phase16-review-tagless-reading.md) | ✅ 已实现 | Phase 16 补充方案：双语审校台「无标签」阅读体验对齐（三态标签模型 + 沉浸视图文档结构还原） |
 | [plans/phase17-map-checkout-and-translation-sync.md](./plans/phase17-map-checkout-and-translation-sync.md) | ✅ 已实现 | Phase 17：Map 文件显式签出/签入闭环与翻译中心 Map 结构同步修复 |
+| [plans/phase18-manual-export-and-purge.md](./plans/phase18-manual-export-and-purge.md) | ✅ 已实现 | Phase 18：管理员物理删除手册与多语言源文件 ZIP 导出 |
 | [plans/release-version-and-desktop-update.md](./plans/release-version-and-desktop-update.md) | ✅ 已实现 | Release 版本号展示、发版自动同步（CI + 脚本）与桌面端更新下载提醒 |

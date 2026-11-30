@@ -33,6 +33,8 @@ import { DraftService } from './modules/locks/draft-service.js';
 import { LockService } from './modules/locks/lock-service.js';
 import { registerLockRoutes, type BaselineChangeInfo, type Phase4Scope } from './modules/locks/routes.js';
 import { ManualContextResolver } from './modules/manuals/manual-context-resolver.js';
+import { ManualExportService } from './modules/manuals/manual-export-service.js';
+import { ManualPurgeService } from './modules/manuals/manual-purge-service.js';
 import { ManualRegistryService } from './modules/manuals/manual-registry-service.js';
 import { registerManualRoutes } from './modules/manuals/routes.js';
 import { AssignmentService } from './modules/assignments/assignment-service.js';
@@ -231,10 +233,11 @@ export function createServer(options: CreateServerOptions = {}) {
   });
   // Phase 13: user drafts are SQLite rows plus out-of-repo binary assets, so the shared
   // branch worktree can stay permanently clean at HEAD.
+  const draftAssetsRootDir =
+    options.draftAssetsRootDir ?? path.join(workspace.importsRootDir, 'draft-assets');
   const drafts = new DraftService({
     db: database.db,
-    draftAssetsRootDir:
-      options.draftAssetsRootDir ?? path.join(workspace.importsRootDir, 'draft-assets'),
+    draftAssetsRootDir,
   });
   const audit = new VersionAuditService(database.db);
   const locks = new LockService(database.db, git, drafts, audit);
@@ -386,6 +389,30 @@ export function createServer(options: CreateServerOptions = {}) {
     },
   });
 
+  // Phase 18: admin-only physical delete and whole-language-family export. Both read the same
+  // data roots as the services above, and the exporter materialises under `<publish>/exports`.
+  const manualPurge = new ManualPurgeService({
+    db: database.db,
+    registry,
+    repoRootManager: workspace,
+    drafts,
+    publish,
+    ingest,
+    git,
+    importsRootDir: workspace.importsRootDir,
+    defaultRootDir: workspace.defaultRootDir,
+    worktreesRootDir: git.worktreesRootDir,
+    publishRootDir: publish.rootDir,
+    ingestRootDir: ingest.rootDir,
+    draftAssetsRootDir,
+  });
+  const manualExporter = new ManualExportService({
+    registry,
+    translationLinks,
+    git,
+    exportsRootDir: path.join(publish.rootDir, 'exports'),
+  });
+
   const merge = new MergeService({ git, locks, drafts, audit, registry });
   const indexer = new WorkspaceSemanticIndexer(workspace);
   workspace.setMutationCallbacks({
@@ -456,7 +483,13 @@ export function createServer(options: CreateServerOptions = {}) {
       const message = err instanceof Error ? err.message : String(err);
       return reply.status(statusCode).send({ error: message });
     });
-    registerManualRoutes(scope, { registry, resolver: context, identity });
+    registerManualRoutes(scope, {
+      registry,
+      resolver: context,
+      identity,
+      purge: manualPurge,
+      exporter: manualExporter,
+    });
     registerAssignmentRoutes(scope, { assignments, identity, context });
   });
   registerWorkspaceFileRoutes(app, workspace, indexer, {

@@ -417,6 +417,50 @@ export class GitManager {
     return worktrees;
   }
 
+  /**
+   * Phase 18: removes every linked worktree of a repository (never the primary checkout), then
+   * prunes the registrations. Individual failures are swallowed: a partially removed worktree must
+   * never block the physical manual delete.
+   */
+  async removeAllWorktrees(rootDir: string): Promise<string[]> {
+    const resolvedRoot = resolve(rootDir);
+    if (!existsSync(join(resolvedRoot, '.git'))) return [];
+    const realRoot = resolveKey(resolvedRoot);
+    let worktrees: GitWorktreeInfo[];
+    try {
+      worktrees = await this.listWorktrees(resolvedRoot);
+    } catch {
+      return [];
+    }
+    const removed: string[] = [];
+    for (const worktree of worktrees) {
+      const worktreePath = resolve(worktree.path);
+      if (worktreePath === resolvedRoot || worktreePath === realRoot) continue;
+      try {
+        await this.client(resolvedRoot).raw([
+          'worktree',
+          'remove',
+          '--force',
+          worktree.path,
+        ]);
+      } catch {
+        // A locked/stale registration is cleaned up by the rmSync below plus `worktree prune`.
+      }
+      try {
+        if (existsSync(worktreePath)) rmSync(worktreePath, { recursive: true, force: true });
+      } catch {
+        // best effort
+      }
+      removed.push(worktreePath);
+    }
+    try {
+      await this.client(resolvedRoot).raw(['worktree', 'prune']);
+    } catch {
+      // prune is best effort
+    }
+    return removed;
+  }
+
   async branchExists(rootDir: string, branch: string): Promise<boolean> {
     try {
       const output = await this.client(rootDir).raw([

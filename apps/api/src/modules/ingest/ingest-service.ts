@@ -18,7 +18,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
-import { and, desc, eq, inArray, lt } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, or } from 'drizzle-orm';
 import {
   DitaSemanticIndex,
   normalizePlanPaths,
@@ -257,6 +257,14 @@ function isAbortError(error: unknown): boolean {
   }
   const code = (error as { code?: string }).code;
   return code === 'cancelled';
+}
+
+/** Phase 18: poll helper that never keeps the process alive. */
+function delay(ms: number): Promise<void> {
+  return new Promise((resolvePromise) => {
+    const timer = setTimeout(resolvePromise, ms);
+    timer.unref?.();
+  });
 }
 
 /** Default job options merged with the wizard payload, so stored rows are always complete. */
@@ -657,6 +665,79 @@ export class IngestService {
       this.markCancelled(row.id);
     }
     return this.toView(this.requireRow(row.id));
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Phase 18: physical manual deletion support
+  // -------------------------------------------------------------------------------------------
+
+  /** Ingest jobs that target the manual (existing-manual import) or created it. */
+  listActiveJobsForManual(manualId: string): IngestJobRow[] {
+    return this.db
+      .select()
+      .from(ingestJobs)
+      .where(
+        and(
+          or(eq(ingestJobs.projectId, manualId), eq(ingestJobs.createdManualId, manualId)),
+          inArray(ingestJobs.status, NON_TERMINAL_STATUSES),
+        ),
+      )
+      .all();
+  }
+
+  /**
+   * Aborts every ingest job of the manual and waits for the queue to settle. Returns how many
+   * jobs are still non-terminal after `timeoutMs` (0 = safe to delete).
+   */
+  async cancelAndWaitForManual(manualId: string, timeoutMs = 30_000): Promise<number> {
+    const rows = this.listActiveJobsForManual(manualId);
+    if (rows.length === 0) return 0;
+    const deadline = Date.now() + timeoutMs;
+    const ids = new Set(rows.map((row) => row.id));
+    for (const jobId of ids) {
+      this.runtimes.get(jobId)?.controller.abort();
+    }
+    this.pending.splice(
+      0,
+      this.pending.length,
+      ...this.pending.filter((entry) => !ids.has(entry.jobId)),
+    );
+    for (const row of rows) {
+      const status = this.statusOf(row);
+      if (status === 'queued' || status === 'awaiting_plan_approval') {
+        this.markCancelled(row.id);
+      } else {
+        this.patchJob(row.id, { cancelRequested: 1 });
+      }
+    }
+    while (true) {
+      const remaining = this.listActiveJobsForManual(manualId);
+      if (remaining.length === 0) return 0;
+      if (Date.now() >= deadline) return remaining.length;
+      await delay(100);
+    }
+  }
+
+  /**
+   * Deletes every ingest row of the manual and returns the staging directories so the caller can
+   * remove them after the surrounding DB transaction commits.
+   */
+  deleteJobsForManual(manualId: string): { count: number; stagingDirs: string[] } {
+    const rows = this.db
+      .select()
+      .from(ingestJobs)
+      .where(
+        or(eq(ingestJobs.projectId, manualId), eq(ingestJobs.createdManualId, manualId)),
+      )
+      .all();
+    const stagingDirs = rows.map((row) => this.stagingDirFor(row.id));
+    if (rows.length > 0) {
+      this.db
+        .delete(ingestJobs)
+        .where(or(eq(ingestJobs.projectId, manualId), eq(ingestJobs.createdManualId, manualId)))
+        .run();
+    }
+    return { count: rows.length, stagingDirs };
   }
 
   async readAsset(

@@ -15,7 +15,7 @@ Phase 10 将 DITAEditor 从“打开即进入单一工作区的三栏编辑器�
 
 | 维度 | Phase 10 确认决策 | 明确不做（Non-Goals） |
 | :--- | :--- | :--- |
-| **手册（Manual）边界** | **1 本手册 = 1 个独立工作区目录与独立 Git 仓库**（[ADR-0001](../adr/0001-manual-as-independent-workspace.md)），在 SQLite `manuals` 表持久化元数据，整合现有新建/导入/关联目录能力，内置 `demo-dita-project` 作为默认手册 | 不做跨仓库共享 Topic 池；不引入「项目 → 手册」两层冗余层级；工作台移除手册绝不删除磁盘目录与 Git 仓库 |
+| **手册（Manual）边界** | **1 本手册 = 1 个独立工作区目录与独立 Git 仓库**（[ADR-0001](../adr/0001-manual-as-independent-workspace.md)），在 SQLite `manuals` 表持久化元数据，整合现有新建/导入/关联目录能力，内置 `demo-dita-project` 作为默认手册 | 不做跨仓库共享 Topic 池；不引入「项目 → 手册」两层冗余层级；默认「移出工作台」绝不删除磁盘目录与 Git 仓库；**仅管理员可通过 Phase 18 的显式物理删除接口清理目录与关联数据**（见 [plans/phase18-manual-export-and-purge.md](./phase18-manual-export-and-purge.md)） |
 | **入口与导航路由** | 根路径 `/` 为独立 **Workbench Hub**（左 2/3 手册卡片库 + 右 1/3「我的任务」面板）；编辑器视图使用零依赖 History API 路由 `/manuals/:id?branch=...&topic=...`（兼容 `VITE_BASE` 与单容器 SPA 回退）；未保存改动离开前二次确认；`VITE_STATIC_DEMO=true` 维持直达离线编辑器 | 不引入 `react-router-dom` 等额外路由依赖；离线演示模式不发起任何 `/api/*` 请求 |
 | **多手册 / 多分支隔离** | 后端通过 **`x-dita-manual-id`** 与可选 **`x-dita-branch`** 请求头定位目标手册与对应 `git worktree` 及语义索引缓存池（[ADR-0002](../adr/0002-per-request-manual-isolation.md)），无头调用向后兼容默认手册与主分支 | 不强制把全部旧路由改写为 `/api/manuals/:id/...` 以免破坏既有 API 客户端与测试契约 |
 | **任务（Assignment）模型** | 严格区分 **`Assignment`（编辑任务）** 与 DITA **`Task`（`<task>` 主题）**；仅落库 SQLite（零 XML/Git 污染，[ADR-0003](../adr/0003-soft-assignments-in-sqlite.md)）；限定目标为 `.dita` Topic；绑定 `(manualId, branch, topicPath)`；同 Topic 同分支最多 **1 条活跃任务**，重复委派走转派（Reassign）；字段精简为必填归属 + 可选 `note` / `dueDate` | 绝不把委派信息写入 `.dita` `<prolog>` 或 PI；不支持对 `.ditamap`/`.ditaval`/图片委派；不做工时、优先级矩阵、子任务或评论盖楼 |
@@ -168,6 +168,9 @@ CREATE INDEX IF NOT EXISTS topic_assignments_manual_branch_idx
 | `PATCH /api/manuals/:id` | `admin` / `writer` | 编辑手册元数据：`name`、`description`、`defaultRootMap`；归档/取消归档（`archived` 仅 `admin` 或创建者可改） |
 | `POST /api/manuals/:id/touch` | 全部角色 | 记录 `lastOpenedAt`（打开手册进入编辑器时调用） |
 | `DELETE /api/manuals/:id` | `admin` 或创建者 | **安全移除**：仅从 `manuals` 表移除登记（并写入隐藏记录防止自动重扫复活），**绝不删除磁盘目录与 Git 仓库**；内置默认手册禁止移除（支持归档）；关联未完成任务随移除一并取消或保留提示（删除前返回统计供前端二次确认） |
+| `GET /api/manuals/:id/export` | 全部角色 | **Phase 18 多语言导出**：按 `translation_links` 解析整个语言家族，逐语言读取 Git `HEAD` 源文件基线并打包为 ZIP；不导出任何未签入草稿，不运行 DITA-OT；允许导出其他成员创建的手册（见 [plans/phase18-manual-export-and-purge.md](./phase18-manual-export-and-purge.md)） |
+| `GET /api/manuals/:id/purge-preview` | `admin` | **Phase 18 物理删除预览**：返回目录、worktree、活动锁、草稿持有人、发布任务、翻译关联、委派任务等影响面；只读，不执行删除 |
+| `POST /api/manuals/:id/purge` | `admin` | **Phase 18 物理删除**：请求体必须包含 `confirmName`；级联清理目录与 `.git`、全部分支 worktree、锁、草稿、发布任务与产物、导入暂存、翻译关联、手册级术语库及 `workspaces.json` 登记；内置手册禁止删除，工作区外目录需显式 `allowExternalPath` |
 
 > 旧有 `/api/workspace/list`、`/api/workspace/open`、`/api/workspace/create`、`/api/workspace/import`、`/api/workspace/forget` 在 Phase 10 内部桥接到 `ManualRegistryService` 保持向后兼容，避免破坏既有自动化测试。
 
@@ -218,7 +221,7 @@ CREATE INDEX IF NOT EXISTS topic_assignments_manual_branch_idx
   - 右侧：`LocaleSwitcher`（中文 / EN）、`IdentitySwitcher`（切换身份后，右侧「我的任务」与手册卡片上「我的任务角标」即时刷新）、Admin 专属 `AI 设置` 快捷按钮。
 - **左主区（约 2/3 宽）— 手册库（`ManualListSection`）**：
   - 顶部工具条：搜索框（按名称/简介实时过滤）、分段筛选（`活跃手册` / `已归档`）、主操作按钮 **`+ 新增手册`**（打开 `ManualFormDialog`，内含 Tab：`新建手册`（空白 / 起步模板）· `导入本地文件夹` · 折叠高级项 `关联服务器目录`）。
-  - 卡片网格（2 列自适应）：每张 `ManualCard` 呈现手册名称、内置/归档标签、简介（2 行截断）、元统计条（Topic 数 · Map 数 · 当前分支 · 进行中任务数）、最近打开时间；底部提供主按钮 **`打开编辑`** 与 `...` 菜单（`编辑手册信息` / `归档或恢复` / `从工作台移除`）。
+  - 卡片网格（2 列自适应）：每张 `ManualCard` 呈现手册名称、内置/归档标签、简介（2 行截断）、元统计条（Topic 数 · Map 数 · 当前分支 · 进行中任务数）、最近打开时间；底部提供主按钮 **`打开编辑`** 与 `...` 菜单。菜单按角色分层：所有角色可见 **`导出（多语言 ZIP）`**（Phase 18）；`admin` / `writer` 可见 `编辑手册信息` / `归档或恢复` / `从工作台移除`；`admin` 额外可见红色危险项 **`彻底删除`**（Phase 18，需输入手册名二次确认）。
 - **右侧常驻面板（约 1/3 宽）— 我的任务（`MyAssignmentsPanel`）**：
   - 顶部标题 + 待办数量徽章 + 刷新按钮 + **`+ 新建委派`** 按钮（打开 `DelegateTopicDialog`，依次选定手册 → 分支 → `.dita` Topic → 受托人 → 说明/截止日期）。
   - 视图 Tab：**`指派给我`**（默认） / **`我委派的`** / **`团队全部`**；次级筛选：`进行中`（含 `pending` + `in_progress`）/ `已完成` / `已取消`。
@@ -266,6 +269,8 @@ CREATE INDEX IF NOT EXISTS topic_assignments_manual_branch_idx
 | 手册编辑工作台 | `Manual Workbench` | 首页标题与顶栏返回标识 |
 | 手册 / 新增手册 / 编辑手册 | `Manual` / `New Manual` / `Edit Manual` | 统一取代原「工作区/项目」 |
 | 归档 / 从工作台移除 | `Archive` / `Remove from Workbench` | 明确提示不删除磁盘文件 |
+| 导出（多语言 ZIP）/ 语言家族 | `Export` / `Language Family` | Phase 18：导出整本手册全部语言版本的 DITA 源文件基线 |
+| 彻底删除 / 物理删除 | `Purge` / `Purge Manual` | Phase 18：管理员级不可恢复删除，级联清理目录、worktree、锁、草稿、发布产物与翻译关联 |
 | 我的任务 / 编辑任务 | `My Assignments` / `Assignment` | 严格避开 DITA `Task` |
 | 委派 / 转派 / 委派给… | `Assign` / `Reassign` / `Assign to…` | 动词统一 |
 | 指派给我 / 我委派的 / 团队全部 | `Assigned to Me` / `Delegated by Me` / `All Team` | 任务面板三 Tab |
@@ -310,8 +315,9 @@ apps/web/src/
 │   ├── WorkbenchHubPage.tsx             # 双栏首页主容器
 │   ├── HubHeader.tsx                    # 工作台顶栏（品牌 / 语言 / 身份 / AI 设置）
 │   ├── ManualListSection.tsx            # 搜索、筛选、手册卡片网格
-│   ├── ManualCard.tsx                   # 单手册卡片（统计、角标、进入/编辑/归档/移除）
+│   ├── ManualCard.tsx                   # 单手册卡片（统计、角标、进入/编辑/归档/移除/导出/物理删除）
 │   ├── ManualFormDialog.tsx             # 新增手册（模板/导入/关联目录）与编辑手册信息弹窗
+│   ├── PurgeManualDialog.tsx            # Phase 18：物理删除影响面确认（输入手册名 + 外部目录授权）
 │   ├── MyAssignmentsPanel.tsx           # 右侧「我的任务」面板（三 Tab + 筛选）
 │   ├── AssignmentCard.tsx               # 单任务卡片（跳转、状态操作、逾期告警）
 │   ├── DelegateTopicDialog.tsx          # 委派 / 转派弹窗（支持从首页选或编辑器预设 Topic）
