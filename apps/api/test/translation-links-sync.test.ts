@@ -185,6 +185,16 @@ async function createLink(app: App, payload: Record<string, unknown>, headers = 
   return await app.inject({ method: 'POST', url: '/api/translation/links', headers, payload });
 }
 
+async function setDefaultRootMap(app: App, manualId: string, defaultRootMap: string | null) {
+  const response = await app.inject({
+    method: 'PATCH',
+    url: `/api/manuals/${manualId}`,
+    headers: ADMIN,
+    payload: { defaultRootMap },
+  });
+  expect(response.statusCode).toBe(200);
+}
+
 async function scan(app: App, linkId: string, headers = WRITER_A) {
   const response = await app.inject({
     method: 'POST',
@@ -391,6 +401,62 @@ describe('translation links — pairing two manuals', () => {
     expect(fixture.dbPath).toContain('translation.sqlite');
   });
 
+  it('gives the new language manual the source root map as its default root map', async () => {
+    const { app } = boot();
+    const source = await createSourceManual(app);
+    await setDefaultRootMap(app, source.id, ROOT_MAP);
+
+    const response = await createLink(app, { sourceManualId: source.id, targetLang: 'zh-cn' });
+    expect(response.statusCode).toBe(201);
+    const { link } = response.json() as { link: { targetManualId: string; targetManual: ManualLite } };
+
+    // The translated root map itself is still deferred (Module 4), but the target manual already
+    // points at the same relative path so opening the new edition lands on it after check-in.
+    expect(existsSync(path.join(link.targetManual.rootDir, ROOT_MAP))).toBe(false);
+    const target = await app.inject({
+      method: 'GET',
+      url: `/api/manuals/${link.targetManualId}`,
+      headers: ADMIN,
+    });
+    expect((target.json() as { manual: ManualLite }).manual.defaultRootMap).toBe(ROOT_MAP);
+  });
+
+  it('adopts the source root map when a legacy target manual checks in its translated map', async () => {
+    const { app } = boot();
+    const source = await createSourceManual(app);
+    await setDefaultRootMap(app, source.id, ROOT_MAP);
+    const link = await addLink(app, source.id, 'zh-CN');
+
+    // Simulate a target manual created before pairing recorded the root map path.
+    await setDefaultRootMap(app, link.targetManualId, null);
+
+    const headers = manualHeaders(link.targetManualId, link.targetBranch);
+    const save = await app.inject({
+      method: 'PUT',
+      url: '/api/files/content',
+      headers,
+      payload: {
+        path: ROOT_MAP,
+        content: rootMap('zh-CN').replace('<title>Product Manual</title>', '<title>产品手册</title>'),
+      },
+    });
+    expect(save.statusCode).toBe(200);
+    const checkin = await app.inject({
+      method: 'POST',
+      url: '/api/locks/checkin',
+      headers,
+      payload: { paths: [ROOT_MAP], message: 'translation: root map' },
+    });
+    expect(checkin.statusCode).toBe(200);
+
+    const target = await app.inject({
+      method: 'GET',
+      url: `/api/manuals/${link.targetManualId}`,
+      headers: ADMIN,
+    });
+    expect((target.json() as { manual: ManualLite }).manual.defaultRootMap).toBe(ROOT_MAP);
+  });
+
   it('keeps a clean Git baseline when the source has no assets and marks the root map untranslated', async () => {
     const { app } = boot();
     const source = await createSourceManual(app, 'en-US', { includeAssets: false });
@@ -405,6 +471,14 @@ describe('translation links — pairing two manuals', () => {
       };
     };
     const targetRoot = link.targetManual.rootDir;
+
+    // Even without an explicit source default, the obvious root map path is inherited.
+    const targetManual = await app.inject({
+      method: 'GET',
+      url: `/api/manuals/${link.targetManual.id}`,
+      headers: ADMIN,
+    });
+    expect((targetManual.json() as { manual: ManualLite }).manual.defaultRootMap).toBe(ROOT_MAP);
 
     // Nothing translatable was seeded: no XML, and the source had no image to copy. The
     // non-translatable `.ditaval` filter is still seeded so it starts `synced`.

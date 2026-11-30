@@ -825,6 +825,21 @@ export class ManualRegistryService {
   }
 
   /**
+   * Internal write of the manual default root map (no permission check).
+   *
+   * Translation pairing uses it to make a new language manual inherit the source manual's root
+   * map path: the translated map lands at the same relative path, so the target edition opens on
+   * its own root map instead of falling back to a folder-top-level heuristic.
+   */
+  async setDefaultRootMap(manualId: string, defaultRootMap: string | null): Promise<void> {
+    const next = defaultRootMap?.trim().replace(/\\/g, '/') || null;
+    await this.db
+      .update(manuals)
+      .set({ defaultRootMap: next, updatedAt: Date.now() })
+      .where(eq(manuals.id, manualId));
+  }
+
+  /**
    * Phase 16 lazy inference: keep the recorded language when present, otherwise read the root
    * map's (or first topic's) `xml:lang`, persist it and return it. A manual whose content never
    * declares a language stays `null` — guessing `en` would silently mistranslate.

@@ -37,6 +37,7 @@ import type { TranslationDitaOtValidator } from './dita-ot-validator.js';
 import type { GlossaryService } from './glossary-service.js';
 import { parseLinkOptions } from './queue-service.js';
 import { readLinkRow, type TranslationLinkService } from './link-service.js';
+import { pickSourceRootMap } from './root-map.js';
 import {
   classifyTranslationFileKind,
   type IncrementalSyncService,
@@ -1407,6 +1408,32 @@ export class ReviewApplyService {
   }
 
   /**
+   * Phase 16: once the translated root map lands, an older target manual (created before pairing
+   * recorded the root map path, or bound without a default) adopts the source's root map path.
+   * Without it the new edition falls back to the folder-top-level heuristic and misses a root map
+   * nested under `maps/`, even though the translated file is present at HEAD.
+   */
+  private async pinTargetDefaultRootMap(
+    link: TranslationLinkRow,
+    checkedInPaths: ReadonlySet<string>,
+    targetHashes: ReadonlyMap<string, string>,
+    sourceHashes: ReadonlyMap<string, string>,
+  ): Promise<void> {
+    try {
+      const target = await this.registry.requireRow(link.targetManualId);
+      if (target.defaultRootMap) return;
+      const source = await this.registry.requireRow(link.sourceManualId);
+      const rootMapPath = pickSourceRootMap([...sourceHashes.keys()], source.defaultRootMap);
+      if (!rootMapPath) return;
+      // Only a committed (not deleted) root map may become the default.
+      if (!checkedInPaths.has(rootMapPath) || !targetHashes.has(rootMapPath)) return;
+      await this.registry.setDefaultRootMap(target.id, rootMapPath);
+    } catch {
+      // Bookkeeping only: the Git commit already landed.
+    }
+  }
+
+  /**
    * Watermark sync after any target check-in (manual `POST /api/locks/checkin` or `batchCheckin`).
    *
    * Deliberately defensive: a translation bookkeeping failure must never turn a successful Git
@@ -1471,6 +1498,10 @@ export class ReviewApplyService {
           );
         } catch {
           sourceHashes = null;
+        }
+
+        if (sourceHashes) {
+          await this.pinTargetDefaultRootMap(link, pathSet, targetHashes, sourceHashes);
         }
 
         for (const state of states) {

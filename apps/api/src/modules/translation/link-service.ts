@@ -16,6 +16,7 @@ import { validateBranchName, type GitManager } from '../git/git-manager.js';
 import type { IdentityUser } from '../identity/identity-service.js';
 import type { ManualView } from '../manuals/manual-registry-service.js';
 import type { ManualRegistryService } from '../manuals/manual-registry-service.js';
+import { pickSourceRootMap } from './root-map.js';
 import { classifyTranslationFileKind, isIgnoredTranslationPath } from './sync-service.js';
 import type { IncrementalSyncService } from './sync-service.js';
 import {
@@ -406,6 +407,7 @@ export class TranslationLinkService {
       if (!targetManual.sourceLang) {
         await this.registry.setSourceLang(targetManual.id, targetLang);
       }
+      await this.inheritDefaultRootMap(targetManual, sourceRow, sourceBranch, targetBranch);
     } else if (input.createTargetManual === false) {
       throw httpError(400, 'translation.manualNotFound', { id: '' });
     } else {
@@ -457,9 +459,13 @@ export class TranslationLinkService {
    * the blank manual with a committed `.gitignore`, so `HEAD` and `main` exist even when the source
    * has no assets. The first `scanLink()` therefore sees a missing target file for the root map
    * (`targetBlobHash === null`) and records it as `untranslated`, exactly like the topics.
+   *
+   * The target manual still inherits the source's root map **path** as `defaultRootMap`, so once
+   * the translated map is checked in the new edition opens on it instead of relying on the
+   * workbench's folder-top-level fallback.
    */
   private async createTargetManual(
-    sourceRow: { id: string; name: string; rootDir: string },
+    sourceRow: { id: string; name: string; rootDir: string; defaultRootMap: string | null },
     targetLang: string,
     input: CreateTranslationLinkInput,
     user: IdentityUser,
@@ -487,6 +493,14 @@ export class TranslationLinkService {
 
     const tree = await this.git.listTreeFiles(sourceWorkDir, 'HEAD');
     const skeleton: Array<{ path: string; buffer: Buffer }> = [];
+
+    const rootMapPath = pickSourceRootMap(
+      tree.map((entry) => entry.path),
+      sourceRow.defaultRootMap,
+    );
+    if (rootMapPath) {
+      await this.registry.setDefaultRootMap(created.id, rootMapPath);
+    }
 
     for (const entry of tree) {
       if (isIgnoredTranslationPath(entry.path)) continue;
@@ -520,6 +534,40 @@ export class TranslationLinkService {
 
     const branch = await this.git.currentBranch(created.rootDir);
     return { manualId: created.id, branch };
+  }
+
+  /**
+   * Binding an existing target manual: when it carries no default root map yet, adopt the source
+   * manual's root map path once that translated file already exists in the target HEAD. Never
+   * overwrite an explicit choice the target team made.
+   */
+  private async inheritDefaultRootMap(
+    targetManual: { id: string; rootDir: string; defaultRootMap: string | null },
+    sourceRow: { rootDir: string; defaultRootMap: string | null },
+    sourceBranch: string,
+    targetBranch: string,
+  ): Promise<void> {
+    if (targetManual.defaultRootMap) return;
+    try {
+      const sourceWorkDir = this.git.isRepository(sourceRow.rootDir)
+        ? await this.git.ensureWorktree(sourceRow.rootDir, sourceBranch, { createIfMissing: false })
+        : sourceRow.rootDir;
+      const sourceTree = await this.git.listTreeFiles(sourceWorkDir, 'HEAD');
+      const rootMapPath = pickSourceRootMap(
+        sourceTree.map((entry) => entry.path),
+        sourceRow.defaultRootMap,
+      );
+      if (!rootMapPath) return;
+
+      const targetWorkDir = this.git.isRepository(targetManual.rootDir)
+        ? await this.git.ensureWorktree(targetManual.rootDir, targetBranch, { createIfMissing: false })
+        : targetManual.rootDir;
+      const targetTree = await this.git.listTreeFiles(targetWorkDir, 'HEAD');
+      if (!targetTree.some((entry) => entry.path === rootMapPath)) return;
+      await this.registry.setDefaultRootMap(targetManual.id, rootMapPath);
+    } catch {
+      // Metadata only: a missing worktree or branch must not block linking the pair.
+    }
   }
 
   async updateLink(
