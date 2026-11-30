@@ -241,6 +241,36 @@ export function fetchFileContent(filePath: string): Promise<FileContentResult> {
   );
 }
 
+/** P2: one map entry inside a `/api/files/maps` closure bundle. */
+export interface MapClosureEntry {
+  path: string;
+  content: string;
+  contentHash: string;
+  isDraft: boolean;
+  wellFormed: boolean;
+  xmlError?: XmlParseError;
+  size: number;
+  mtimeMs?: number;
+}
+
+export type MapClosureTruncationReason = 'maxMaps' | 'maxBytes' | 'maxDepth';
+
+/** P2: the whole `<mapref>` closure of a root map, fetched in a single read-only request. */
+export interface MapClosureBundle {
+  root: string;
+  maps: MapClosureEntry[];
+  missing: string[];
+  truncated: boolean;
+  truncationReason?: MapClosureTruncationReason;
+  totalBytes: number;
+}
+
+export function fetchMapClosure(rootMapPath: string): Promise<MapClosureBundle> {
+  return requestJson<MapClosureBundle>(
+    `/api/files/maps?root=${encodeURIComponent(rootMapPath)}`,
+  );
+}
+
 export function saveFileContent(
   filePath: string,
   content: string,
@@ -310,12 +340,23 @@ export function fetchWorkspaceDiagnostics(
 export function fetchSemanticContext(
   rootMapPath: string | null,
   ditavalPath: string | null,
+  options?: { includeTopics?: boolean },
 ): Promise<SemanticContextResponse> {
   const params = new URLSearchParams();
   if (rootMapPath) params.set('rootMap', rootMapPath);
   if (ditavalPath) params.set('ditaval', ditavalPath);
+  // P4: first-paint requests skip the large topicIndices array server-side.
+  if (options?.includeTopics === false) params.set('includeTopics', '0');
   const qs = params.toString();
   return requestJson<SemanticContextResponse>(`/api/semantics/context${qs ? `?${qs}` : ''}`);
+}
+
+/**
+ * P4: fetch the workspace-wide topic-id index (`/api/semantics/ids`, no filePath → all topics).
+ * Delayed until after first paint so `semantics/context` stays keyspace-sized at boot.
+ */
+export function fetchTopicIndices(): Promise<{ topics: TopicIdIndexEntry[] }> {
+  return requestJson<{ topics: TopicIdIndexEntry[] }>('/api/semantics/ids');
 }
 
 export function resolveDocumentSemantics(payload: {

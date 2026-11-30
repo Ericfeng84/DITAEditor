@@ -1,13 +1,12 @@
 import { getCurrentLocale, translate } from '../i18n/index.js';
 import {
-  checkXmlWellFormed,
   computeRelativeDitaHref,
   DITA_MAP_CONTAINER_NODE_TAGS,
   evaluateElementConditions,
   moveMapNodes,
-  parseDitaMap,
   resolveDitaHref,
   transferMapNode,
+  tryParseDitaMap,
   type DitaMapTreeNode,
   type DitavalDisplayMode,
   type ElementConditionEvaluation,
@@ -74,6 +73,12 @@ export interface MapBufferState {
   undoStack: string[];
   redoStack: string[];
   xmlError: XmlParseError | null;
+  /**
+   * P3: parsed form of `xml`, kept in sync by every writer of this buffer so the
+   * Map tree / closure walk / inspector never re-parse the same bytes. `undefined`
+   * when the XML is not well-formed (or not a `<map>` root) — `xmlError` carries why.
+   */
+  parsed?: ParsedDitaMap;
   /** Phase 13: hash of the bytes last read from / written to disk (optimistic concurrency). */
   contentHash?: string | null;
 }
@@ -130,7 +135,16 @@ export interface BuildCompositeMapTreeOptions {
    * own `type=` attribute, the real type of the referenced file drives the row icon.
    */
   topicTypes?: Record<string, string>;
+  /**
+   * P3: per-map parsed trees already computed by the store (from `MapBufferState.parsed`).
+   * When present for a path, that map is never re-parsed here; only maps without a cached
+   * parse go through a single `tryParseDitaMap`.
+   */
+  parsedByPath?: Record<string, ParsedDitaMap>;
 }
+
+/** Map buffer shape accepted by the composite builder (a `MapBufferState` satisfies it). */
+export type MapBufferLike = { xml: string; parsed?: ParsedDitaMap };
 
 /**
  * Build a unified composite tree for `react-arborist` starting from `rootMapPath`,
@@ -139,7 +153,7 @@ export interface BuildCompositeMapTreeOptions {
  */
 export function buildCompositeMapTree(
   rootMapPath: string | null,
-  mapBuffers: Record<string, { xml: string }>,
+  mapBuffers: Record<string, MapBufferLike>,
   fileSet: ReadonlySet<string>,
   topicTitles: Record<string, string>,
   options: BuildCompositeMapTreeOptions = {},
@@ -171,40 +185,45 @@ export function buildCompositeMapTree(
     };
   }
 
-  const check = checkXmlWellFormed(rootBuffer.xml, { position: false });
-  if (!check.ok) {
-    return {
-      parsedRoot: null,
-      nodes: [],
-      parseError: check.error,
-      hiddenCount: 0,
-      excludedCount: 0,
-      flaggedCount: 0,
-    };
-  }
-
+  // P3: prefer the caller-supplied or buffer-cached parse; a single `tryParseDitaMap`
+  // replaces the old `checkXmlWellFormed` + `parseDitaMap` double parse.
+  const cachedRoot = options.parsedByPath?.[rootMapPath] ?? rootBuffer.parsed ?? null;
   let parsedRoot: ParsedDitaMap;
-  try {
-    parsedRoot = parseDitaMap(rootBuffer.xml);
-  } catch (err) {
-    return {
-      parsedRoot: null,
-      nodes: [],
-      parseError: {
-        message: err instanceof Error ? err.message : String(err),
-        line: 1,
-        column: 1,
-        offset: 0,
-      },
-      hiddenCount: 0,
-      excludedCount: 0,
-      flaggedCount: 0,
-    };
+  if (cachedRoot) {
+    parsedRoot = cachedRoot;
+  } else {
+    const res = tryParseDitaMap(rootBuffer.xml);
+    if (!res.ok) {
+      return {
+        parsedRoot: null,
+        nodes: [],
+        parseError: res.error,
+        hiddenCount: 0,
+        excludedCount: 0,
+        flaggedCount: 0,
+      };
+    }
+    parsedRoot = res.parsed;
   }
 
   let hiddenCount = 0;
   let excludedCount = 0;
   let flaggedCount = 0;
+
+  // P3: when the same sub-map is referenced by several `mapref` entries and no cached
+  // parse exists, parse it once here instead of once per reference.
+  const subParsedCache = new Map<string, ParsedDitaMap>();
+  const resolveSubParsed = (targetPath: string): ParsedDitaMap | null => {
+    const cached =
+      options.parsedByPath?.[targetPath] ?? mapBuffers[targetPath]?.parsed ?? subParsedCache.get(targetPath);
+    if (cached) return cached;
+    const xml = mapBuffers[targetPath]?.xml;
+    if (xml === undefined) return null;
+    const res = tryParseDitaMap(xml);
+    if (!res.ok) return null;
+    subParsedCache.set(targetPath, res.parsed);
+    return res.parsed;
+  };
 
   const rootEval = evaluateElementConditions(parsedRoot.rootAttrs, ditaval);
   const rootExcluded = rootEval.status === 'exclude';
@@ -259,8 +278,8 @@ export function buildCompositeMapTree(
           isCyclicRef = true;
           targetStatus = 'cycle';
         } else if (targetExists && mapBuffers[resolvedTargetPath]) {
-          try {
-            const subParsed = parseDitaMap(mapBuffers[resolvedTargetPath]!.xml);
+          const subParsed = resolveSubParsed(resolvedTargetPath);
+          if (subParsed) {
             const nextVisited = new Set(visitedStack);
             nextVisited.add(resolvedTargetPath);
             children = convertMapNodes(
@@ -271,8 +290,6 @@ export function buildCompositeMapTree(
               nextVisited,
               isExcluded,
             );
-          } catch {
-            children = undefined;
           }
         }
       } else if (node.children) {

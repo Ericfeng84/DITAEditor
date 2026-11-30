@@ -58,8 +58,10 @@ export function createInitialEditorState(): EditorStateValues {
     memoryFiles: { ...initialMemoryDemo.files },
     memoryAssets: { ...initialMemoryDemo.assets },
     mapBuffers: {},
+    loadingMapTreePath: null,
     diagnostics: [],
     loadingWorkspace: false,
+    workspaceReady: true,
     savingPaths: [],
 
     openTabs: [],

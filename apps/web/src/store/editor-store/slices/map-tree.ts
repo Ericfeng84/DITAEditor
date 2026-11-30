@@ -1,5 +1,4 @@
 import {
-  checkXmlWellFormed,
   classifyDitaFileKind,
   computeRelativeDitaHref,
   createTopicTemplate,
@@ -8,6 +7,7 @@ import {
   insertMapNode,
   removeMapNodeKey,
   renameMapNodeKeyToken,
+  tryParseDitaMap,
   updateMapKeyValueText,
   updateMapNodeAttr,
   updateMapNodeNavtitle,
@@ -16,12 +16,13 @@ import {
   type XmlAttributeEntry,
 } from '@dita/core';
 import { planMapNodeMove } from '../../../map-tree/map-tree-utils';
+import { mapRefTargetsChanged } from '../../../map-tree/map-closure';
 import { t } from '../../../i18n/index.js';
 import {
   createWorkspaceFile,
 } from '../../../services/workspace-api';
 import {
-  extractTitleFromCheck,
+  extractMapTitleFromTryParse,
   nextWorkbenchAlert,
 } from '../internals.js';
 import { ensureFileCheckedOut } from '../../git-store';
@@ -83,8 +84,11 @@ export function createMapTreeSlice(
       const prevBuf = state.mapBuffers[mapPath];
       if (!prevBuf || prevBuf.xml === nextXml) return;
 
-      const check = checkXmlWellFormed(nextXml, { position: false });
-      const nextTitle = extractTitleFromCheck(check, mapPath.split('/').pop() ?? mapPath);
+      // P3: a single parse produces the error, the parsed cache and the tab title.
+      const res = tryParseDitaMap(nextXml);
+      const xmlError = res.ok ? null : res.error;
+      const nextTitle = extractMapTitleFromTryParse(res, mapPath.split('/').pop() ?? mapPath);
+      const nextParsed = res.ok ? res.parsed : undefined;
 
       set((s) => ({
         mapBuffers: {
@@ -94,7 +98,8 @@ export function createMapTreeSlice(
             xml: nextXml,
             undoStack: [...prevBuf.undoStack.slice(-39), prevBuf.xml],
             redoStack: [],
-            xmlError: check.ok ? null : check.error,
+            xmlError,
+            parsed: nextParsed,
           },
         },
         openTabs: s.openTabs.map((t) =>
@@ -103,7 +108,7 @@ export function createMapTreeSlice(
                 ...t,
                 xml: nextXml,
                 title: nextTitle,
-                xmlError: check.ok ? null : check.error,
+                xmlError,
                 visualReloadToken: t.visualReloadToken + 1,
               }
             : t,
@@ -121,8 +126,10 @@ export function createMapTreeSlice(
         void get().refreshSemantics();
         void get().refreshDiagnostics();
       }
-      if (get().activeRootMapPath) {
-        void runtime.loadMapTreeBuffers(get().activeRootMapPath!, false);
+      // P3: only a changed `<mapref>` target set needs the closure re-walked, and even then
+      // just once per 250ms burst — plain navtitle/topicref edits keep the tree as-is.
+      if (get().activeRootMapPath && mapRefTargetsChanged(mapPath, prevBuf.parsed, nextParsed)) {
+        runtime.scheduleMapTreeReload(get().activeRootMapPath!, 250);
       }
     },
 
@@ -134,8 +141,11 @@ export function createMapTreeSlice(
       const previousXml = buf.undoStack[buf.undoStack.length - 1]!;
       const nextUndo = buf.undoStack.slice(0, -1);
       const nextRedo = [...buf.redoStack, buf.xml];
-      const check = checkXmlWellFormed(previousXml, { position: false });
-      const nextTitle = extractTitleFromCheck(check, mapPath);
+      // P3: one parse re-syncs xmlError, the parsed cache and the tab title.
+      const res = tryParseDitaMap(previousXml);
+      const xmlError = res.ok ? null : res.error;
+      const nextTitle = extractMapTitleFromTryParse(res, mapPath);
+      const nextParsed = res.ok ? res.parsed : undefined;
 
       set((s) => ({
         mapBuffers: {
@@ -145,7 +155,8 @@ export function createMapTreeSlice(
             xml: previousXml,
             undoStack: nextUndo,
             redoStack: nextRedo,
-            xmlError: check.ok ? null : check.error,
+            xmlError,
+            parsed: nextParsed,
           },
         },
         openTabs: s.openTabs.map((t) =>
@@ -160,6 +171,9 @@ export function createMapTreeSlice(
         void get().refreshSemantics();
         void get().refreshDiagnostics();
       }
+      if (get().activeRootMapPath && mapRefTargetsChanged(mapPath, buf.parsed, nextParsed)) {
+        runtime.scheduleMapTreeReload(get().activeRootMapPath!, 250);
+      }
     },
 
     redoMap(mapPath) {
@@ -170,8 +184,11 @@ export function createMapTreeSlice(
       const nextXml = buf.redoStack[buf.redoStack.length - 1]!;
       const nextRedo = buf.redoStack.slice(0, -1);
       const nextUndo = [...buf.undoStack, buf.xml];
-      const check = checkXmlWellFormed(nextXml, { position: false });
-      const nextTitle = extractTitleFromCheck(check, mapPath);
+      // P3: one parse re-syncs xmlError, the parsed cache and the tab title.
+      const res = tryParseDitaMap(nextXml);
+      const xmlError = res.ok ? null : res.error;
+      const nextTitle = extractMapTitleFromTryParse(res, mapPath);
+      const nextParsed = res.ok ? res.parsed : undefined;
 
       set((s) => ({
         mapBuffers: {
@@ -181,7 +198,8 @@ export function createMapTreeSlice(
             xml: nextXml,
             undoStack: nextUndo,
             redoStack: nextRedo,
-            xmlError: check.ok ? null : check.error,
+            xmlError,
+            parsed: nextParsed,
           },
         },
         openTabs: s.openTabs.map((t) =>
@@ -195,6 +213,9 @@ export function createMapTreeSlice(
       if (state.workspaceMode === 'memory') {
         void get().refreshSemantics();
         void get().refreshDiagnostics();
+      }
+      if (get().activeRootMapPath && mapRefTargetsChanged(mapPath, buf.parsed, nextParsed)) {
+        runtime.scheduleMapTreeReload(get().activeRootMapPath!, 250);
       }
     },
 

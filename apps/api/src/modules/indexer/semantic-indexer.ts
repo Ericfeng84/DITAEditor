@@ -16,7 +16,6 @@ import {
 } from '@dita/core';
 import type {
   WorkspaceDitavalSummary,
-  WorkspaceFileNode,
   WorkspaceManager,
 } from '../files/workspace-fs.js';
 import type { DraftService } from '../locks/draft-service.js';
@@ -35,6 +34,12 @@ interface BranchIndexState {
    * invalidates every derived overlay index without touching the baseline one.
    */
   baselineRev: number;
+}
+
+/** P4: cached full-workspace diagnostics for one branch state, invalidated by `baselineRev`. */
+interface DiagnosticsCacheEntry {
+  rev: number;
+  byRoot: Map<string, SemanticDiagnostic[]>;
 }
 
 /** Optional Phase 13 personal draft overlay wiring for the semantic indexer. */
@@ -103,21 +108,6 @@ function summarizeDitaval(posixPath: string, content: string): WorkspaceDitavalS
   }
 }
 
-function collectAllFilePaths(nodes: readonly WorkspaceFileNode[]): string[] {
-  const out: string[] = [];
-  const walk = (list: readonly WorkspaceFileNode[]) => {
-    for (const node of list) {
-      if (node.kind === 'directory') {
-        if (node.children) walk(node.children);
-      } else {
-        out.push(node.path);
-      }
-    }
-  };
-  walk(nodes);
-  return out;
-}
-
 /**
  * Branch-aware incremental semantic indexer for Fastify API.
  * Caches a `DitaSemanticIndex` per `(rootDir, branch)` and performs O(1) incremental
@@ -125,6 +115,18 @@ function collectAllFilePaths(nodes: readonly WorkspaceFileNode[]): string[] {
  */
 export class WorkspaceSemanticIndexer {
   private readonly branches = new Map<string, BranchIndexState>();
+  /**
+   * P4: cold-start single-flight. Concurrent `getEffectiveState` callers for the same
+   * `(rootDir, branch)` share one in-flight build instead of each re-reading the workspace.
+   */
+  private readonly inflightBranchInit = new Map<string, Promise<BranchIndexState>>();
+  /** P4: per-state full-workspace diagnostics cache, invalidated when `baselineRev` moves. */
+  private readonly diagnosticsCache = new WeakMap<BranchIndexState, DiagnosticsCacheEntry>();
+  /** P4: in-flight dedupe for concurrent diagnostics with the same root-map key. */
+  private readonly diagnosticsInflight = new WeakMap<
+    BranchIndexState,
+    Map<string, Promise<SemanticDiagnostic[]>>
+  >();
   /** Cached per-user overlay indexes, keyed by `branchKey::userId` (bounded). */
   private readonly overlayCache = new Map<string, OverlayCacheEntry>();
   private static readonly MAX_OVERLAY_CACHE_PER_BRANCH = 32;
@@ -146,25 +148,23 @@ export class WorkspaceSemanticIndexer {
     return `${rootDir}::${branch}`;
   }
 
-  private async getOrInitBranch(branch = this.defaultBranch): Promise<BranchIndexState> {
-    const realRoot = await fs.realpath(this.workspace.getRootDir());
-    const key = this.makeBranchKey(realRoot, branch);
-    const existing = this.branches.get(key);
-    if (existing?.initialized) {
-      return existing;
-    }
-
-    const snapshot = await this.workspace.scanWorkspace();
+  /**
+   * P4: cold-start build now enumerates the workspace with a single readdir pass
+   * (`listRelativeFiles`) and reads every DITA file exactly once, feeding
+   * `index.loadFiles` a single time. Previously this went through `scanWorkspace()`
+   * (read + parse every map/topic/ditaval) and then read all DITA files again.
+   */
+  private async buildBranchIndex(branch: string, realRoot: string): Promise<BranchIndexState> {
     const index = new DitaSemanticIndex();
     const assetPaths = new Set<string>();
     const ditavals = new Map<string, WorkspaceDitavalSummary>();
     const xmlFiles: Record<string, string> = {};
 
-    const allPaths = collectAllFilePaths(snapshot.files);
+    const allPaths = await this.workspace.listRelativeFiles();
     for (const posixPath of allPaths) {
       const kind = classifyDitaFileKind(posixPath);
       if (kind === 'ditamap' || kind === 'topic' || kind === 'ditaval') {
-        const abs = path.join(snapshot.rootDir, ...posixPath.split('/'));
+        const abs = path.join(realRoot, ...posixPath.split('/'));
         try {
           const content = await fs.readFile(abs, 'utf8');
           xmlFiles[posixPath] = content;
@@ -181,7 +181,7 @@ export class WorkspaceSemanticIndexer {
 
     index.loadFiles(xmlFiles);
 
-    const state: BranchIndexState = {
+    return {
       rootDir: realRoot,
       branch,
       index,
@@ -191,8 +191,33 @@ export class WorkspaceSemanticIndexer {
       indexedAt: Date.now(),
       baselineRev: 1,
     };
-    this.branches.set(key, state);
-    return state;
+  }
+
+  private async getOrInitBranch(branch = this.defaultBranch): Promise<BranchIndexState> {
+    // Sync realpath keeps the cache key stable across concurrent callers without a
+    // pre-dedupe await (mirrors `bumpBaselineRev` / `onFileWritten` key computation).
+    const realRoot = realpathSyncOrNull(this.workspace.getRootDir());
+    const key = this.makeBranchKey(realRoot, branch);
+    const existing = this.branches.get(key);
+    if (existing?.initialized) {
+      return existing;
+    }
+    const inflight = this.inflightBranchInit.get(key);
+    if (inflight) {
+      return inflight;
+    }
+
+    let run: Promise<BranchIndexState>;
+    run = this.buildBranchIndex(branch, realRoot)
+      .then((state) => {
+        this.branches.set(key, state);
+        return state;
+      })
+      .finally(() => {
+        if (this.inflightBranchInit.get(key) === run) this.inflightBranchInit.delete(key);
+      });
+    this.inflightBranchInit.set(key, run);
+    return run;
   }
 
   private getLoadedBranchesForActiveRoot(): BranchIndexState[] {
@@ -501,7 +526,14 @@ export class WorkspaceSemanticIndexer {
     branch = this.defaultBranch,
     /** Phase 13: read the caller's `Baseline ⊎ own drafts` view instead of the clean baseline. */
     userId?: string,
+    /**
+     * P4: `false` skips `topicIndices` (the multi-MB part of the payload) for first-paint
+     * requests; keyspace/profiling/ditavals are unaffected. Defaults to `true` so existing
+     * callers and tests keep the full response.
+     */
+    options?: { includeTopics?: boolean },
   ): Promise<SemanticContextResponse> {
+    const includeTopics = options?.includeTopics !== false;
     const state = await this.getEffectiveState(branch, userId);
     const normMap = rootMapPath ? normalizePosixPath(rootMapPath) : null;
     const activeMap = normMap && state.index.hasFile(normMap) ? normMap : null;
@@ -523,7 +555,7 @@ export class WorkspaceSemanticIndexer {
       rootMapPath: activeMap,
       ditavalPath: normDitaval,
       keyspace,
-      topicIndices: state.index.getAllTopicIndices(),
+      topicIndices: includeTopics ? state.index.getAllTopicIndices() : [],
       profilingCatalog: state.index.getProfilingCatalog(),
       ditavals: Array.from(state.ditavals.values()).sort((a, b) => a.path.localeCompare(b.path)),
       activeDitaval,
@@ -605,14 +637,58 @@ export class WorkspaceSemanticIndexer {
     });
   }
 
+  /**
+   * Full-workspace semantic diagnostics with a P4 per-state cache.
+   *
+   * The cache is keyed by the (normalized) root-map path — the only caller-supplied input —
+   * but the computed range stays **the whole workspace**: every topic is re-checked, not just
+   * the active map closure. Trimming diagnostics to the root map's closure would hide
+   * problems in topics reachable only from other maps (a deliberate scope-preserving choice;
+   * see the optimization plan §7.1). Cache invalidation rides on `baselineRev`: any file
+   * write/delete/rename or check-in bumps it, and personal-draft overlay states are separate
+   * objects, so the WeakMap keys isolate them naturally.
+   */
   async collectDiagnostics(
     rootMapPath: string | null,
     branch = this.defaultBranch,
     userId?: string,
   ): Promise<SemanticDiagnostic[]> {
     const state = await this.getEffectiveState(branch, userId);
-    return state.index.collectSemanticDiagnostics(rootMapPath, {
-      assetPaths: state.assetPaths,
-    });
+    const key = (rootMapPath ? normalizePosixPath(rootMapPath) : '') || '';
+
+    let cache = this.diagnosticsCache.get(state);
+    if (!cache || cache.rev !== state.baselineRev) {
+      cache = { rev: state.baselineRev, byRoot: new Map() };
+      this.diagnosticsCache.set(state, cache);
+    }
+    const cached = cache.byRoot.get(key);
+    if (cached) return cached;
+
+    let inflights = this.diagnosticsInflight.get(state);
+    if (!inflights) {
+      inflights = new Map();
+      this.diagnosticsInflight.set(state, inflights);
+    }
+    const existingRun = inflights.get(key);
+    if (existingRun) return existingRun;
+
+    let run: Promise<SemanticDiagnostic[]>;
+    run = Promise.resolve()
+      .then(() =>
+        state.index.collectSemanticDiagnostics(rootMapPath, { assetPaths: state.assetPaths }),
+      )
+      .then((diagnostics) => {
+        const current = this.diagnosticsCache.get(state);
+        if (current && current.rev === state.baselineRev) {
+          current.byRoot.set(key, diagnostics);
+        }
+        return diagnostics;
+      })
+      .finally(() => {
+        const current = this.diagnosticsInflight.get(state);
+        if (current?.get(key) === run) current.delete(key);
+      });
+    inflights.set(key, run);
+    return run;
   }
 }

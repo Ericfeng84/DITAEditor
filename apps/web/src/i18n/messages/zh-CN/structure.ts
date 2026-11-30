@@ -81,6 +81,8 @@ export const zhCNStructure = {
   'mapTree.fixInSource': '切到源码修复',
   'mapTree.empty': '当前 Map 暂无可显示的目录节点。',
   'mapTree.emptyHint': '点击上方“挂载”或调整 DITAVAL 条件过滤。',
+  'mapTree.loading': '正在加载 Map…',
+  'mapTree.loadingHint': '正在一次请求拉取 Map 闭包，请稍候。',
   'mapTree.footerHint': '提示：拖拽节点可调整层级与跨子图移动 · 双击打开 Topic · 右键更多操作',
 
   'mapNode.collapse': '折叠子节点',

@@ -92,6 +92,8 @@ export interface GitWorkbenchState {
   refreshAll: () => Promise<void>;
   refreshLocks: () => Promise<void>;
   refreshGit: () => Promise<void>;
+  /** P0: branches are only needed by the Git panel/Merge dialog, not by first paint. */
+  loadBranches: () => Promise<void>;
   /** Re-fetch identities so API-localized role labels follow a UI-locale switch. */
   refreshIdentity: () => Promise<void>;
   checkout: (path: string) => Promise<FileLock | null>;
@@ -147,6 +149,8 @@ export const useGitStore = create<GitWorkbenchState>((set, get) => {
   const applyLocks = (locks: FileLock[]) => set({ locks });
   const announce = (message: string) => useEditorStore.getState().announce(message);
   let noticeSequence = 0;
+  /** P0: one identity request per workbench boot (React StrictMode mounts twice). */
+  let initializeInflight: Promise<void> | null = null;
   const showNotice = (tone: GitNotice['tone'], message: string) => {
     noticeSequence += 1;
     set({ notice: { id: noticeSequence, tone, message } });
@@ -196,8 +200,8 @@ export const useGitStore = create<GitWorkbenchState>((set, get) => {
   const refreshGit = async () => {
     const status = await fetchGitStatus();
     applyStatus(status);
-    const branchesResponse = await fetchBranches();
-    set({ branches: branchesResponse.branches });
+    // P0: `/api/git/branches` is deferred to the Git panel (`loadBranches`). Status refreshes
+    // run after every save and never need the branch list.
   };
 
   const refreshLocks = async () => {
@@ -258,27 +262,39 @@ export const useGitStore = create<GitWorkbenchState>((set, get) => {
     lastCommit: null,
 
     async initialize() {
+      // P0: StrictMode mounts the workbench twice; concurrent callers share one identity
+      // request. Identity is intentionally re-read per mount (locale/role labels and reviewer
+      // lists can change server-side), but never twice for the same mount.
+      if (initializeInflight) return initializeInflight;
       set({ loading: true, error: null });
-      try {
-        const identity = await fetchIdentity();
-        const storedId = getCurrentUserId();
-        const storedUser = storedId
-          ? (identity.users.find((user) => user.id === storedId) ?? null)
-          : null;
-        if (storedUser && storedUser.id !== identity.currentUser.id) {
-          setCurrentUserId(storedUser.id);
-          const refreshed = await fetchIdentity();
-          set({ identity: refreshed, currentUser: refreshed.currentUser });
-        } else {
-          setCurrentUserId(identity.currentUser.id);
-          set({ identity, currentUser: identity.currentUser });
+      const run = (async () => {
+        try {
+          const identity = await fetchIdentity();
+          const storedId = getCurrentUserId();
+          const storedUser = storedId
+            ? (identity.users.find((user) => user.id === storedId) ?? null)
+            : null;
+          if (storedUser && storedUser.id !== identity.currentUser.id) {
+            setCurrentUserId(storedUser.id);
+            const refreshed = await fetchIdentity();
+            set({ identity: refreshed, currentUser: refreshed.currentUser });
+          } else {
+            setCurrentUserId(identity.currentUser.id);
+            set({ identity, currentUser: identity.currentUser });
+          }
+          // Git status/locks are fetched once by the App's `workspaceReady` effect; doing it
+          // here as well made every boot issue `/api/git/status` + `/api/git/branches` twice.
+        } catch (err) {
+          set({ error: messageOf(err) });
+        } finally {
+          set({ loading: false });
         }
-        await refreshGit().catch((err) => set({ error: messageOf(err) }));
-        await refreshLocks().catch(() => undefined);
-      } catch (err) {
-        set({ error: messageOf(err) });
+      })();
+      initializeInflight = run;
+      try {
+        await run;
       } finally {
-        set({ loading: false });
+        if (initializeInflight === run) initializeInflight = null;
       }
     },
 
@@ -321,6 +337,15 @@ export const useGitStore = create<GitWorkbenchState>((set, get) => {
     refreshLocks,
     refreshGit,
 
+    async loadBranches() {
+      try {
+        const response = await fetchBranches();
+        set({ branches: response.branches });
+      } catch {
+        // Branches are only needed by the Git panel; keep the previous list on a transient error.
+      }
+    },
+
     async refreshIdentity() {
       try {
         const identity = await fetchIdentity();
@@ -339,6 +364,13 @@ export const useGitStore = create<GitWorkbenchState>((set, get) => {
         const response = await checkoutFile(path);
         applyLockOperation(response);
         await refreshGit().catch(() => undefined);
+        // Phase 10: check-out moves the caller's pending assignment to `in_progress`. The App
+        // no longer watches the whole lock list, so the badge/lists are re-read here instead.
+        const assignments = useAssignmentStore.getState();
+        await Promise.all([
+          assignments.refreshForTopic(useEditorStore.getState().activeTabPath),
+          assignments.refreshLists(),
+        ]).catch(() => undefined);
         announce(
           response.autoLocked
             ? t('gitStatus.autoLocked', { path })
@@ -468,6 +500,7 @@ export const useGitStore = create<GitWorkbenchState>((set, get) => {
       try {
         const response = await initGitRepository();
         await refreshGit();
+        await get().loadBranches();
         announce(
           response.created ? t('gitStatus.initialized') : t('gitStatus.alreadyInitialized'),
         );
@@ -485,6 +518,7 @@ export const useGitStore = create<GitWorkbenchState>((set, get) => {
       set({ loading: true, error: null });
       try {
         const response = await createGitBranch(name, baseBranch ?? undefined);
+        set({ branches: response.branches });
         await refreshGit();
         announce(t('gitStatus.branchCreated', { branch: response.created }));
         return true;
@@ -501,6 +535,7 @@ export const useGitStore = create<GitWorkbenchState>((set, get) => {
       set({ loading: true, error: null });
       try {
         const response = await deleteGitBranch(branch, force);
+        set({ branches: response.branches });
         await refreshGit();
         announce(t('gitStatus.branchDeleted', { branch: response.deleted }));
         return true;

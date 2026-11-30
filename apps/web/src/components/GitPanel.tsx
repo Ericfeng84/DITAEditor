@@ -32,6 +32,11 @@ export interface GitPanelProps {
   onOpenCheckin: (paths: string[]) => void;
   /** Phase 13: opens the safe-merge dialog (branch selectors, preview, conflicts). */
   onOpenMerge?: () => void;
+  /**
+   * P0: the sidebar keeps every panel mounted (so tab switches keep their state). History,
+   * tags and branches are only read when this panel is actually visible, not on boot.
+   */
+  active?: boolean;
 }
 
 function shortDate(value: string): string {
@@ -71,7 +76,7 @@ const draftOpTone: Record<DraftView['op'], string> = {
   rename: 'bg-amber-100 text-amber-800',
 };
 
-export function GitPanel({ activePath, onOpenDiff, onOpenCheckin, onOpenMerge }: GitPanelProps) {
+export function GitPanel({ activePath, onOpenDiff, onOpenCheckin, onOpenMerge, active = true }: GitPanelProps) {
   const { t } = useI18n();
   const identity = useGitStore((state) => state.identity);
   const currentUser = useGitStore((state) => state.currentUser);
@@ -91,6 +96,7 @@ export function GitPanel({ activePath, onOpenDiff, onOpenCheckin, onOpenMerge }:
   const clearNotice = useGitStore((state) => state.clearNotice);
   const busyPath = useGitStore((state) => state.busyPath);
   const refreshAll = useGitStore((state) => state.refreshAll);
+  const loadBranches = useGitStore((state) => state.loadBranches);
   const initGit = useGitStore((state) => state.initGit);
   const createBranch = useGitStore((state) => state.createBranch);
   const switchBranch = useGitStore((state) => state.switchBranch);
@@ -170,14 +176,21 @@ export function GitPanel({ activePath, onOpenDiff, onOpenCheckin, onOpenMerge }:
   const canMerge = canWrite && branches.length > 1;
 
   useEffect(() => {
-    if (!initialized) return;
+    if (!initialized || !active) return;
     void loadHistory(activePath);
-  }, [initialized, activePath, branch, loadHistory]);
+  }, [initialized, active, activePath, branch, loadHistory]);
 
   useEffect(() => {
-    if (!initialized) return;
+    if (!initialized || !active) return;
     void loadTags();
-  }, [initialized, branch, loadTags]);
+  }, [initialized, active, branch, loadTags]);
+
+  // P0: `/api/git/branches` is no longer fetched on every status refresh; the panel is the
+  // only surface that needs the list, so load it when the panel becomes visible.
+  useEffect(() => {
+    if (!initialized || !active) return;
+    void loadBranches();
+  }, [initialized, active, branch, loadBranches]);
 
   const toggleAudit = useCallback(() => {
     setAuditOpen((open) => {

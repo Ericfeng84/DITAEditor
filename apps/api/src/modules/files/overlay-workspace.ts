@@ -3,10 +3,9 @@ import {
   classifyDitaFileKind,
   createMapTemplate,
   createTopicTemplate,
-  extractDitaDocumentTitle,
-  extractDitaTopicType,
-  parseDitaMap,
+  extractDitaDocumentSummary,
   parseDitaval,
+  tryParseDitaMap,
   type DitaFileKind,
   type XmlParseError,
 } from '@dita/core';
@@ -92,22 +91,18 @@ function mapSummaryFor(
   xml: string,
 ): WorkspaceMapSummary {
   const name = filePath.split('/').pop() ?? filePath;
-  const check = checkXmlWellFormed(xml, { position: false });
-  if (!check.ok) {
-    return { path: filePath, name, kind, title: name, topicrefCount: 0, parseError: check.error };
+  // P3: a single parse produces title/topicrefCount or the structured parse error.
+  const mapRes = tryParseDitaMap(xml);
+  if (!mapRes.ok) {
+    return { path: filePath, name, kind, title: name, topicrefCount: 0, parseError: mapRes.error };
   }
-  try {
-    const parsed = parseDitaMap(xml);
-    return {
-      path: filePath,
-      name,
-      kind,
-      title: parsed.title,
-      topicrefCount: countMapTreeNodes(parsed.nodes),
-    };
-  } catch (err) {
-    return { path: filePath, name, kind, title: name, topicrefCount: 0, parseError: toParseError(err) };
-  }
+  return {
+    path: filePath,
+    name,
+    kind,
+    title: mapRes.parsed.title,
+    topicrefCount: countMapTreeNodes(mapRes.parsed.nodes),
+  };
 }
 
 function ditavalSummaryFor(filePath: string, xml: string): WorkspaceDitavalSummary {
@@ -316,10 +311,10 @@ export async function scanWorkspaceWithOverlay(
       return;
     }
     if (kind === 'topic') {
-      const title = extractDitaDocumentTitle(content);
-      if (title) topicTitles[filePath] = title;
-      const topicType = extractDitaTopicType(content);
-      if (topicType) topicTypes[filePath] = topicType;
+      // P3: one parse yields both title and root topic type.
+      const summary = extractDitaDocumentSummary(content);
+      if (summary.title) topicTitles[filePath] = summary.title;
+      if (summary.topicType) topicTypes[filePath] = summary.topicType;
     }
   };
 

@@ -1,6 +1,7 @@
 import {
   checkXmlWellFormed,
   classifyDitaFileKind,
+  tryParseDitaMap,
 } from '@dita/core';
 import { t } from '../../../i18n/index.js';
 import {
@@ -200,6 +201,9 @@ export function createTabsSlice(
           currentTab && currentTab.xml === content
             ? currentTab.title
             : extractTitleSafe(content, filePath.split('/').pop() ?? filePath);
+        // P3: the saved bytes are the buffer's new baseline — re-sync its parsed cache
+        // with a single parse (buffers only exist for maps).
+        const savedMapRes = mapBuf ? tryParseDitaMap(content) : null;
         set((s) => ({
           openTabs: s.openTabs.map((t) =>
             t.path === filePath
@@ -218,6 +222,8 @@ export function createTabsSlice(
                   ...s.mapBuffers[filePath]!,
                   baselineXml: content,
                   xml: content,
+                  xmlError: savedMapRes ? (savedMapRes.ok ? null : savedMapRes.error) : s.mapBuffers[filePath]!.xmlError,
+                  parsed: savedMapRes?.ok ? savedMapRes.parsed : undefined,
                   ...(nextContentHash ? { contentHash: nextContentHash } : {}),
                 },
               }
@@ -393,6 +399,8 @@ export function createTabsSlice(
         const check = checkXmlWellFormed(fresh.content, { position: false });
         const fileName = path.split('/').pop() ?? path;
         const title = extractTitleFromCheck(check, fileName);
+        // P3: keep the map buffer's parsed cache in sync with the reloaded bytes.
+        const reloadedMapRes = get().mapBuffers[path] ? tryParseDitaMap(fresh.content) : null;
         cancelOverlayRefresh(path);
         set((s) => ({
           contentConflict: null,
@@ -417,7 +425,8 @@ export function createTabsSlice(
                   ...s.mapBuffers[path]!,
                   xml: fresh.content,
                   baselineXml: fresh.content,
-                  xmlError: check.ok ? null : check.error,
+                  xmlError: reloadedMapRes ? (reloadedMapRes.ok ? null : reloadedMapRes.error) : (check.ok ? null : check.error),
+                  parsed: reloadedMapRes?.ok ? reloadedMapRes.parsed : undefined,
                   contentHash: fresh.contentHash ?? null,
                 },
               }
@@ -440,6 +449,10 @@ export function createTabsSlice(
       cancelOverlayRefresh(active.path);
       const check = checkXmlWellFormed(active.baselineXml, { position: false });
       const revertedTitle = extractTitleFromCheck(check, active.fileName);
+      // P3: reverting to baseline re-syncs the map buffer's parsed cache.
+      const revertedMapRes = state.mapBuffers[active.path]
+        ? tryParseDitaMap(active.baselineXml)
+        : null;
       set((s) => ({
         openTabs: s.openTabs.map((t) =>
           t.path === active.path
@@ -463,7 +476,8 @@ export function createTabsSlice(
               [active.path]: {
                 ...s.mapBuffers[active.path]!,
                 xml: active.baselineXml,
-                xmlError: check.ok ? null : check.error,
+                xmlError: revertedMapRes ? (revertedMapRes.ok ? null : revertedMapRes.error) : (check.ok ? null : check.error),
+                parsed: revertedMapRes?.ok ? revertedMapRes.parsed : undefined,
               },
             }
           : s.mapBuffers,

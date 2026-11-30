@@ -8,6 +8,7 @@
 > 多语言翻译、增量同步、翻译队列、术语库与 AI 协同工作台方案（Phase 16），另见 [plans/phase16-translation.md](./plans/phase16-translation.md) 与 [ADR 0005](./adr/0005-paired-manuals-translation-model.md)。
 > Map 文件显式签出/签入闭环与翻译中心 Map 结构同步修复方案（Phase 17），另见 [plans/phase17-map-checkout-and-translation-sync.md](./plans/phase17-map-checkout-and-translation-sync.md)。
 > 管理员物理删除手册与多语言源文件 ZIP 导出方案（Phase 18，已实施），另见 [plans/phase18-manual-export-and-purge.md](./plans/phase18-manual-export-and-purge.md)。
+> Map 加载性能专项（P0–P4 已实施），另见 [plans/map-load-performance-optimization.md](./plans/map-load-performance-optimization.md)。
 
 ---
 

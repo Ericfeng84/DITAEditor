@@ -1,14 +1,23 @@
 import {
-  checkXmlWellFormed,
   classifyDitaFileKind,
-  parseDitaMap,
   resolveDitaHref,
+  tryParseDitaMap,
+  type ParsedDitaMap,
 } from '@dita/core';
 import { t } from '../../i18n/index.js';
 import type { MapBufferState } from '../../map-tree/map-tree-utils';
+import {
+  isMapClosureLoaded,
+  mergeMapClosureEntries,
+  toMapClosureEntryInput,
+  walkMapClosureByFile,
+  withLocalParse,
+  type MapClosureEntryInput,
+} from '../../map-tree/map-closure';
 import { createInMemoryDemoWorkspace } from '../../services/demo-workspace.js';
-import { fetchFileContent } from '../../services/workspace-api';
+import { fetchFileContent, fetchMapClosure } from '../../services/workspace-api';
 import type { WorkspaceSnapshot } from '../../services/workspace-api';
+import { getActiveScope } from '../../services/active-scope.js';
 import {
   cancelAllPendingRefreshes,
   cancelOverlayRefresh,
@@ -25,6 +34,9 @@ import type { StoreGet, StoreSet } from './types.js';
  * state. Extracted from the store factory so the action slices below stay purely action-shaped.
  */
 export function createStoreRuntime(set: StoreSet, get: StoreGet) {
+  /** P2: one shared load per `(rootMapPath, forceReload)` — StrictMode / double clicks dedupe. */
+  const mapClosureInflight = new Map<string, Promise<void>>();
+
   /**
    * Per-file debounced document-overlay refresh. In demo (memory) mode this also
    * pushes the newest XML into the semantic index, so neither the index nor the
@@ -54,6 +66,74 @@ export function createStoreRuntime(set: StoreSet, get: StoreGet) {
       if (generation !== storeRuntimeState.workspaceGeneration) return;
       void get().refreshSemantics();
     }, 400);
+  };
+
+  /**
+   * P4: debounced Map-closure reload for source-mode / tree edits. Repeated calls reset the
+   * timer, so a burst of keystrokes triggers exactly one reload; a workspace switch bumps
+   * `workspaceGeneration` (and clears the timer in `cancelAllPendingRefreshes`), so a stale
+   * reload can never land in the new workspace.
+   */
+  const scheduleMapTreeReload = (rootMapPath: string, delayMs = 250) => {
+    if (storeRuntimeState.mapTreeReloadTimer) clearTimeout(storeRuntimeState.mapTreeReloadTimer);
+    const generation = storeRuntimeState.workspaceGeneration;
+    storeRuntimeState.mapTreeReloadTimer = setTimeout(() => {
+      storeRuntimeState.mapTreeReloadTimer = null;
+      if (generation !== storeRuntimeState.workspaceGeneration) return;
+      void loadMapTreeBuffers(rootMapPath, false);
+    }, Math.max(0, delayMs));
+  };
+
+  /**
+   * P4: post-first-paint topic-index fetch. Startup calls `refreshSemantics({ includeTopics:
+   * false })` to keep the boot payload keyspace-sized; the workspace-wide `topicIndices`
+   * arrive via `/api/semantics/ids` once the first screen has rendered.
+   */
+  const scheduleTopicIndicesRefresh = () => {
+    if (storeRuntimeState.topicIndicesTimer) clearTimeout(storeRuntimeState.topicIndicesTimer);
+    const generation = storeRuntimeState.workspaceGeneration;
+    storeRuntimeState.topicIndicesTimer = setTimeout(() => {
+      storeRuntimeState.topicIndicesTimer = null;
+      if (generation !== storeRuntimeState.workspaceGeneration) return;
+      void get().refreshTopicIndices();
+    }, 0);
+  };
+
+  /**
+   * P0: post-first-paint boot work. The Map closure and the first topic now own the critical
+   * path; the keyspace context, diagnostics and topic-id index are requested only after
+   * `workspaceReady` has rendered. All three are generation-guarded so a workspace switch
+   * cannot let stale responses land in the new session.
+   */
+  const scheduleBootRefresh = () => {
+    if (storeRuntimeState.bootRefreshTimer) {
+      clearTimeout(storeRuntimeState.bootRefreshTimer);
+    }
+    const generation = storeRuntimeState.workspaceGeneration;
+    storeRuntimeState.bootRefreshTimer = setTimeout(() => {
+      storeRuntimeState.bootRefreshTimer = null;
+      if (generation !== storeRuntimeState.workspaceGeneration) return;
+      void get().refreshSemantics({ includeTopics: false, refreshActiveOverlay: false });
+      void get().refreshDiagnostics();
+      scheduleTopicIndicesRefresh();
+    }, 0);
+  };
+
+  /**
+   * P4: background re-validation of reused Map buffers, 2s after first paint. A
+   * `forceReload` bundle refetch refreshes stale `contentHash`es; P2's merge keeps any
+   * dirty buffer (`xml !== baselineXml`) byte-for-byte, so unsaved edits survive.
+   */
+  const scheduleMapRevalidation = (rootMapPath: string) => {
+    if (storeRuntimeState.mapRevalidationTimer) {
+      clearTimeout(storeRuntimeState.mapRevalidationTimer);
+    }
+    const generation = storeRuntimeState.workspaceGeneration;
+    storeRuntimeState.mapRevalidationTimer = setTimeout(() => {
+      storeRuntimeState.mapRevalidationTimer = null;
+      if (generation !== storeRuntimeState.workspaceGeneration) return;
+      void loadMapTreeBuffers(rootMapPath, true);
+    }, 2000);
   };
 
   const applySnapshotToState = (snapshot: WorkspaceSnapshot) => {
@@ -101,7 +181,8 @@ export function createStoreRuntime(set: StoreSet, get: StoreGet) {
   const readTextFromActiveSource = async (filePath: string): Promise<string | null> =>
     (await readTextMetaFromActiveSource(filePath)).xml;
 
-  const loadMapTreeBuffers = async (rootMapPath: string, forceReload = false) => {
+  /** Memory (offline demo) mode keeps its original serial walk over `memoryFiles`. */
+  const loadMemoryMapTreeBuffers = async (rootMapPath: string, forceReload: boolean) => {
     const visited = new Set<string>();
     const nextBuffers: Record<string, MapBufferState> = { ...get().mapBuffers };
 
@@ -129,7 +210,8 @@ export function createStoreRuntime(set: StoreSet, get: StoreGet) {
 
       if (xml === null) return;
 
-      const check = checkXmlWellFormed(xml, { position: false });
+      // P3: one parse decides wellFormed/xmlError, the parsed cache, and the sub-map walk.
+      const res = tryParseDitaMap(xml);
       if (!existing || forceReload) {
         nextBuffers[mapPath] = {
           path: mapPath,
@@ -137,23 +219,20 @@ export function createStoreRuntime(set: StoreSet, get: StoreGet) {
           xml,
           undoStack: existing?.undoStack ?? [],
           redoStack: existing?.redoStack ?? [],
-          xmlError: check.ok ? null : check.error,
+          xmlError: res.ok ? null : res.error,
+          parsed: res.ok ? res.parsed : undefined,
           contentHash,
         };
       }
 
-      if (check.ok) {
-        try {
-          const parsed = parseDitaMap(xml);
-          for (const ref of parsed.references) {
-            if (!ref.isSubmapRef) continue;
-            const resolved = resolveDitaHref(mapPath, ref.href);
-            if (!resolved.isExternal && !resolved.escapesRoot && resolved.targetPath) {
-              await loadRecursive(resolved.targetPath);
-            }
+      if (res.ok) {
+        const parsed: ParsedDitaMap = res.parsed;
+        for (const ref of parsed.references) {
+          if (!ref.isSubmapRef) continue;
+          const resolved = resolveDitaHref(mapPath, ref.href);
+          if (!resolved.isExternal && !resolved.escapesRoot && resolved.targetPath) {
+            await loadRecursive(resolved.targetPath);
           }
-        } catch {
-          // ignore non-map roots
         }
       }
     };
@@ -162,15 +241,131 @@ export function createStoreRuntime(set: StoreSet, get: StoreGet) {
     set({ mapBuffers: nextBuffers });
   };
 
+  /** Per-file fetch for the fallback walk; clean cached buffers never hit the network again. */
+  const fetchMapFileForFallback = async (
+    mapPath: string,
+    forceReload: boolean,
+  ): Promise<{ content: string; contentHash: string | null } | null> => {
+    const existing = get().mapBuffers[mapPath];
+    if (!forceReload && existing && existing.xml === existing.baselineXml) {
+      return { content: existing.xml, contentHash: existing.contentHash ?? null };
+    }
+    try {
+      const res = await fetchFileContent(mapPath);
+      return { content: res.content, contentHash: res.contentHash ?? null };
+    } catch {
+      return null;
+    }
+  };
+
+  /** Commit the root map buffer on its own so the Map tree paints before the closure lands. */
+  const commitRootMapBuffer = (entry: MapClosureEntryInput) => {
+    if (get().mapBuffers[entry.path]) return;
+    const merged = mergeMapClosureEntries(get().mapBuffers, [entry]);
+    set({ mapBuffers: merged.buffers });
+  };
+
+  const runLoadMapTreeBuffers = async (rootMapPath: string, forceReload: boolean) => {
+    if (get().workspaceMode === 'memory') {
+      await loadMemoryMapTreeBuffers(rootMapPath, forceReload);
+      return;
+    }
+
+    // Already-loaded closure (e.g. switching back to a root map): zero network.
+    if (!forceReload && isMapClosureLoaded(rootMapPath, get().mapBuffers)) return;
+
+    const shouldAnnounceLoading = !get().mapBuffers[rootMapPath];
+    if (shouldAnnounceLoading) set({ loadingMapTreePath: rootMapPath });
+
+    try {
+      // Preferred path: one bundle request for the whole `<mapref>` closure.
+      let bundleEntries: MapClosureEntryInput[] = [];
+      let bundleComplete = false;
+      try {
+        const bundle = await fetchMapClosure(rootMapPath);
+        // P3: the wire protocol carries no parsed tree, so parse each entry exactly once
+        // here; buffers then hold a ready-to-use AST for the tree/closure/inspector.
+        bundleEntries = bundle.maps.map((map) =>
+          withLocalParse({
+            path: map.path,
+            content: map.content,
+            contentHash: map.contentHash,
+            wellFormed: map.wellFormed,
+            xmlError: map.xmlError ?? null,
+          }),
+        );
+        // Progressive render: the root buffer alone, then everything in one commit.
+        const rootEntry = bundleEntries.find((entry) => entry.path === bundle.root);
+        if (rootEntry) commitRootMapBuffer(rootEntry);
+        bundleComplete = !bundle.truncated;
+      } catch {
+        // Old server (404) or a transient failure → fall back to per-file fetching below.
+        bundleEntries = [];
+        bundleComplete = false;
+      }
+
+      if (bundleComplete) {
+        const merged = mergeMapClosureEntries(get().mapBuffers, bundleEntries);
+        set({ mapBuffers: merged.buffers });
+        return;
+      }
+
+      if (bundleEntries.length > 0) {
+        // Truncated bundle: keep the partial contents (clean buffers act as a fetch cache
+        // in the walk below) and fill the remaining closure per file.
+        const partial = mergeMapClosureEntries(get().mapBuffers, bundleEntries);
+        set({ mapBuffers: partial.buffers });
+      }
+
+      // Fallback: BFS by file with a bounded worker pool (root commits first).
+      const walked = await walkMapClosureByFile(
+        rootMapPath,
+        (mapPath) => fetchMapFileForFallback(mapPath, forceReload),
+        {
+          concurrency: 6,
+          onRootEntry: (rootEntry) => commitRootMapBuffer(rootEntry),
+        },
+      );
+      const merged = mergeMapClosureEntries(get().mapBuffers, walked.entries);
+      set({ mapBuffers: merged.buffers });
+    } finally {
+      if (get().loadingMapTreePath === rootMapPath) set({ loadingMapTreePath: null });
+    }
+  };
+
+  /**
+   * Load the `<mapref>` closure of `rootMapPath` into `mapBuffers`.
+   *
+   * API mode prefers the one-request bundle (`/api/files/maps`); failures and truncated
+   * bundles fall back to a 6-worker per-file BFS. Concurrent calls for the same
+   * `(rootMapPath, forceReload)` share a single in-flight promise.
+   */
+  const loadMapTreeBuffers = (rootMapPath: string, forceReload = false): Promise<void> => {
+    const inflightKey = `${forceReload ? 'force' : 'soft'}\u0000${rootMapPath}`;
+    const existingRun = mapClosureInflight.get(inflightKey);
+    if (existingRun) return existingRun;
+    const run = runLoadMapTreeBuffers(rootMapPath, forceReload).finally(() => {
+      if (mapClosureInflight.get(inflightKey) === run) mapClosureInflight.delete(inflightKey);
+    });
+    mapClosureInflight.set(inflightKey, run);
+    return run;
+  };
+
+  /** Optional pre-parsed map tree so callers holding a buffer skip the re-parse. */
   const findFirstTopicInWorkspace = (
     mapXml: string | null,
     mapPath: string | null,
     fileSet: Set<string>,
+    parsed?: ParsedDitaMap,
   ): string | null => {
     if (mapXml && mapPath) {
-      try {
-        const parsed = parseDitaMap(mapXml);
-        for (const ref of parsed.references) {
+      let parsedMap = parsed;
+      if (!parsedMap) {
+        const res = tryParseDitaMap(mapXml);
+        if (res.ok) parsedMap = res.parsed;
+      }
+      if (parsedMap) {
+        for (const ref of parsedMap.references) {
           if (ref.isSubmapRef) continue;
           const res = resolveDitaHref(mapPath, ref.href);
           if (!res.isExternal && !res.escapesRoot && res.targetPath && fileSet.has(res.targetPath)) {
@@ -178,8 +373,6 @@ export function createStoreRuntime(set: StoreSet, get: StoreGet) {
             if (kind === 'topic') return res.targetPath;
           }
         }
-      } catch {
-        // fallback below
       }
     }
     for (const path of fileSet) {
@@ -209,13 +402,18 @@ export function createStoreRuntime(set: StoreSet, get: StoreGet) {
       loadingWorkspace: false,
       statusMessage,
     });
+    // P4: record the boot key so a later Hub re-entry into the same manual/branch can reuse
+    // buffers (adopt itself always starts from an empty buffer map).
+    storeRuntimeState.lastBootKey = `${snapshot.rootDir}::${getActiveScope().branch ?? ''}`;
 
     if (firstMap) {
       await loadMapTreeBuffers(firstMap, true);
+      const rootBuffer = get().mapBuffers[firstMap];
       const firstTopic = findFirstTopicInWorkspace(
-        get().mapBuffers[firstMap]?.xml ?? null,
+        rootBuffer?.xml ?? null,
         firstMap,
         fSet,
+        rootBuffer?.parsed,
       );
       if (firstTopic) await get().openFileTab(firstTopic);
     } else {
@@ -223,8 +421,13 @@ export function createStoreRuntime(set: StoreSet, get: StoreGet) {
       if (firstTopic) await get().openFileTab(firstTopic);
     }
 
-    await get().refreshSemantics();
+    // Opening/importing a project cancels any in-flight boot; this snapshot is now the live
+    // workspace, so startup effects must stop waiting for the cancelled boot.
+    set({ workspaceReady: true });
+    // P4: keyspace-only semantics on first paint; the topic-index lands right after.
+    await get().refreshSemantics({ includeTopics: false });
     await get().refreshDiagnostics();
+    scheduleTopicIndicesRefresh();
     await get().refreshRecentWorkspaces().catch(() => undefined);
   };
 
@@ -270,6 +473,7 @@ export function createStoreRuntime(set: StoreSet, get: StoreGet) {
             demo.files[defaultRootMap] ?? null,
             defaultRootMap,
             fSet,
+            get().mapBuffers[defaultRootMap]?.parsed,
           );
           if (firstTopic) {
             await get().openFileTab(firstTopic);
@@ -282,6 +486,10 @@ export function createStoreRuntime(set: StoreSet, get: StoreGet) {
   return {
     scheduleOverlayRefresh,
     scheduleSemanticsRefresh,
+    scheduleMapTreeReload,
+    scheduleTopicIndicesRefresh,
+    scheduleBootRefresh,
+    scheduleMapRevalidation,
     applySnapshotToState,
     readTextFromActiveSource,
     readTextMetaFromActiveSource,

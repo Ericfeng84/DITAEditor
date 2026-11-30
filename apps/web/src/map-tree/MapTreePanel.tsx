@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Tree, type TreeApi } from 'react-arborist';
-import type { DitavalDisplayMode, ParsedDitaval } from '@dita/core';
+import type { DitavalDisplayMode, ParsedDitaMap, ParsedDitaval } from '@dita/core';
 import { useI18n } from '../i18n/index.js';
 import {
   AlertTriangle,
@@ -42,6 +42,11 @@ import { createMapTreeNodeRenderer } from './MapTreeNodeRenderer';
 export interface MapTreePanelProps {
   rootMapPath: string | null;
   mapBuffers: Record<string, MapBufferState>;
+  /**
+   * P2: true while the active root map's closure is being fetched and the root buffer has
+   * not painted yet — shows a loading placeholder instead of the “empty map” state.
+   */
+  loading?: boolean;
   fileSet: ReadonlySet<string>;
   topicTitles: Record<string, string>;
   topicTypes?: Record<string, string>;
@@ -381,6 +386,7 @@ export function MountMenu({
 export function MapTreePanel({
   rootMapPath,
   mapBuffers,
+  loading = false,
   fileSet,
   topicTitles,
   topicTypes,
@@ -439,14 +445,27 @@ export function MapTreePanel({
   const [mountMenuOpen, setMountMenuOpen] = useState(false);
   const [rootMapMenuOpen, setRootMapMenuOpen] = useState(false);
 
+  // P3: building the composite tree of a 5000-node map on every keystroke janked typing.
+  // `useDeferredValue` renders the previous tree immediately and rebuilds at lower priority;
+  // saving / dirty markers below keep reading the live `mapBuffers`.
+  const deferredMapBuffers = useDeferredValue(mapBuffers);
+  const parsedByPath = useMemo(() => {
+    const map: Record<string, ParsedDitaMap> = {};
+    for (const [path, buf] of Object.entries(deferredMapBuffers)) {
+      if (buf.parsed) map[path] = buf.parsed;
+    }
+    return map;
+  }, [deferredMapBuffers]);
+
   const treeResult = useMemo(
     () =>
-      buildCompositeMapTree(rootMapPath, mapBuffers, fileSet, topicTitles, {
+      buildCompositeMapTree(rootMapPath, deferredMapBuffers, fileSet, topicTitles, {
         ditaval: activeDitaval,
         ditavalDisplayMode,
         topicTypes,
+        parsedByPath,
       }),
-    [rootMapPath, mapBuffers, fileSet, topicTitles, activeDitaval, ditavalDisplayMode, topicTypes],
+    [rootMapPath, deferredMapBuffers, fileSet, topicTitles, activeDitaval, ditavalDisplayMode, topicTypes, parsedByPath],
   );
 
   // Keys live in the Keyspace tab, never as structure rows.
@@ -457,6 +476,9 @@ export function MapTreePanel({
   );
 
   const activeBuffer = rootMapPath ? mapBuffers[rootMapPath] : undefined;
+  // P2: while the closure bundle is in flight and the root buffer has not landed yet, the
+  // tree area would otherwise read as an “empty map”; show a loading state instead.
+  const isClosureLoading = Boolean(loading && rootMapPath && !mapBuffers[rootMapPath]);
   const isRootDirty = Boolean(activeBuffer && activeBuffer.xml !== activeBuffer.baselineXml);
   const canUndo = Boolean(activeBuffer && activeBuffer.undoStack.length > 0);
   const canRedo = Boolean(activeBuffer && activeBuffer.redoStack.length > 0);
@@ -897,11 +919,23 @@ export function MapTreePanel({
         className="dita-map-tree-host min-h-0 flex-1 overflow-hidden px-1 py-1"
       >
         {!treeResult.parseError && treeNodes.length === 0 ? (
-          <div className="p-6 text-center text-xs text-slate-400">
-            <p>{t('mapTree.empty')}</p>
-            <p className="mt-1">{t('mapTree.emptyHint')}</p>
-            <p className="mt-2 text-[10.5px] text-slate-400">{t('mapTree.footerHint')}</p>
-          </div>
+          isClosureLoading ? (
+            <div
+              className="p-6 text-center text-xs text-slate-400"
+              data-testid="map-tree-loading"
+              aria-live="polite"
+            >
+              <Network className="mx-auto mb-2 h-6 w-6 animate-pulse text-slate-300" aria-hidden="true" />
+              <p>{t('mapTree.loading')}</p>
+              <p className="mt-1">{t('mapTree.loadingHint')}</p>
+            </div>
+          ) : (
+            <div className="p-6 text-center text-xs text-slate-400">
+              <p>{t('mapTree.empty')}</p>
+              <p className="mt-1">{t('mapTree.emptyHint')}</p>
+              <p className="mt-2 text-[10.5px] text-slate-400">{t('mapTree.footerHint')}</p>
+            </div>
+          )
         ) : (
           <Tree<CompositeMapTreeNode>
             ref={treeApiRef}

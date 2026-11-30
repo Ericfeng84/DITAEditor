@@ -19,6 +19,25 @@ import { WorkbenchHubPage } from './workbench/WorkbenchHubPage';
 
 const OFFLINE = import.meta.env.VITE_STATIC_DEMO === 'true';
 
+/**
+ * P0: React StrictMode mounts the shell effect twice. A manual GET is idempotent and its
+ * response is identical for both callers, so they share one request instead of hitting
+ * `/api/manuals/:id` twice before the editor even mounts.
+ */
+const manualLoads = new Map<string, Promise<{ manual: Manual }>>();
+
+function loadManualOnce(manualId: string): Promise<{ manual: Manual }> {
+  const existing = manualLoads.get(manualId);
+  if (existing) return existing;
+  const run = fetchManual(manualId);
+  manualLoads.set(manualId, run);
+  const clear = () => {
+    if (manualLoads.get(manualId) === run) manualLoads.delete(manualId);
+  };
+  run.then(clear, clear);
+  return run;
+}
+
 type EditorState =
   | { status: 'loading' }
   | { status: 'ready'; manual: Manual }
@@ -123,7 +142,7 @@ export function AppShell() {
     }
     let cancelled = false;
     setEditor({ status: 'loading' });
-    fetchManual(manualId)
+    loadManualOnce(manualId)
       .then(({ manual }) => {
         if (!cancelled) setEditor({ status: 'ready', manual });
       })

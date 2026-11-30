@@ -11,7 +11,7 @@ import {
   getElementLabel,
   getElementSpec,
   getRawAttr,
-  parseDitaMap,
+  tryParseDitaMap,
   resolveDitaHref,
   type DitaAttributeGroup,
   type DitaAttributeSpec,
@@ -147,15 +147,14 @@ export function MapNodeInspector({
 
   // `node` is resolved first so the drafts below can start from the real XML value on the very
   // first render (the sync effect then keeps them aligned when the selection or file changes).
+  // P3: the buffer's parsed cache (kept in sync by the store) avoids re-parsing on every edit.
   const parsedMap = useMemo(() => {
     if (!selected) return null;
     const buf = mapBuffers[selected.mapPath];
     if (!buf) return null;
-    try {
-      return parseDitaMap(buf.xml);
-    } catch {
-      return null;
-    }
+    if (buf.parsed) return buf.parsed;
+    const res = tryParseDitaMap(buf.xml);
+    return res.ok ? res.parsed : null;
   }, [selected, mapBuffers]);
 
   const selectionKey = selected

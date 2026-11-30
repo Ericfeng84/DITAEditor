@@ -78,6 +78,7 @@ import { isDesktopApp } from './services/desktop-bridge.js';
 import { useDesktopStore } from './store/desktop-store.js';
 import type { IngestMountContext } from './ingest/types';
 import { applyDocumentLocale, useI18n } from './i18n/index.js';
+import { afterFirstPaint } from './lib/after-first-paint.js';
 import type { AiTargetSpec } from './ai/ai-types';
 import { EditorState } from 'prosemirror-state';
 import type { Node as PMNode } from 'prosemirror-model';
@@ -178,6 +179,7 @@ export function App({
 }: AppProps) {
   const { t, locale } = useI18n();
   const workspaceMode = useEditorStore((s) => s.workspaceMode);
+  const workspaceReady = useEditorStore((s) => s.workspaceReady);
   const workspaceRootDir = useEditorStore((s) => s.workspaceRootDir);
   const workspaceDefaultRootDir = useEditorStore((s) => s.workspaceDefaultRootDir);
   const workspaceImportsRootDir = useEditorStore((s) => s.workspaceImportsRootDir);
@@ -205,6 +207,8 @@ export function App({
   const documentOverlays = useEditorStore((s) => s.documentOverlays);
   const memoryAssets = useEditorStore((s) => s.memoryAssets);
   const mapBuffers = useEditorStore((s) => s.mapBuffers);
+  // P2: drives the Map panel's “loading map…” placeholder while a closure bundle is in flight.
+  const loadingMapTreePath = useEditorStore((s) => s.loadingMapTreePath);
   const diagnostics = useEditorStore((s) => s.diagnostics);
   const savingPaths = useEditorStore((s) => s.savingPaths);
   // Phase 16: DITA-OT strict validation results live in the publish store, but they must also
@@ -347,21 +351,33 @@ export function App({
   // Phase 10: assignment state is scoped to this session's manual + branch by the shell headers.
   const refreshAssignmentForTopic = useAssignmentStore((state) => state.refreshForTopic);
   const refreshAssignmentLists = useAssignmentStore((state) => state.refreshLists);
+
+  // P0: assignments are bookkeeping, not first paint. They start only after the Map closure
+  // and first topic are on screen, then run on idle so they cannot delay the Map bundle.
   useEffect(() => {
     if (import.meta.env.VITE_STATIC_DEMO === 'true') return;
-    void refreshAssignmentLists();
-  }, [refreshAssignmentLists]);
+    if (!useEditorStore.getState().workspaceReady) return;
+    return afterFirstPaint(() => {
+      void refreshAssignmentLists();
+    });
+  }, [refreshAssignmentLists, workspaceReady, manualId, branch]);
+
+  // The active-topic badge only depends on the topic (and identity). Lock-list identity used
+  // to be a dependency, so every status/lock refresh re-read the whole assignment panel;
+  // explicit lock operations now refresh the badge themselves (see git-store `checkout`).
   useEffect(() => {
     if (import.meta.env.VITE_STATIC_DEMO === 'true') return;
+    if (!useEditorStore.getState().workspaceReady || !currentUser) return;
     void refreshAssignmentForTopic(activeTabPath);
-    // A checkout/check-in changes assignment status server-side, so the lists need a re-read too.
-    void refreshAssignmentLists();
-  }, [refreshAssignmentForTopic, refreshAssignmentLists, activeTabPath, assignmentId, locks]);
+  }, [refreshAssignmentForTopic, workspaceReady, activeTabPath, assignmentId, currentUser?.id]);
 
   useEffect(() => {
     if (import.meta.env.VITE_STATIC_DEMO === 'true') return;
-    void initializeGit();
-  }, [initializeGit]);
+    if (!useEditorStore.getState().workspaceReady) return;
+    return afterFirstPaint(() => {
+      void initializeGit();
+    });
+  }, [initializeGit, workspaceReady]);
 
   /**
    * Phase 16 — one lazy lookup feeds the header's translation capsule. It only affects the label
@@ -372,8 +388,11 @@ export function App({
   const translationEntryLinks = useTranslationStore((s) => s.entryLinks);
   useEffect(() => {
     if (import.meta.env.VITE_STATIC_DEMO === 'true' || !manualId) return;
-    void loadTranslationEntryLinks(manualId, branch);
-  }, [manualId, branch, loadTranslationEntryLinks]);
+    if (!useEditorStore.getState().workspaceReady) return;
+    return afterFirstPaint(() => {
+      void loadTranslationEntryLinks(manualId, branch);
+    });
+  }, [manualId, branch, loadTranslationEntryLinks, workspaceReady]);
 
   /**
    * Phase 16 — the header capsule is a language-version picker, not just a shortcut into the
@@ -392,17 +411,21 @@ export function App({
     [manualId, branch, manualName, manualSourceLang, translationEntryLinks],
   );
 
-  // A different workspace root or branch worktree means entirely new Git state.
+  // A different workspace root or branch worktree means entirely new Git state. P0: wait for
+  // `workspaceReady` so a remount cannot query the *previous* root before `initWorkspace` swaps
+  // the snapshot in, and so Git never starts before the Map closure.
   useEffect(() => {
+    if (!useEditorStore.getState().workspaceReady) return;
     if (!currentUser || workspaceMode !== 'api' || !workspaceRootDir) return;
     void refreshAllGit();
-  }, [workspaceRootDir, workspaceMode, currentUser?.id, refreshAllGit]);
+  }, [workspaceReady, workspaceRootDir, workspaceMode, currentUser?.id, refreshAllGit]);
 
   // Newly created files are auto-locked by the API; refresh when the active file changes.
   useEffect(() => {
+    if (!useEditorStore.getState().workspaceReady) return;
     if (workspaceMode !== 'api' || !activeTabPath) return;
     void refreshLocksGit();
-  }, [activeTabPath, workspaceMode, refreshLocksGit]);
+  }, [workspaceReady, activeTabPath, workspaceMode, refreshLocksGit]);
 
   // A save is the only moment disk changes, so refresh Git status right after it finishes.
   const wasSavingRef = useRef(false);
@@ -619,8 +642,13 @@ export function App({
   const currentUserId = currentUser?.id;
   useEffect(() => {
     if (import.meta.env.VITE_STATIC_DEMO === 'true') return;
-    void loadAiConfig();
-  }, [loadAiConfig, currentUserId]);
+    if (!useEditorStore.getState().workspaceReady || !currentUserId) return;
+    // P0: AI availability is a header affordance, not first paint. Identity must be resolved
+    // first, otherwise the effect re-runs when `currentUserId` arrives (three requests in dev).
+    return afterFirstPaint(() => {
+      void loadAiConfig();
+    });
+  }, [loadAiConfig, currentUserId, workspaceReady]);
   const dirtyPathSet = useMemo(
     () => new Set((gitStatus?.dirtyFiles ?? []).map((file) => file.path)),
     [gitStatus],
@@ -1921,6 +1949,7 @@ export function App({
                   <MapTreePanel
                     rootMapPath={activeRootMapPath}
                     mapBuffers={mapBuffers}
+                    loading={loadingMapTreePath === activeRootMapPath}
                     fileSet={fileSet}
                     topicTitles={topicTitles}
                     topicTypes={topicTypes}
@@ -2054,6 +2083,7 @@ export function App({
                 }
                 gitSlot={
                   <GitPanel
+                    active={leftSidebarOpen && leftSidebarTab === 'git'}
                     activePath={activeTabPath}
                     onOpenDiff={(options) => void openGitDiff(options)}
                     onOpenCheckin={openCheckin}
@@ -2288,6 +2318,7 @@ export function App({
                                           <MapOverviewPane
                                             mapPath={activeTab.path}
                                             xml={activeTab.xml}
+                                            parsedMap={mapBuffers[activeTab.path]?.parsed ?? null}
                                             fileSet={fileSet}
                                             onUpdateRootTitle={updateMapRootTitle}
                                             onActivateRootMap={(p) => void selectRootMap(p)}

@@ -67,6 +67,18 @@ export function extractTitleFromCheck(
     : fallback;
 }
 
+/**
+ * P3: derive an editor tab title from a `tryParseDitaMap` result instead of parsing again.
+ * `ParsedDitaMap.title` collapses a missing `<title>` to the `'Untitled Map'` sentinel, which
+ * maps back to the caller's fallback (a map literally titled "Untitled Map" keeps its title).
+ */
+export function extractMapTitleFromTryParse(
+  result: { ok: true; parsed: { title: string } } | { ok: false },
+  fallback: string,
+): string {
+  return result.ok && result.parsed.title !== 'Untitled Map' ? result.parsed.title : fallback;
+}
+
 export function lineNumberToOffset(text: string, line: number): number {
   if (line <= 1) return 0;
   let current = 1;
@@ -99,6 +111,31 @@ onLocaleChange((locale) => memorySemanticIndex.setUiLocale(locale));
 export const storeRuntimeState = {
   overlayDebounceTimers: new Map<string, ReturnType<typeof setTimeout>>(),
   semanticsDebounceTimer: null as ReturnType<typeof setTimeout> | null,
+  /** P3: pending 250ms Map-closure reload (see `createStoreRuntime.scheduleMapTreeReload`). */
+  mapTreeReloadTimer: null as ReturnType<typeof setTimeout> | null,
+  /** P4: pending post-first-paint `refreshTopicIndices()` (generation-guarded). */
+  topicIndicesTimer: null as ReturnType<typeof setTimeout> | null,
+  /** P4: shared in-flight `refreshTopicIndices()` so concurrent callers fetch `/semantics/ids` once. */
+  topicIndicesInflight: null as Promise<void> | null,
+  /** P4: pending 2s background re-validation of reused Map buffers (dirty buffers protected). */
+  mapRevalidationTimer: null as ReturnType<typeof setTimeout> | null,
+  /**
+   * P4: boot key (`<rootDir>::<branch>`) of the last completed API boot. A Hub re-entry into
+   * the same manual/branch compares against it to reuse the in-memory Map closure.
+   */
+  lastBootKey: null as string | null,
+  /**
+   * P0: the in-flight `initWorkspace` run. React StrictMode (and a topic deep link racing the
+   * first paint) calls boot twice; both callers share one Promise instead of downloading and
+   * applying the workspace twice.
+   */
+  workspaceBoot: null as {
+    key: string;
+    generation: number;
+    promise: Promise<void>;
+  } | null,
+  /** P0: pending post-first-paint keyspace/diagnostics/topic-id load. */
+  bootRefreshTimer: null as ReturnType<typeof setTimeout> | null,
   workspaceGeneration: 0,
 };
 
@@ -115,6 +152,9 @@ export function cancelOverlayRefresh(filePath: string): void {
 
 export function cancelAllPendingRefreshes(): void {
   storeRuntimeState.workspaceGeneration += 1;
+  // P0: a workspace switch invalidates the in-flight boot too. Dropping it here lets a later
+  // `initWorkspace` for the same key start a fresh run instead of joining a stale Promise.
+  storeRuntimeState.workspaceBoot = null;
   for (const timer of storeRuntimeState.overlayDebounceTimers.values()) {
     clearTimeout(timer);
   }
@@ -122,6 +162,25 @@ export function cancelAllPendingRefreshes(): void {
   if (storeRuntimeState.semanticsDebounceTimer) {
     clearTimeout(storeRuntimeState.semanticsDebounceTimer);
     storeRuntimeState.semanticsDebounceTimer = null;
+  }
+  if (storeRuntimeState.mapTreeReloadTimer) {
+    clearTimeout(storeRuntimeState.mapTreeReloadTimer);
+    storeRuntimeState.mapTreeReloadTimer = null;
+  }
+  // P0: post-first-paint boot work belongs to the workspace being left.
+  if (storeRuntimeState.bootRefreshTimer) {
+    clearTimeout(storeRuntimeState.bootRefreshTimer);
+    storeRuntimeState.bootRefreshTimer = null;
+  }
+  // P4: a pending topic-index fetch or buffer re-validation belongs to the previous workspace.
+  if (storeRuntimeState.topicIndicesTimer) {
+    clearTimeout(storeRuntimeState.topicIndicesTimer);
+    storeRuntimeState.topicIndicesTimer = null;
+  }
+  storeRuntimeState.topicIndicesInflight = null;
+  if (storeRuntimeState.mapRevalidationTimer) {
+    clearTimeout(storeRuntimeState.mapRevalidationTimer);
+    storeRuntimeState.mapRevalidationTimer = null;
   }
 }
 

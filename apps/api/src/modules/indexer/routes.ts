@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { handleWorkspaceError } from '../files/routes.js';
+import { sendMaybeGzipJson } from '../compressed-json.js';
 import type { WorkspaceSemanticIndexer } from './semantic-indexer.js';
 import type { ManualContextResolver } from '../manuals/manual-context-resolver.js';
 import type { IdentityService } from '../identity/identity-service.js';
@@ -44,14 +45,26 @@ export function registerSemanticIndexerRoutes(
   };
 
   app.get('/api/semantics/context', async (req, reply) => {
-    const query = req.query as { rootMap?: string; ditaval?: string; branch?: string };
+    const query = req.query as {
+      rootMap?: string;
+      ditaval?: string;
+      branch?: string;
+      includeTopics?: string;
+    };
+    // P4: `includeTopics=0|false|no` first-paint requests skip the (large) topicIndices array.
+    const rawInclude = (query.includeTopics ?? '').toLowerCase();
+    const includeTopics = !(rawInclude === '0' || rawInclude === 'false' || rawInclude === 'no');
     try {
-      return await (await indexerFor(req)).getSemanticContext(
+      const context = await (await indexerFor(req)).getSemanticContext(
         query.rootMap ?? null,
         query.ditaval ?? null,
         query.branch,
         userIdFor(req),
+        { includeTopics },
       );
+      // P4: this payload reaches multi-MB sizes; gzip it when the client opts in.
+      sendMaybeGzipJson(reply, context);
+      return reply;
     } catch (err) {
       return handleWorkspaceError(err, req, reply);
     }

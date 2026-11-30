@@ -2,11 +2,15 @@ import {
   checkXmlWellFormed,
   classifyDitaFileKind,
   extractDitaDocumentTitleFromDocument,
+  tryParseDitaMap,
+  type XmlParseError,
   type TaskContentModelSetting,
 } from '@dita/core';
 import { setTaskContentModelSetting } from '../../../editor/structure-options';
+import { mapRefTargetsChanged } from '../../../map-tree/map-closure';
 import { t } from '../../../i18n/index.js';
 import {
+  extractMapTitleFromTryParse,
   extractTitleSafe,
   updateMemoryIndexFile,
   cancelOverlayRefresh,
@@ -123,13 +127,25 @@ export function createEditorSyncSlice(
       const activePath = state.activeTabPath;
       if (!activePath) return;
 
-      const check = checkXmlWellFormed(xml, { position: false });
       const active = state.openTabs.find((t) => t.path === activePath);
       const fallback = active?.fileName ?? activePath;
-      const nextTitle = check.ok
-        ? (extractDitaDocumentTitleFromDocument(check.parsed.document) ?? fallback)
-        : (active?.title ?? fallback);
       const isMap = active?.kind === 'ditamap';
+
+      // P3: maps go through one `tryParseDitaMap` that also produces the buffer's parsed
+      // cache; topics keep the plain well-formedness check.
+      const mapRes = isMap ? tryParseDitaMap(xml) : null;
+      const topicCheck = isMap ? null : checkXmlWellFormed(xml, { position: false });
+      const checkOk = mapRes ? mapRes.ok : topicCheck!.ok;
+      const xmlError: XmlParseError | null = mapRes
+        ? (mapRes.ok ? null : mapRes.error)
+        : (topicCheck!.ok ? null : topicCheck!.error);
+      // `ParsedDitaMap.title` collapses a missing `<title>` to the 'Untitled Map' sentinel;
+      // the editor tab keeps the pre-PIII fallback chain (fileName, then previous title).
+      const nextTitle = mapRes
+        ? extractMapTitleFromTryParse(mapRes, fallback)
+        : topicCheck!.ok
+          ? (extractDitaDocumentTitleFromDocument(topicCheck!.parsed.document) ?? fallback)
+          : (active?.title ?? fallback);
 
       set((s) => ({
         openTabs: s.openTabs.map((t) =>
@@ -138,17 +154,17 @@ export function createEditorSyncSlice(
                 ...t,
                 xml,
                 title: nextTitle,
-                xmlError: check.ok ? null : check.error,
-                switchBlockedReason: check.ok ? null : t.switchBlockedReason,
+                xmlError: checkOk ? null : xmlError,
+                switchBlockedReason: checkOk ? null : t.switchBlockedReason,
                 visualReloadToken:
-                  check.ok && t.mode === 'split'
+                  checkOk && t.mode === 'split'
                     ? t.visualReloadToken + 1
                     : t.visualReloadToken,
               }
             : t,
         ),
         topicTitles:
-          check.ok && active?.kind === 'topic'
+          checkOk && active?.kind === 'topic'
             ? { ...s.topicTitles, [activePath]: nextTitle }
             : s.topicTitles,
         mapBuffers:
@@ -158,18 +174,24 @@ export function createEditorSyncSlice(
                 [activePath]: {
                   ...s.mapBuffers[activePath]!,
                   xml,
-                  xmlError: check.ok ? null : check.error,
+                  xmlError: checkOk ? null : xmlError,
+                  parsed: mapRes?.ok ? mapRes.parsed : undefined,
                 },
               }
             : s.mapBuffers,
       }));
 
-      if (isMap && check.ok && get().activeRootMapPath) {
-        void runtime.loadMapTreeBuffers(get().activeRootMapPath!, false);
+      if (isMap && get().activeRootMapPath) {
+        // P3: only a changed `<mapref>` target set re-walks the closure, debounced 250ms —
+        // ordinary `topicref`/navtitle keystrokes no longer rebuild the whole tree.
+        const prevParsed = state.mapBuffers[activePath]?.parsed;
+        if (mapRefTargetsChanged(activePath, prevParsed, mapRes?.ok ? mapRes.parsed : undefined)) {
+          runtime.scheduleMapTreeReload(get().activeRootMapPath!, 250);
+        }
       }
 
       if (state.workspaceMode === 'memory') {
-        if ((isMap || active?.kind === 'ditaval') && check.ok) {
+        if ((isMap || active?.kind === 'ditaval') && checkOk) {
           runtime.scheduleSemanticsRefresh();
         } else if (active?.kind === 'topic') {
           runtime.scheduleOverlayRefresh(activePath, xml);
@@ -188,6 +210,8 @@ export function createEditorSyncSlice(
       const nextTitle = check.ok
         ? (extractDitaDocumentTitleFromDocument(check.parsed.document) ?? tab.fileName)
         : tab.title;
+      // P3: AI-patched map XML re-syncs the buffer's parsed cache with its own single parse.
+      const aiMapRes = state.mapBuffers[filePath] ? tryParseDitaMap(xml) : null;
       set((s) => ({
         openTabs: s.openTabs.map((t) =>
           t.path === filePath
@@ -218,7 +242,8 @@ export function createEditorSyncSlice(
                 [filePath]: {
                   ...s.mapBuffers[filePath]!,
                   xml,
-                  xmlError: check.ok ? null : check.error,
+                  xmlError: aiMapRes ? (aiMapRes.ok ? null : aiMapRes.error) : (check.ok ? null : check.error),
+                  parsed: aiMapRes?.ok ? aiMapRes.parsed : undefined,
                 },
               }
             : s.mapBuffers,

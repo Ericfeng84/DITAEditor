@@ -140,8 +140,19 @@ export interface EditorWorkbenchState {
   memoryFiles: Record<string, string>;
   memoryAssets: Record<string, string>;
   mapBuffers: Record<string, MapBufferState>;
+  /**
+   * P2: root map whose closure is currently being fetched (root buffer not painted yet).
+   * `null` when nothing is loading or the root already rendered.
+   */
+  loadingMapTreePath: string | null;
   diagnostics: WorkspaceDiagnostic[];
   loadingWorkspace: boolean;
+  /**
+   * P0: true once the workspace tree, root Map closure and first topic have been applied.
+   * Startup effects (Git identity/status, assignments, translation links) wait for this flag;
+   * keyspace context, diagnostics and topic ids are scheduled one paint later.
+   */
+  workspaceReady: boolean;
   savingPaths: string[];
 
   // Multi-tab editor
@@ -211,7 +222,17 @@ export interface EditorWorkbenchState {
   selectRootMap: (mapPath: string) => Promise<void>;
   selectDitaval: (ditavalPath: string | null) => Promise<void>;
   setDitavalDisplayMode: (mode: DitavalDisplayMode) => void;
-  refreshSemantics: () => Promise<void>;
+  refreshSemantics: (options?: {
+    includeTopics?: boolean;
+    /** P0: boot already resolved the active document's overlay from `openFileTab`. */
+    refreshActiveOverlay?: boolean;
+  }) => Promise<void>;
+  /**
+   * P4: fetch the workspace-wide topic-id index after first paint (`/api/semantics/ids`).
+   * Concurrent calls share one in-flight request; stale results (workspace switched while
+   * in flight) are discarded via the generation guard.
+   */
+  refreshTopicIndices: () => Promise<void>;
   refreshDocumentOverlay: (filePath: string, overrideXml?: string) => Promise<void>;
   refreshDiagnostics: () => Promise<void>;
   jumpToSemanticLocation: (

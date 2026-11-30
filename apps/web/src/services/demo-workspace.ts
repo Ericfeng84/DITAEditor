@@ -2,10 +2,9 @@ import {
   classifyDitaFileKind,
   createMapTemplate,
   DITA_SAMPLE_DOCUMENTS,
-  extractDitaDocumentTitle,
-  extractDitaTopicType,
-  parseDitaMap,
+  extractDitaDocumentSummary,
   parseDitaval,
+  tryParseDitaMap,
   type DitaFileKind,
   type DitaTopicTemplateType,
 } from '@dita/core';
@@ -291,16 +290,17 @@ export function buildSnapshotFromMemoryFiles(
     if (kind === 'ditamap') {
       stats.totalMaps++;
       if (content !== undefined) {
-        try {
-          const parsed = parseDitaMap(content);
+        // P3: a single parse instead of the old parse-only-on-throw pattern.
+        const mapRes = tryParseDitaMap(content);
+        if (mapRes.ok) {
           maps.push({
             path: filePath,
             name,
             kind,
-            title: parsed.title,
-            topicrefCount: parsed.nodes.length,
+            title: mapRes.parsed.title,
+            topicrefCount: mapRes.parsed.nodes.length,
           });
-        } catch {
+        } else {
           maps.push({
             path: filePath,
             name,
@@ -333,10 +333,10 @@ export function buildSnapshotFromMemoryFiles(
       }
     } else if (kind === 'topic' && content !== undefined) {
       stats.totalTopics++;
-      const title = extractDitaDocumentTitle(content);
-      if (title) topicTitles[filePath] = title;
-      const topicType = extractDitaTopicType(content);
-      if (topicType) topicTypes[filePath] = topicType;
+      // P3: one parse yields both title and root topic type.
+      const summary = extractDitaDocumentSummary(content);
+      if (summary.title) topicTitles[filePath] = summary.title;
+      if (summary.topicType) topicTypes[filePath] = summary.topicType;
     } else if (kind === 'image') {
       stats.totalImages++;
     }

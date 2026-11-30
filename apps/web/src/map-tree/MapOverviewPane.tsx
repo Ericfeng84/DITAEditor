@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useI18n } from '../i18n/index.js';
-import { parseDitaMap } from '@dita/core';
+import { tryParseDitaMap, type ParsedDitaMap } from '@dita/core';
 import { resolveMapTargetStatus } from './map-tree-utils';
 import {
   AlertTriangle,
@@ -15,6 +15,11 @@ import {
 export interface MapOverviewPaneProps {
   mapPath: string;
   xml: string;
+  /**
+   * P3: the store's parsed cache for this map (same bytes as `xml`). When provided it is
+   * used directly; otherwise the pane parses `xml` once itself.
+   */
+  parsedMap?: ParsedDitaMap | null;
   fileSet: ReadonlySet<string>;
   onUpdateRootTitle: (mapPath: string, title: string) => void;
   onActivateRootMap: (mapPath: string) => void;
@@ -36,6 +41,7 @@ export interface MapOverviewPaneProps {
 export function MapOverviewPane({
   mapPath,
   xml,
+  parsedMap = null,
   fileSet,
   onUpdateRootTitle,
   onActivateRootMap,
@@ -50,15 +56,14 @@ export function MapOverviewPane({
 }: MapOverviewPaneProps) {
   const { t } = useI18n();
   const parsed = useMemo(() => {
-    try {
-      return { ok: true as const, data: parseDitaMap(xml) };
-    } catch (err) {
-      return {
-        ok: false as const,
-        error: err instanceof Error ? err.message : String(err),
-      };
-    }
-  }, [xml]);
+    if (parsedMap) return { ok: true as const, data: parsedMap };
+    const res = tryParseDitaMap(xml);
+    if (res.ok) return { ok: true as const, data: res.parsed };
+    return {
+      ok: false as const,
+      error: res.error.message,
+    };
+  }, [xml, parsedMap]);
 
   if (!parsed.ok) {
     return (

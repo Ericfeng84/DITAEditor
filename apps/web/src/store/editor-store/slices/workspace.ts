@@ -3,17 +3,20 @@ import {
   classifyDitaFileKind,
   extractDitaDocumentTitle,
   findPmPosByDitaId,
+  tryParseDitaMap,
   xmlToPmDoc,
   type DitavalDisplayMode,
   type DocumentSemanticOverlay,
 } from '@dita/core';
 import { buildSnapshotFromMemoryFiles } from '../../../services/demo-workspace.js';
 import { t } from '../../../i18n/index.js';
+import { getActiveScope } from '../../../services/active-scope.js';
 import {
   createWorkspaceProject,
   fetchFileContent,
   fetchParsedDitaval,
   fetchSemanticContext,
+  fetchTopicIndices,
   fetchWorkspace,
   fetchWorkspaceDiagnostics,
   fetchWorkspaces,
@@ -32,6 +35,7 @@ import {
   extractTitleFromCheck,
   memorySemanticIndex,
   resetMemorySemanticIndex,
+  storeRuntimeState,
   syncMemorySemanticIndex,
 } from '../internals.js';
 import { selectActiveTab } from '../selectors.js';
@@ -52,52 +56,114 @@ export function createWorkspaceSlice(
         );
         return;
       }
-      set({ loadingWorkspace: true });
-      try {
-        const snapshot = await fetchWorkspace();
-        const fSet = runtime.applySnapshotToState(snapshot);
-        // The manual's default root map wins over the folder-top-level heuristic, so a manual
-        // authored under `maps/` (or with several submaps) reopens on the map its team picked.
-        const preferredMap =
-          options?.rootMapPath && fSet.has(options.rootMapPath) ? options.rootMapPath : null;
-        const firstMap =
-          preferredMap ??
-          snapshot.maps.find((m) => m.path.endsWith('.ditamap') && !m.path.includes('/'))?.path ??
-          snapshot.maps[0]?.path ??
-          null;
 
-        set({
-          workspaceMode: 'api',
-          mapBuffers: {},
-          openTabs: [],
-          activeTabPath: null,
-          activeRootMapPath: firstMap,
-          activeDitavalPath: null,
-          activeDitaval: null,
-          documentOverlays: {},
-          selectedMapNode: firstMap ? { mapPath: firstMap, elementPath: null } : null,
-          loadingWorkspace: false,
-          statusMessage: t('status.workspaceConnected', { name: snapshot.name, topics: snapshot.stats.totalTopics, maps: snapshot.stats.totalMaps }),
-        });
+      // P0: StrictMode invokes mount effects twice, and a deep link can race the first paint.
+      // Every caller for the same (scope, topic, default map) shares one in-flight boot; a
+      // genuinely different boot supersedes it through the workspace generation counter.
+      const scope = getActiveScope();
+      const bootKey = [
+        scope.manualId ?? '',
+        scope.branch ?? '',
+        options?.topicPath ?? '',
+        options?.rootMapPath ?? '',
+      ].join('\u0000');
+      const inFlight = storeRuntimeState.workspaceBoot;
+      if (inFlight && inFlight.key === bootKey) return inFlight.promise;
+      if (inFlight) cancelAllPendingRefreshes();
 
-        const requested = options?.topicPath && fSet.has(options.topicPath) ? options.topicPath : null;
-        if (firstMap) {
-          await runtime.loadMapTreeBuffers(firstMap, true);
-          const rootXml = get().mapBuffers[firstMap]?.xml ?? null;
-          const firstTopic =
-            requested ?? runtime.findFirstTopicInWorkspace(rootXml, firstMap, fSet);
-          if (firstTopic) {
-            await get().openFileTab(firstTopic);
+      set({ loadingWorkspace: true, workspaceReady: false });
+      const generation = storeRuntimeState.workspaceGeneration;
+
+      let promise!: Promise<void>;
+      promise = (async () => {
+        try {
+          const snapshot = await fetchWorkspace();
+          if (generation !== storeRuntimeState.workspaceGeneration) return;
+          const fSet = runtime.applySnapshotToState(snapshot);
+          // The manual's default root map wins over the folder-top-level heuristic, so a manual
+          // authored under `maps/` (or with several submaps) reopens on the map its team picked.
+          const preferredMap =
+            options?.rootMapPath && fSet.has(options.rootMapPath) ? options.rootMapPath : null;
+          const firstMap =
+            preferredMap ??
+            snapshot.maps.find((m) => m.path.endsWith('.ditamap') && !m.path.includes('/'))?.path ??
+            snapshot.maps[0]?.path ??
+            null;
+
+          // P4: re-entering the same manual/branch from the Hub reuses the in-memory Map
+          // closure instead of redownloading + reparsing everything. First entry, a different
+          // manual, a different branch, or any `adoptApiWorkspaceSnapshot` path must still
+          // start from an empty buffer map (branch switches clear via `reloadWorkspaceFromSnapshot`).
+          const previous = get();
+          const bufferBootKey = `${snapshot.rootDir}::${scope.branch ?? ''}`;
+          const canReuseBuffers =
+            previous.workspaceMode === 'api' &&
+            previous.workspaceRootDir === snapshot.rootDir &&
+            storeRuntimeState.lastBootKey === bufferBootKey;
+          const cachedBuffers = canReuseBuffers ? previous.mapBuffers : {};
+          const rootBufferCached =
+            firstMap !== null && Object.prototype.hasOwnProperty.call(cachedBuffers, firstMap);
+
+          set({
+            workspaceMode: 'api',
+            mapBuffers: cachedBuffers,
+            openTabs: [],
+            activeTabPath: null,
+            activeRootMapPath: firstMap,
+            activeDitavalPath: null,
+            activeDitaval: null,
+            documentOverlays: {},
+            selectedMapNode: firstMap ? { mapPath: firstMap, elementPath: null } : null,
+            loadingWorkspace: false,
+            statusMessage: t('status.workspaceConnected', { name: snapshot.name, topics: snapshot.stats.totalTopics, maps: snapshot.stats.totalMaps }),
+          });
+          storeRuntimeState.lastBootKey = bufferBootKey;
+
+          const requested = options?.topicPath && fSet.has(options.topicPath) ? options.topicPath : null;
+          if (firstMap) {
+            // Cached root buffer → soft load (zero network when the closure is complete);
+            // otherwise force, exactly like the first-entry path.
+            await runtime.loadMapTreeBuffers(firstMap, !rootBufferCached);
+            if (generation !== storeRuntimeState.workspaceGeneration) return;
+            if (rootBufferCached) runtime.scheduleMapRevalidation(firstMap);
+            const rootBuffer = get().mapBuffers[firstMap];
+            const firstTopic =
+              requested ??
+              runtime.findFirstTopicInWorkspace(
+                rootBuffer?.xml ?? null,
+                firstMap,
+                fSet,
+                rootBuffer?.parsed,
+              );
+            if (firstTopic) {
+              await get().openFileTab(firstTopic);
+              if (generation !== storeRuntimeState.workspaceGeneration) return;
+            }
+          } else {
+            const firstTopic = requested ?? runtime.findFirstTopicInWorkspace(null, null, fSet);
+            if (firstTopic) {
+              await get().openFileTab(firstTopic);
+              if (generation !== storeRuntimeState.workspaceGeneration) return;
+            }
           }
-        } else {
-          const firstTopic = requested ?? runtime.findFirstTopicInWorkspace(null, null, fSet);
-          if (firstTopic) await get().openFileTab(firstTopic);
+          // P0: the first screen is now complete (workspace tree, Map closure, first topic).
+          // Keyspace context, diagnostics and the topic-id index wait for the next paint, so
+          // they never compete with the Map bundle for the first network round-trips.
+          set({ workspaceReady: true });
+          runtime.scheduleBootRefresh();
+        } catch {
+          if (generation !== storeRuntimeState.workspaceGeneration) return;
+          runtime.activateMemoryFallback(t('status.apiMissing'));
+          set({ workspaceReady: true });
         }
-        await get().refreshSemantics();
-        await get().refreshDiagnostics();
-      } catch {
-        runtime.activateMemoryFallback(t('status.apiMissing'));
-      }
+      })().finally(() => {
+        if (storeRuntimeState.workspaceBoot?.promise === promise) {
+          storeRuntimeState.workspaceBoot = null;
+        }
+      });
+
+      storeRuntimeState.workspaceBoot = { key: bootKey, generation, promise };
+      return promise;
     },
 
     async refreshWorkspaceTree() {
@@ -145,10 +211,12 @@ export function createWorkspaceSlice(
         await runtime.loadMapTreeBuffers(nextRootMap, true);
         const preferred =
           previousActive && fSet.has(previousActive) ? previousActive : null;
+        const rootBuffer = get().mapBuffers[nextRootMap];
         const firstTopic = preferred ?? runtime.findFirstTopicInWorkspace(
-          get().mapBuffers[nextRootMap]?.xml ?? null,
+          rootBuffer?.xml ?? null,
           nextRootMap,
           fSet,
+          rootBuffer?.parsed,
         );
         if (firstTopic) await get().openFileTab(firstTopic);
       } else {
@@ -156,6 +224,9 @@ export function createWorkspaceSlice(
         if (firstTopic) await get().openFileTab(firstTopic);
       }
 
+      // A branch switch supersedes any in-flight boot; this snapshot is now the live workspace,
+      // so startup effects (Git/assignments) must stop waiting for the cancelled boot.
+      set({ workspaceReady: true });
       await get().refreshSemantics();
       await get().refreshDiagnostics();
     },
@@ -240,6 +311,8 @@ export function createWorkspaceSlice(
             }
             const buffer = nextBuffers[entry.path];
             if (buffer) {
+              // P3: keep the parsed cache in sync with the fresh bytes.
+              const mapRes = tryParseDitaMap(entry.content);
               nextBuffers = {
                 ...nextBuffers,
                 [entry.path]: {
@@ -248,7 +321,8 @@ export function createWorkspaceSlice(
                   baselineXml: entry.content,
                   undoStack: [],
                   redoStack: [],
-                  xmlError,
+                  xmlError: mapRes.ok ? null : mapRes.error,
+                  parsed: mapRes.ok ? mapRes.parsed : undefined,
                   contentHash: entry.contentHash,
                 },
               };
@@ -392,7 +466,13 @@ export function createWorkspaceSlice(
       });
       if (firstMap) {
         await runtime.loadMapTreeBuffers(firstMap, true);
-        const firstTopic = runtime.findFirstTopicInWorkspace(nextFiles[firstMap] ?? null, firstMap, fSet);
+        const rootBuffer = get().mapBuffers[firstMap];
+        const firstTopic = runtime.findFirstTopicInWorkspace(
+          nextFiles[firstMap] ?? null,
+          firstMap,
+          fSet,
+          rootBuffer?.parsed,
+        );
         if (firstTopic) await get().openFileTab(firstTopic);
       }
       await get().refreshSemantics();
@@ -472,7 +552,15 @@ export function createWorkspaceSlice(
       set({ ditavalDisplayMode: mode, statusMessage: labelMap[mode] });
     },
 
-    async refreshSemantics() {
+    /**
+     * P4: `options.includeTopics: false` fetches keyspace-only context (first paint) and
+     * clears `topicIndices` so a previous manual's index never lingers; the workspace-wide
+     * index is then filled by `refreshTopicIndices()` after first paint. Default (`true`)
+     * keeps the previous full-context behaviour for interactive refreshes.
+     */
+    async refreshSemantics(options) {
+      const includeTopics = options?.includeTopics !== false;
+      const refreshActiveOverlay = options?.refreshActiveOverlay !== false;
       const state = get();
       if (state.workspaceMode === 'memory') {
         syncMemorySemanticIndex(collectMemoryIndexFiles(state));
@@ -509,22 +597,59 @@ export function createWorkspaceSlice(
         const ctx = await fetchSemanticContext(
           state.activeRootMapPath,
           state.activeDitavalPath,
+          { includeTopics },
         );
         set({
           keyspace: ctx.keyspace,
-          topicIndices: ctx.topicIndices,
+          topicIndices: includeTopics ? ctx.topicIndices : [],
           profilingCatalog: ctx.profilingCatalog ?? EMPTY_PROFILING_CATALOG,
           workspaceDitavals: ctx.ditavals,
           activeDitaval: ctx.activeDitaval,
         });
 
         const activeTab = selectActiveTab(get());
-        if (activeTab && activeTab.kind === 'topic') {
+        if (refreshActiveOverlay && activeTab && activeTab.kind === 'topic') {
           await get().refreshDocumentOverlay(activeTab.path, activeTab.xml);
         }
       } catch {
         // Gracefully retain prior semantic context on transient API issues
       }
+    },
+
+    /**
+     * P4: fetch the workspace-wide topic-id index from `/api/semantics/ids` and store it.
+     * Concurrent calls share one in-flight promise (`storeRuntimeState.topicIndicesInflight`);
+     * a workspace switch bumps the generation, and results landing after the switch are
+     * discarded instead of polluting the new workspace's index.
+     */
+    async refreshTopicIndices() {
+      const state = get();
+      if (state.workspaceMode === 'memory') {
+        syncMemorySemanticIndex(collectMemoryIndexFiles(state));
+        set({ topicIndices: memorySemanticIndex.getAllTopicIndices() });
+        return;
+      }
+
+      const inflight = storeRuntimeState.topicIndicesInflight;
+      if (inflight) return inflight;
+
+      const generation = storeRuntimeState.workspaceGeneration;
+      const run = (async () => {
+        try {
+          const res = await fetchTopicIndices();
+          if (generation !== storeRuntimeState.workspaceGeneration) return;
+          set({ topicIndices: res.topics });
+        } catch {
+          // Retain the previous index on transient API issues.
+        }
+      })();
+      storeRuntimeState.topicIndicesInflight = run;
+      void run.finally(() => {
+        if (storeRuntimeState.topicIndicesInflight === run) {
+          storeRuntimeState.topicIndicesInflight = null;
+        }
+      });
+      return run;
     },
 
     async refreshDocumentOverlay(filePath, overrideXml) {

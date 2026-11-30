@@ -81,6 +81,8 @@ export const enStructure = {
   'mapTree.fixInSource': 'Fix in Source',
   'mapTree.empty': 'This map has no displayable outline nodes yet.',
   'mapTree.emptyHint': 'Use "Mount" above, or adjust the DITAVAL conditional filter.',
+  'mapTree.loading': 'Loading map…',
+  'mapTree.loadingHint': 'Fetching the map closure in a single request, please wait a moment.',
   'mapTree.footerHint': 'Drag nodes to re-level or move across submaps · Double-click to open a topic · Right-click for more actions',
 
   'mapNode.collapse': 'Collapse children',

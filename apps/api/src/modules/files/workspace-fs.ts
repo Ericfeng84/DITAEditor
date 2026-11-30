@@ -6,16 +6,15 @@ import {
   classifyDitaFileKind,
   createMapTemplate,
   createTopicTemplate,
-  extractDitaDocumentTitle,
-  extractDitaTopicType,
+  extractDitaDocumentSummary,
   findDomElementByPath,
   getNodeSourceRange,
   insertMapNode,
   normalizePosixPath,
-  parseDitaMap,
   parseDitaval,
   parseXml,
   resolveDitaHref,
+  tryParseDitaMap,
   type DitaFileKind,
   type DitaMapTemplateType,
   type DitaTopicTemplateType,
@@ -254,11 +253,14 @@ function isWithinRoot(realRoot: string, candidatePath: string): boolean {
 /**
  * Resolve a workspace-relative POSIX path strictly inside `rootDir`,
  * rejecting `..` traversals, absolute paths, null bytes, and symlink escapes.
+ *
+ * Callers that already hold the root's realpath (e.g. `WorkspaceManager`'s internal cache)
+ * can pass it via `options.realRoot` to avoid a repeated `fs.realpath(rootDir)` per call.
  */
 export async function resolveSafeWorkspacePath(
   rootDir: string,
   relPath: string,
-  options: { allowRoot?: boolean } = {},
+  options: { allowRoot?: boolean; realRoot?: string } = {},
 ): Promise<{ absPath: string; posixPath: string }> {
   if (relPath.includes('\0')) {
     throw new WorkspacePathError('Invalid path containing null bytes.');
@@ -276,7 +278,7 @@ export async function resolveSafeWorkspacePath(
   const normalized = normalizePosixPath(rawTrimmed);
   if (!normalized || normalized === '.') {
     if (options.allowRoot) {
-      const realRoot = await fs.realpath(rootDir);
+      const realRoot = options.realRoot ?? (await fs.realpath(rootDir));
       return { absPath: realRoot, posixPath: '' };
     }
     throw new WorkspacePathError('Workspace file path cannot be empty.');
@@ -286,7 +288,7 @@ export async function resolveSafeWorkspacePath(
     throw new WorkspacePathError(`Path "${relPath}" escapes the workspace root.`);
   }
 
-  const realRoot = await fs.realpath(rootDir);
+  const realRoot = options.realRoot ?? (await fs.realpath(rootDir));
   const absCandidate = path.resolve(realRoot, ...normalized.split('/'));
   if (!isWithinRoot(realRoot, absCandidate)) {
     throw new WorkspacePathError(`Path "${relPath}" escapes the workspace root.`);
@@ -351,6 +353,11 @@ export class WorkspaceManager {
   readonly importsRootDir: string;
   readonly registryPath: string;
   private activeRootDir: string;
+  /**
+   * P1: cached `fs.realpath(activeRootDir)` used by internal path-safety checks. `null`
+   * means "not computed yet". Never exposed — `getRootDir()` keeps the caller's spelling.
+   */
+  private activeRealRootDir: string | null = null;
   private projectRootDir: string;
   private callbacks: WorkspaceMutationCallbacks = {};
   private registryChain: Promise<void> = Promise.resolve();
@@ -379,6 +386,27 @@ export class WorkspaceManager {
     return this.activeRootDir;
   }
 
+  /**
+   * P1: internal realpath of the active root, resolved at most once per root binding and
+   * reused by `resolveSafePath` / `scanWorkspace` instead of paying `fs.realpath` on every
+   * file operation. A failed realpath falls back to the original spelling (the subsequent
+   * file operation then surfaces the real error), matching the pre-cache behaviour.
+   */
+  private async realActiveRootDir(): Promise<string> {
+    if (this.activeRealRootDir) return this.activeRealRootDir;
+    this.activeRealRootDir = await fs.realpath(this.activeRootDir).catch(() => this.activeRootDir);
+    return this.activeRealRootDir;
+  }
+
+  /** Path safety with the cached root realpath — mirrors `resolveSafeWorkspacePath()`. */
+  private async resolveSafePath(
+    relPath: string,
+    options: { allowRoot?: boolean } = {},
+  ): Promise<{ absPath: string; posixPath: string }> {
+    const realRoot = await this.realActiveRootDir();
+    return resolveSafeWorkspacePath(this.activeRootDir, relPath, { ...options, realRoot });
+  }
+
   /** The primary project checkout; branch worktrees share this identity. */
   getProjectRootDir(): string {
     return this.projectRootDir;
@@ -400,6 +428,7 @@ export class WorkspaceManager {
       throw new WorkspacePathError(`Branch worktree is not a directory: ${resolved}`);
     }
     this.activeRootDir = await fs.realpath(resolved);
+    this.activeRealRootDir = this.activeRootDir;
   }
 
   /**
@@ -414,8 +443,10 @@ export class WorkspaceManager {
       throw new WorkspaceNotFoundError(`Workspace directory does not exist: ${resolved}`);
     }
     // Keep the path spelling the caller registered (e.g. a macOS `/var` temp dir) instead of
-    // its realpath, so responses echo back exactly what was opened.
+    // its realpath, so responses echo back exactly what was opened. The realpath itself is
+    // only cached (lazily) for internal path-safety use.
     this.activeRootDir = resolved;
+    this.activeRealRootDir = null;
     this.projectRootDir = path.resolve(projectRootDir);
   }
 
@@ -436,6 +467,7 @@ export class WorkspaceManager {
     }
 
     this.activeRootDir = await fs.realpath(resolved);
+    this.activeRealRootDir = this.activeRootDir;
     this.projectRootDir = this.activeRootDir;
     await this.recordWorkspace(this.activeRootDir);
     await this.callbacks.onWorkspaceChanged?.(this.activeRootDir);
@@ -468,6 +500,7 @@ export class WorkspaceManager {
     }
 
     this.activeRootDir = await fs.realpath(destDir);
+    this.activeRealRootDir = this.activeRootDir;
     this.projectRootDir = this.activeRootDir;
     await this.recordWorkspace(this.activeRootDir, projectName);
     await this.callbacks.onWorkspaceChanged?.(this.activeRootDir);
@@ -713,6 +746,7 @@ export class WorkspaceManager {
 
     const realRoot = await fs.realpath(targetDir);
     this.activeRootDir = realRoot;
+    this.activeRealRootDir = realRoot;
     this.projectRootDir = realRoot;
     await this.recordWorkspace(realRoot, displayName);
     await this.callbacks.onWorkspaceChanged?.(realRoot);
@@ -784,7 +818,7 @@ export class WorkspaceManager {
   }
 
   async scanWorkspace(): Promise<WorkspaceSnapshot> {
-    const realRoot = await fs.realpath(this.activeRootDir);
+    const realRoot = await this.realActiveRootDir();
     const maps: WorkspaceMapSummary[] = [];
     const ditavals: WorkspaceDitavalSummary[] = [];
     const topicTitles: Record<string, string> = {};
@@ -831,41 +865,25 @@ export class WorkspaceManager {
         if (kind === 'ditamap') {
           stats.totalMaps++;
           const xml = await fs.readFile(entryAbs, 'utf8');
-          const check = checkXmlWellFormed(xml, { position: false });
-          if (!check.ok) {
+          // P3: one parse decides the summary (previously check + parse ran back-to-back).
+          const mapRes = tryParseDitaMap(xml);
+          if (!mapRes.ok) {
             maps.push({
               path: entryPosix,
               name: entry.name,
               kind,
               title: entry.name,
               topicrefCount: 0,
-              parseError: check.error,
+              parseError: mapRes.error,
             });
           } else {
-            try {
-              const parsed = parseDitaMap(xml);
-              maps.push({
-                path: entryPosix,
-                name: entry.name,
-                kind,
-                title: parsed.title,
-                topicrefCount: countMapTreeNodes(parsed.nodes),
-              });
-            } catch (err) {
-              maps.push({
-                path: entryPosix,
-                name: entry.name,
-                kind,
-                title: entry.name,
-                topicrefCount: 0,
-                parseError: {
-                  message: err instanceof Error ? err.message : String(err),
-                  line: 1,
-                  column: 1,
-                  offset: 0,
-                },
-              });
-            }
+            maps.push({
+              path: entryPosix,
+              name: entry.name,
+              kind,
+              title: mapRes.parsed.title,
+              topicrefCount: countMapTreeNodes(mapRes.parsed.nodes),
+            });
           }
         } else if (kind === 'ditaval') {
           const xml = await fs.readFile(entryAbs, 'utf8');
@@ -892,13 +910,13 @@ export class WorkspaceManager {
         } else if (kind === 'topic') {
           stats.totalTopics++;
           const xml = await fs.readFile(entryAbs, 'utf8');
-          const title = extractDitaDocumentTitle(xml);
-          if (title) {
-            topicTitles[entryPosix] = title;
+          // P3: one parse yields both title and root topic type.
+          const summary = extractDitaDocumentSummary(xml);
+          if (summary.title) {
+            topicTitles[entryPosix] = summary.title;
           }
-          const topicType = extractDitaTopicType(xml);
-          if (topicType) {
-            topicTypes[entryPosix] = topicType;
+          if (summary.topicType) {
+            topicTypes[entryPosix] = summary.topicType;
           }
         } else if (kind === 'image') {
           stats.totalImages++;
@@ -940,13 +958,44 @@ export class WorkspaceManager {
     };
   }
 
+  /**
+   * P4: workspace-relative POSIX paths from a single recursive `readdir` pass — no file
+   * content is read and nothing is parsed. The semantic indexer's cold start used to call
+   * `scanWorkspace()` (which reads and parses every map/topic/ditaval) and then read every
+   * DITA file again; this enumerator keeps the same ignore rules (`IGNORED_ENTRIES` + hidden
+   * entries) at a fraction of the cost. Ordering matches `scanWorkspace`'s stable sort so
+   * index construction is deterministic.
+   */
+  async listRelativeFiles(): Promise<string[]> {
+    const realRoot = await this.realActiveRootDir();
+    const out: string[] = [];
+    const walk = async (dirAbs: string, dirPosix: string): Promise<void> => {
+      const entries = await fs.readdir(dirAbs, { withFileTypes: true });
+      const visible = entries.filter(
+        (e) => !IGNORED_ENTRIES.has(e.name) && !e.name.startsWith('.'),
+      );
+      visible.sort((a, b) => a.name.localeCompare(b.name));
+      for (const entry of visible) {
+        const entryPosix = dirPosix ? `${dirPosix}/${entry.name}` : entry.name;
+        const entryAbs = path.join(dirAbs, entry.name);
+        if (entry.isDirectory()) {
+          await walk(entryAbs, entryPosix);
+        } else if (entry.isFile()) {
+          out.push(entryPosix);
+        }
+      }
+    };
+    await walk(realRoot, '');
+    return out;
+  }
+
   async fileExists(relPath: string): Promise<boolean> {
-    const safe = await resolveSafeWorkspacePath(this.activeRootDir, relPath);
+    const safe = await this.resolveSafePath(relPath);
     return existsSync(safe.absPath);
   }
 
   async readFile(relPath: string): Promise<FileContentResult> {
-    const safe = await resolveSafeWorkspacePath(this.activeRootDir, relPath);
+    const safe = await this.resolveSafePath(relPath);
     let stat;
     try {
       stat = await fs.stat(safe.absPath);
@@ -989,7 +1038,7 @@ export class WorkspaceManager {
     content: string,
     createDirs = true,
   ): Promise<FileContentResult> {
-    const safe = await resolveSafeWorkspacePath(this.activeRootDir, relPath);
+    const safe = await this.resolveSafePath(relPath);
     if (createDirs) {
       await fs.mkdir(path.dirname(safe.absPath), { recursive: true });
     }
@@ -1007,7 +1056,7 @@ export class WorkspaceManager {
     content?: string;
     overwrite?: boolean;
   }): Promise<FileContentResult> {
-    const safe = await resolveSafeWorkspacePath(this.activeRootDir, options.path);
+    const safe = await this.resolveSafePath(options.path);
     if (!options.overwrite && existsSync(safe.absPath)) {
       throw new WorkspaceConflictError(`File already exists: ${safe.posixPath}`);
     }
@@ -1044,14 +1093,14 @@ export class WorkspaceManager {
   }
 
   async mkdir(relPath: string): Promise<{ path: string }> {
-    const safe = await resolveSafeWorkspacePath(this.activeRootDir, relPath);
+    const safe = await this.resolveSafePath(relPath);
     await fs.mkdir(safe.absPath, { recursive: true });
     return { path: safe.posixPath };
   }
 
   async renamePath(fromPath: string, toPath: string): Promise<{ fromPath: string; toPath: string }> {
-    const safeFrom = await resolveSafeWorkspacePath(this.activeRootDir, fromPath);
-    const safeTo = await resolveSafeWorkspacePath(this.activeRootDir, toPath);
+    const safeFrom = await this.resolveSafePath(fromPath);
+    const safeTo = await this.resolveSafePath(toPath);
 
     if (!existsSync(safeFrom.absPath)) {
       throw new WorkspaceNotFoundError(`Source path not found: ${safeFrom.posixPath}`);
@@ -1067,7 +1116,7 @@ export class WorkspaceManager {
   }
 
   async deletePath(relPath: string): Promise<{ path: string }> {
-    const safe = await resolveSafeWorkspacePath(this.activeRootDir, relPath);
+    const safe = await this.resolveSafePath(relPath);
     if (!existsSync(safe.absPath)) {
       throw new WorkspaceNotFoundError(`Path not found: ${safe.posixPath}`);
     }
@@ -1082,7 +1131,7 @@ export class WorkspaceManager {
   }
 
   async readBinaryAsset(relPath: string): Promise<{ buffer: Buffer; posixPath: string; ext: string }> {
-    const safe = await resolveSafeWorkspacePath(this.activeRootDir, relPath);
+    const safe = await this.resolveSafePath(relPath);
     let stat;
     try {
       stat = await fs.stat(safe.absPath);
@@ -1195,15 +1244,13 @@ export class WorkspaceManager {
         return;
       }
 
-      let parsedMap;
-      try {
-        // Confirm well-formed and parse via @dita/core
-        parseXml(xml, { position: false });
-        parsedMap = parseDitaMap(xml);
-      } catch {
+      // P3: one parse replaces the old parseXml + parseDitaMap double parse.
+      const mapRes = tryParseDitaMap(xml);
+      if (!mapRes.ok) {
         activeStack.delete(mapPath);
         return;
       }
+      const parsedMap = mapRes.parsed;
 
       for (const ref of parsedMap.references) {
         if (ref.scope === 'external' || ref.scope === 'peer') continue;

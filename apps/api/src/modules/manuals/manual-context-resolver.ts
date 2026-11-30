@@ -1,4 +1,5 @@
-import { realpath, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyRequest } from 'fastify';
 import type { ManualRow } from '../../db/schema.js';
@@ -85,6 +86,15 @@ export class ManualContextResolver {
   private readonly defaultBranchByManual = new Map<string, string>();
   /** Phase 13: one in-flight creation per `(manual, branch)` so concurrent reads share it. */
   private readonly inflightSessions = new Map<string, Promise<ManualSession>>();
+  /**
+   * P1 fast path: branch → workDir, filled whenever a session is (re)created. A warm entry
+   * skips the `ensureWorktree` git probe entirely; `existsSync` guards against a worktree
+   * that was removed behind our back. Invalidated by `evictBranch` / `invalidateManual` /
+   * `setDefaultBranch` and the branch create/switch/delete routes.
+   */
+  private readonly workDirByBranch = new Map<string, string>();
+  /** P1 request-level memo: one resolve per HTTP request, never leaked across requests. */
+  private readonly requestMemo = new WeakMap<FastifyRequest, Promise<ManualSession>>();
   private activeManualId: string | null = null;
 
   constructor(options: ManualContextResolverOptions) {
@@ -110,10 +120,17 @@ export class ManualContextResolver {
   }
 
   async resolveRequest(request: FastifyRequest): Promise<ManualSession> {
+    // P1 request-level memo: `workspaceFor` / `overlayScopeFor` / `currentScope` /
+    // `authorizeWrite` all funnel through `sessionFor`, so the same request must resolve
+    // its manual context exactly once. The `WeakMap` entry dies with the request object.
+    const memoized = this.requestMemo.get(request);
+    if (memoized) return memoized;
     const manualId =
       firstHeader(request, 'x-dita-manual-id') ?? firstQuery(request, 'manualId');
     const branch = firstHeader(request, 'x-dita-branch') ?? firstQuery(request, 'branch');
-    return this.resolve(manualId, branch);
+    const promise = this.resolve(manualId, branch);
+    this.requestMemo.set(request, promise);
+    return promise;
   }
 
   async resolve(manualId?: string | null, branch?: string | null): Promise<ManualSession> {
@@ -129,13 +146,34 @@ export class ManualContextResolver {
       throw httpError(404, 'manuals.rootDirMissing', { path: manual.rootDir });
     }
 
+    // P1: a warm `(manual, branch)` session is served without any Git interaction —
+    // no `currentBranch` fallback, no `resolveWorkDir` / `ensureWorktree` probe.
+    const explicitBranch = typeof branch === 'string' ? branch.trim() : '';
+    if (explicitBranch) {
+      const warm = this.findWarmSession(manual.id, explicitBranch);
+      if (warm) return warm;
+    }
+
     // Phase 13 read/write boundary: resolving a session must never rewrite the process-wide
     // default branch, otherwise an explicit `?branch=` read would leak into header-less calls.
-    const fallbackBranch =
-      this.defaultBranchByManual.get(manual.id) ?? (await this.git.currentBranch(projectRootDir));
-    const targetBranch = (branch ?? fallbackBranch).trim() || fallbackBranch;
+    // P1: the fallback branch is computed lazily — only a header-less request pays for the
+    // `git currentBranch` probe, and a remembered default branch skips Git entirely.
+    let targetBranch = explicitBranch;
+    if (!targetBranch) {
+      targetBranch =
+        this.defaultBranchByManual.get(manual.id) ?? (await this.git.currentBranch(projectRootDir));
+    }
 
-    const workDir = await this.resolveWorkDir(projectRootDir, targetBranch);
+    const branchKey = `${manual.id}::${targetBranch}`;
+    // P1: a warm branch → workDir mapping skips the worktree probe; the cheap `existsSync`
+    // revalidates the directory before it is reused.
+    const cachedWorkDir = this.workDirByBranch.get(branchKey);
+    const workDir =
+      cachedWorkDir && existsSync(cachedWorkDir)
+        ? cachedWorkDir
+        : await this.resolveWorkDir(projectRootDir, targetBranch);
+    this.workDirByBranch.set(branchKey, workDir);
+
     const cacheKey = `${manual.id}::${workDir}`;
 
     // Re-insert to keep the Map ordered as an LRU (oldest first).
@@ -180,6 +218,12 @@ export class ManualContextResolver {
   /** Remembers the branch chosen by `POST /api/git/switch-branch` for header-less clients. */
   setDefaultBranch(manualId: string, branch: string): void {
     this.defaultBranchByManual.set(manualId, branch);
+    // P1: the default branch decides which workDir header-less requests land on. When it
+    // changes, the manual's old workDir hints (notably "primary checkout == project root")
+    // must not survive; sessions stay, only the hints are dropped and re-probed.
+    for (const key of this.workDirByBranch.keys()) {
+      if (key.startsWith(`${manualId}::`)) this.workDirByBranch.delete(key);
+    }
   }
 
   getDefaultBranch(manualId: string): string | null {
@@ -190,6 +234,9 @@ export class ManualContextResolver {
   invalidateManual(manualId: string): void {
     for (const [key, session] of this.sessions) {
       if (session.manualId === manualId) this.sessions.delete(key);
+    }
+    for (const key of this.workDirByBranch.keys()) {
+      if (key.startsWith(`${manualId}::`)) this.workDirByBranch.delete(key);
     }
     this.defaultBranchByManual.delete(manualId);
     if (this.activeManualId === manualId) this.activeManualId = null;
@@ -223,6 +270,30 @@ export class ManualContextResolver {
       }
     }
     this.inflightSessions.delete(`${manualId}::${branch}`);
+    this.workDirByBranch.delete(`${manualId}::${branch}`);
+  }
+
+  /**
+   * P1: warm `(manual, branch)` session lookup. Returns the session with its LRU position
+   * refreshed, or `null` so the caller re-resolves. A session whose `workDir` vanished from
+   * disk is dropped (together with its workDir hint) instead of being served.
+   */
+  private findWarmSession(manualId: string, branch: string): ManualSession | null {
+    for (const session of this.sessions.values()) {
+      if (session.manualId !== manualId || session.branch !== branch) continue;
+      if (!existsSync(session.workDir)) {
+        this.sessions.delete(`${session.manualId}::${session.workDir}`);
+        this.workDirByBranch.delete(`${session.manualId}::${session.branch}`);
+        return null;
+      }
+      // Re-insert to keep the Map ordered as an LRU (oldest first).
+      const cacheKey = `${manualId}::${session.workDir}`;
+      session.lastAccessedAt = Date.now();
+      this.sessions.delete(cacheKey);
+      this.sessions.set(cacheKey, session);
+      return session;
+    }
+    return null;
   }
 
   private async requireActiveManual(): Promise<ManualRow> {

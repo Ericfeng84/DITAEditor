@@ -7,10 +7,10 @@ import {
   DITA_TOPIC_ROOT_TAGS,
 } from '../model/dita-elements.js';
 import { getRawAttr, setRawAttr } from '../model/dita-rules.js';
-import { getNodeSourceRange, parseXml } from '../xml/parser.js';
+import { checkXmlWellFormed, getNodeSourceRange, parseXml } from '../xml/parser.js';
 import { serializeXml } from '../xml/serializer.js';
 import type { DitaTopicTemplateType } from '../templates/topic-templates.js';
-import type { ParsedXmlDocument, XmlAttributeEntry } from '../xml/types.js';
+import type { ParsedXmlDocument, XmlAttributeEntry, XmlParseError } from '../xml/types.js';
 import { findDomElementByPath } from '../prosemirror/helpers.js';
 
 const ELEMENT_NODE = 1;
@@ -356,11 +356,30 @@ export function parseDitaMap(xml: string): ParsedDitaMap {
       `Expected <map> root element, got <${root?.tagName ?? 'none'}>.`,
     );
   }
+  return parseDitaMapFromDocument(parsed.document, parsed.doctype);
+}
+
+/**
+ * Build a `ParsedDitaMap` from an already-parsed slimdom document.
+ *
+ * Callers that parsed the XML themselves (e.g. `tryParseDitaMap`) must reuse this so the
+ * same bytes are never parsed twice; `doctype` feeds `preservedMetaSummary.hasDoctype`.
+ */
+export function parseDitaMapFromDocument(
+  document: slimdom.Document,
+  doctype?: { name: string; publicId: string; systemId: string } | null,
+): ParsedDitaMap {
+  const root = document.documentElement;
+  if (!root || !DITA_MAP_ROOT_TAGS.has(root.tagName)) {
+    throw new Error(
+      `Expected <map> root element, got <${root?.tagName ?? 'none'}>.`,
+    );
+  }
 
   const kind: DitaMapKind = 'map';
   const rootAttrs = extractElementAttrs(root);
   const title =
-    extractDitaDocumentTitleFromDocument(parsed.document) ?? 'Untitled Map';
+    extractDitaDocumentTitleFromDocument(document) ?? 'Untitled Map';
 
   const references: DitaMapReferenceInfo[] = [];
   let hasReltable = false;
@@ -499,13 +518,72 @@ export function parseDitaMap(xml: string): ParsedDitaMap {
     rootAttrs,
     nodes,
     preservedMetaSummary: {
-      hasDoctype: Boolean(parsed.doctype),
+      hasDoctype: Boolean(doctype),
       commentCount,
       piCount,
       hasReltable,
       hasTopicmeta,
     },
     references,
+  };
+}
+
+export type TryParseDitaMapResult =
+  | { ok: true; parsed: ParsedDitaMap }
+  | { ok: false; error: XmlParseError };
+
+const NON_MAP_ROOT_ERROR_LINE = 1;
+
+/**
+ * Parse a `.ditamap` exactly once and return either its structured tree or a
+ * structured parse error. Non-`<map>` roots are reported as `ok: false` with the
+ * same message `parseDitaMap` throws, so callers never need a second parse to
+ * distinguish "malformed XML" from "not a map".
+ */
+export function tryParseDitaMap(xml: string): TryParseDitaMapResult {
+  const check = checkXmlWellFormed(xml, { position: true });
+  if (!check.ok) return { ok: false, error: check.error };
+  const root = check.parsed.document.documentElement;
+  if (!root || !DITA_MAP_ROOT_TAGS.has(root.tagName)) {
+    return {
+      ok: false,
+      error: {
+        message: `Expected <map> root element, got <${root?.tagName ?? 'none'}>.`,
+        line: NON_MAP_ROOT_ERROR_LINE,
+        column: NON_MAP_ROOT_ERROR_LINE,
+        offset: 0,
+      },
+    };
+  }
+  return {
+    ok: true,
+    parsed: parseDitaMapFromDocument(check.parsed.document, check.parsed.doctype),
+  };
+}
+
+/** Title + root topic type of a DITA document from a single parse. */
+export interface DitaDocumentSummary {
+  title: string | null;
+  topicType: DitaTopicTemplateType | null;
+  wellFormed: boolean;
+  error?: XmlParseError;
+}
+
+/**
+ * Extract a topic/map document's title and root topic type with one parse.
+ *
+ * `scanWorkspace` previously parsed every topic twice (`extractDitaDocumentTitle`
+ * + `extractDitaTopicType`); callers should use this instead.
+ */
+export function extractDitaDocumentSummary(xml: string): DitaDocumentSummary {
+  const check = checkXmlWellFormed(xml, { position: false });
+  if (!check.ok) {
+    return { title: null, topicType: null, wellFormed: false, error: check.error };
+  }
+  return {
+    title: extractDitaDocumentTitleFromDocument(check.parsed.document),
+    topicType: extractDitaTopicTypeFromDocument(check.parsed.document),
+    wellFormed: true,
   };
 }
 

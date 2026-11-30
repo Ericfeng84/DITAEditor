@@ -25,6 +25,8 @@ import {
   scanWorkspaceWithOverlay,
   type OverlayScope,
 } from './overlay-workspace.js';
+import { buildMapClosureBundle } from './map-closure.js';
+import { sendMaybeGzipJson } from '../compressed-json.js';
 
 async function resolveSafeWorkspacePathFor(workspace: WorkspaceManager, relPath: string) {
   return resolveSafeWorkspacePath(workspace.getRootDir(), relPath);
@@ -328,6 +330,28 @@ export function registerWorkspaceFileRoutes(
     }
   });
 
+  const mapClosureQuerySchema = z.object({ root: z.string().min(1) });
+
+  /**
+   * P2 — one-request Map closure bundle: every `<mapref>`-reachable map of `root`, read through
+   * the caller's Phase 13 overlay when drafts are wired. Strictly read-only: no worktree, no
+   * branch, no lock, no write to the shared `workDir`.
+   */
+  app.get('/api/files/maps', async (req, reply) => {
+    const parsed = mapClosureQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      return reply.status(400).send({ error: 'Missing required query parameter: root' });
+    }
+    try {
+      const ws = await workspaceFor(req);
+      const overlay = await overlayScopeFor(req);
+      const safeRoot = (await resolveSafeWorkspacePathFor(ws, parsed.data.root)).posixPath;
+      return await buildMapClosureBundle(ws, drafts ?? null, overlay, safeRoot);
+    } catch (err) {
+      return handleWorkspaceError(err, req, reply);
+    }
+  });
+
   app.get('/api/files/content', async (req, reply) => {
     const query = req.query as { path?: string };
     if (!query.path) {
@@ -594,7 +618,9 @@ export function registerWorkspaceFileRoutes(
       const diagnostics = activeIndexer
         ? await activeIndexer.collectDiagnostics(query.rootMap ?? null, query.branch, userId)
         : await ws.collectDiagnostics(query.rootMap, resolveRequestLocale(req));
-      return { diagnostics };
+      // P4: diagnostics cover the whole workspace and can be large; gzip when offered.
+      sendMaybeGzipJson(reply, { diagnostics });
+      return reply;
     } catch (err) {
       return handleWorkspaceError(err, req, reply);
     }

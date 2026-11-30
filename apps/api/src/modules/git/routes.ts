@@ -455,6 +455,12 @@ export function registerGitRoutes(app: FastifyInstance, options: GitRouteOptions
           identity.requireRole(scope.user, ['admin', 'writer']);
           await git.createBranch(scope.projectRootDir, branch);
         }
+        // P1: switching branches repoints the primary checkout at the target branch, so the
+        // previous branch's cached session / workDir hint (which may claim the project root)
+        // must be evicted before the new session is resolved.
+        if (scope.branch !== branch) {
+          evictBranchSession(scope, scope.branch);
+        }
         const session = await options.context.resolve(scope.manualId ?? null, branch);
         const explicit = (
           options.context as unknown as {
