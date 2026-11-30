@@ -107,6 +107,67 @@ describe('extractDataUriImages', () => {
     expect(result.images).toHaveLength(0);
     expect(result.markdown).toBe(markdown);
   });
+
+  it('handles alt text containing balanced brackets and escapes', () => {
+    const markdown = `![alt [with brackets\\] plus more]](data:image/png;base64,${PNG_BASE64})`;
+    const result = extractDataUriImages(markdown);
+
+    expect(result.images).toHaveLength(1);
+    expect(result.images[0]).toMatchObject({
+      fileName: 'img_001.png',
+      alt: 'alt [with brackets\\] plus more]',
+    });
+    expect(result.markdown).toBe(
+      '![alt [with brackets\\] plus more]](asset://img_001.png)',
+    );
+  });
+
+  it('keeps a title with escaped quotes and the asset reference', () => {
+    const markdown = `![shot](data:image/jpeg;base64,${PNG_BASE64} "quoted \\"title\\"")`;
+    const result = extractDataUriImages(markdown);
+
+    expect(result.images).toHaveLength(1);
+    expect(result.images[0]).toMatchObject({ fileName: 'img_001.jpg', alt: 'shot' });
+    expect(result.markdown).toBe('![shot](asset://img_001.jpg "quoted \\"title\\"")');
+  });
+
+  it('supports an angle-bracket data URI destination', () => {
+    const markdown = `![shot](<data:image/png;base64,${PNG_BASE64}>)`;
+    const result = extractDataUriImages(markdown);
+
+    expect(result.images).toHaveLength(1);
+    expect(result.images[0]).toMatchObject({ fileName: 'img_001.png' });
+    expect(result.markdown).toBe('![shot](asset://img_001.png)');
+  });
+
+  it('extracts BMP, TIFF, X-PNG and PJPEG data URIs with normalized extensions', () => {
+    const markdown = [
+      `![bmp](data:image/bmp;base64,${PNG_BASE64})`,
+      `![tiff](data:image/tif;base64,${PNG_BASE64})`,
+      `![xpng](data:image/x-png;base64,${PNG_BASE64})`,
+      `![pjpeg](data:image/pjpeg;base64,${PNG_BASE64})`,
+      `<img alt="msbmp" src="data:image/x-ms-bmp;base64,${PNG_BASE64}"/>`,
+    ].join('\n');
+    const result = extractDataUriImages(markdown);
+
+    expect(result.images.map((image) => image.fileName)).toEqual([
+      'img_001.bmp',
+      'img_002.tiff',
+      'img_003.png',
+      'img_004.jpg',
+      'img_005.bmp',
+    ]);
+    expect(result.images.map((image) => image.mimeType)).toEqual([
+      'image/bmp',
+      'image/tiff',
+      'image/png',
+      'image/jpg',
+      'image/bmp',
+    ]);
+    expect(result.markdown).toContain('![tiff](asset://img_002.tiff)');
+    expect(result.markdown).toContain('<img alt="msbmp" src="asset://img_005.bmp"/>');
+    expect(result.markdown).not.toContain('data:image');
+  });
 });
 
 describe('parseMarkdownOutline', () => {
@@ -157,6 +218,31 @@ describe('parseMarkdownOutline', () => {
       imageAssetIds: ['img_003.png'],
     });
     expect(sections.every((section) => section.charCount > 0)).toBe(true);
+  });
+
+  it('records asset references that parsers named themselves, not only img_NNN', () => {
+    const sections = parseMarkdownOutline(
+      [
+        '# Figures',
+        '',
+        '![figure](asset://pdf_p001_img001.png)',
+        '![shot](asset://img_004.png)',
+      ].join('\n'),
+    );
+
+    expect(sections.at(-1)!.imageAssetIds).toEqual(['pdf_p001_img001.png', 'img_004.png']);
+  });
+
+  it('only advances the img_NNN counter for img_<digits> assets', () => {
+    const { images } = extractDataUriImages(
+      [
+        '![figure](asset://pdf_p001_img001.png)',
+        `![inline](data:image/png;base64,${PNG_BASE64})`,
+      ].join('\n'),
+    );
+
+    expect(images[0]!.assetId).toBe('img_001');
+    expect(images[0]!.fileName).toBe('img_001.png');
   });
 
   it('returns a single section when there are no headings', () => {

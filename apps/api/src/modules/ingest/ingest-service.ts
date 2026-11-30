@@ -923,7 +923,11 @@ export class IngestService {
       .update(ingestJobs)
       .set({
         markdownPath,
-        assetsJson: JSON.stringify(parsed.assets),
+        // The disk files in `assetsDir` are the single source of truth; multi-MB base64 blobs
+        // must never be persisted into SQLite.
+        assetsJson: JSON.stringify(
+          parsed.assets.map(({ base64: _base64, ...metadata }) => metadata),
+        ),
         engineUsed: parsed.engine,
       })
       .where(eq(ingestJobs.id, jobId))
@@ -1135,6 +1139,7 @@ export class IngestService {
         availableAssetPaths,
         ...(baselineIndex ? { baselineIndex } : {}),
         ...(prepareStagingDir ? { prepareStagingDir } : {}),
+        assetsDir,
         language: options.language,
         callbacks,
       },

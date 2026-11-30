@@ -1878,9 +1878,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/i18n/messages/en/common.ts": {
-    "mtime": 1796023439.9688845,
-    "seen": 1796024430.3716989,
-    "ast_hash": "52313706951c1205975d6660264a2543",
+    "mtime": 1796024450.9252856,
+    "seen": 1796026530.513383,
+    "ast_hash": "e094f586aeeff1fd87444bb02cdc4d39",
     "semantic_hash": ""
   },
   "apps/web/src/i18n/messages/en/editor.ts": {
@@ -1914,9 +1914,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/i18n/messages/zh-CN/common.ts": {
-    "mtime": 1796023439.9688776,
-    "seen": 1796024430.371719,
-    "ast_hash": "3a49df0aee714c3f5c92c8ca2a308e1c",
+    "mtime": 1796024447.6840203,
+    "seen": 1796026530.5133939,
+    "ast_hash": "7ff8c2bc5ee2acdbca5eadbbd201bac4",
     "semantic_hash": ""
   },
   "apps/web/src/i18n/messages/zh-CN/editor.ts": {
@@ -2898,9 +2898,9 @@
     "semantic_hash": ""
   },
   "apps/api/src/modules/ingest/parsers/assets.ts": {
-    "mtime": 1795706683.2394834,
-    "seen": 1795707012.979033,
-    "ast_hash": "6d854ffa92244c1172c12868b7fc2480",
+    "mtime": 1796026730.7114446,
+    "seen": 1796026984.859267,
+    "ast_hash": "26bc4761d360de26ef5ffbf8cd4f01e7",
     "semantic_hash": ""
   },
   "apps/api/src/modules/ingest/parsers/command-runner.ts": {
@@ -2910,15 +2910,15 @@
     "semantic_hash": ""
   },
   "apps/api/src/modules/ingest/parsers/docling-parser.ts": {
-    "mtime": 1795706801.118931,
-    "seen": 1795707012.9790342,
-    "ast_hash": "e0c1528bc14ba0ed5d30ae6232b66aa5",
+    "mtime": 1796025627.4098024,
+    "seen": 1796026530.513154,
+    "ast_hash": "567d82a822570f1e68ee9ec254c044ff",
     "semantic_hash": ""
   },
   "apps/api/src/modules/ingest/parsers/markitdown-parser.ts": {
-    "mtime": 1795706711.4955525,
-    "seen": 1795707012.979035,
-    "ast_hash": "914b1b47d3f9260601f9bbda0e37f7de",
+    "mtime": 1796026698.1203823,
+    "seen": 1796026984.8592708,
+    "ast_hash": "40a11b2bd92bddba71db613fc28c2ac6",
     "semantic_hash": ""
   },
   "apps/api/src/modules/ingest/parsers/parser-router.ts": {
@@ -2952,9 +2952,9 @@
     "semantic_hash": ""
   },
   "packages/dita-core/src/ingest/markdown-outline.ts": {
-    "mtime": 1795706517.1885176,
-    "seen": 1795707012.9793,
-    "ast_hash": "eeac5da247a2db06280662977d6bedab",
+    "mtime": 1796026692.4624174,
+    "seen": 1796026984.859651,
+    "ast_hash": "361e3b33794c8dd4a469b84119b7f655",
     "semantic_hash": ""
   },
   "packages/dita-core/src/ingest/types.ts": {
@@ -2964,9 +2964,9 @@
     "semantic_hash": ""
   },
   "packages/dita-core/test/ingest.test.ts": {
-    "mtime": 1795764124.678326,
-    "seen": 1795764482.4226198,
-    "ast_hash": "08795c1000c0f96e208b09eb0830ede6",
+    "mtime": 1796026849.0469716,
+    "seen": 1796026984.859684,
+    "ast_hash": "8cbd284558a31c7ea866bc6086ab53e1",
     "semantic_hash": ""
   },
   "apps/api/src/modules/ingest/agent/index.ts": {
@@ -2982,21 +2982,21 @@
     "semantic_hash": ""
   },
   "apps/api/src/modules/ingest/agent/types.ts": {
-    "mtime": 1795725626.2604628,
-    "seen": 1795726283.822918,
-    "ast_hash": "829c29c52d091a9fe41945d7a83f3b60",
+    "mtime": 1796025599.4286342,
+    "seen": 1796026530.513145,
+    "ast_hash": "b9376c1b28019568663745ba30a7352e",
     "semantic_hash": ""
   },
   "apps/api/src/modules/ingest/agent/validator-repair-agent.ts": {
-    "mtime": 1795726421.8393066,
-    "seen": 1795726482.589,
-    "ast_hash": "9a7beb483a46a7309d855524ca1b1bea",
+    "mtime": 1796025984.6915643,
+    "seen": 1796026530.5131462,
+    "ast_hash": "336981a64bbac6bc1a9c60acb9f9a15c",
     "semantic_hash": ""
   },
   "apps/api/src/modules/ingest/agent/writer-agent.ts": {
-    "mtime": 1795725760.535064,
-    "seen": 1795726283.8229198,
-    "ast_hash": "4e9540b6520f4d46cbfd3e2f11fde070",
+    "mtime": 1796025619.2948248,
+    "seen": 1796026530.5131469,
+    "ast_hash": "ec40cf9630d63faf4918f06166593a8b",
     "semantic_hash": ""
   },
   "apps/api/src/modules/ingest/index.ts": {
@@ -3006,9 +3006,9 @@
     "semantic_hash": ""
   },
   "apps/api/src/modules/ingest/ingest-service.ts": {
-    "mtime": 1796022348.4780462,
-    "seen": 1796023103.944719,
-    "ast_hash": "175728bf493248b7b66cafda715317e2",
+    "mtime": 1796025599.4295843,
+    "seen": 1796026530.513149,
+    "ast_hash": "61f674269857fc6aa20efd6f3e5e640b",
     "semantic_hash": ""
   },
   "apps/api/src/modules/ingest/materializer.ts": {
@@ -3036,15 +3036,15 @@
     "semantic_hash": ""
   },
   "apps/web/src/i18n/messages/en/ingest.ts": {
-    "mtime": 1796023439.9694097,
-    "seen": 1796024430.371705,
-    "ast_hash": "1d20406f21e28f264c6dfc7ef078d90c",
+    "mtime": 1796025636.1034389,
+    "seen": 1796026530.513387,
+    "ast_hash": "60bd81ad3243507cbdbce9479a72f6cc",
     "semantic_hash": ""
   },
   "apps/web/src/i18n/messages/zh-CN/ingest.ts": {
-    "mtime": 1796023439.96946,
-    "seen": 1796024430.371725,
-    "ast_hash": "36c00e49ce6e54e95be37d4bf8e4c928",
+    "mtime": 1796025636.1032279,
+    "seen": 1796026530.513398,
+    "ast_hash": "c53f4c92800bf93f21137c6ee3cf14ac",
     "semantic_hash": ""
   },
   "apps/web/src/ingest/DocumentIngestDialog.tsx": {
@@ -3078,9 +3078,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/ingest/ParserSettingsTab.tsx": {
-    "mtime": 1795709160.747365,
-    "seen": 1795709615.123939,
-    "ast_hash": "635b4e6ea3d0b2f9a870a599ab160868",
+    "mtime": 1796025636.1028683,
+    "seen": 1796026530.5134048,
+    "ast_hash": "1c3a177a5118addac26ceba53348be63",
     "semantic_hash": ""
   },
   "apps/web/src/ingest/types.ts": {
@@ -3306,9 +3306,9 @@
     "semantic_hash": ""
   },
   "docs/README.md": {
-    "mtime": 1796018590.3515723,
-    "seen": 1796018645.4477901,
-    "ast_hash": "7ac6d8e8792d6cc49ee6495f51ae6f7a",
+    "mtime": 1796027219.4840455,
+    "seen": 1796027231.496585,
+    "ast_hash": "e5aa77bd02789408e55e98502842381b",
     "semantic_hash": ""
   },
   "docs/deploy/gcp-cloudrun.md": {
@@ -4407,6 +4407,24 @@
     "mtime": 1796023471.5396984,
     "seen": 1796024430.371868,
     "ast_hash": "d38e246407c4f161dadcc3b181ea4c12",
+    "semantic_hash": ""
+  },
+  "apps/api/src/modules/ingest/parsers/markitdown-media-helper.ts": {
+    "mtime": 1796026727.8400557,
+    "seen": 1796026984.8592699,
+    "ast_hash": "806d55c4b6e54f04982c326b98474bb7",
+    "semantic_hash": ""
+  },
+  "apps/api/test/ingest-markitdown-media.test.ts": {
+    "mtime": 1796026827.6027548,
+    "seen": 1796026984.859314,
+    "ast_hash": "f8856a70e6f751d49dee15000fbb9683",
+    "semantic_hash": ""
+  },
+  "docs/plans/phase19-markitdown-media-extraction.md": {
+    "mtime": 1796027217.8420584,
+    "seen": 1796027231.496622,
+    "ast_hash": "2f41fe0a6cb70afa7690ae836e047c4d",
     "semantic_hash": ""
   },
   "pnpm-lock.yaml": {

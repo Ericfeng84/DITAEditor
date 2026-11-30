@@ -90,7 +90,7 @@ export function ParserSettingsTab() {
   const [detection, setDetection] = useState<IngestParserRuntimeDetection | null>(null);
 
   const [defaultEngine, setDefaultEngine] = useState<IngestEngineChoice>('auto');
-  const [preferMarkitdownForOffice, setPreferMarkitdownForOffice] = useState(false);
+  const [preferMarkitdownForOffice, setPreferMarkitdownForOffice] = useState(true);
   const [timeoutMs, setTimeoutMs] = useState('180000');
   const [maxFileMb, setMaxFileMb] = useState('80');
   const [doclingMode, setDoclingMode] = useState<IngestDoclingMode>('auto');
@@ -102,7 +102,7 @@ export function ParserSettingsTab() {
   const [doclingTableMode, setDoclingTableMode] = useState<'fast' | 'accurate'>('accurate');
   const [markitdownEnabled, setMarkitdownEnabled] = useState(true);
   const [markitdownCliCommand, setMarkitdownCliCommand] = useState('');
-  const [markitdownKeepDataUris, setMarkitdownKeepDataUris] = useState(false);
+  const [markitdownKeepDataUris, setMarkitdownKeepDataUris] = useState(true);
 
   const hydrate = useCallback((next: IngestParserPublicConfig) => {
     setConfig(next);

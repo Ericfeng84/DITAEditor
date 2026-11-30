@@ -68,7 +68,8 @@ export const zhCNIngest = {
   'ingest.engine.doclingHint': 'PDF / 扫描件 / 图片，带 OCR 与表格结构',
   'ingest.engine.markitdown': 'MarkItDown',
   'ingest.engine.markitdownHint': 'Word / PowerPoint / Excel / HTML / EPUB',
-  'ingest.engine.markitdownPdfWarning': '扫描版 PDF 通常需要 Docling 的 OCR，MarkItDown 只能取到文本层。',
+  'ingest.engine.markitdownPdfWarning':
+    'Word 与文本型 PDF 的图片会被自动提取为任务资源并裁剪落盘；扫描版 PDF 仍建议改用 Docling 的 OCR。',
   'ingest.target.label': '导入目标',
   'ingest.target.newManual': '新建手册',
   'ingest.target.newManualHint': '生成独立的手册、地图与主题文件',
@@ -229,7 +230,8 @@ export const zhCNIngest = {
   'ingest.parser.markitdownEnabled': '启用 MarkItDown',
   'ingest.parser.markitdownCliCommand': 'MarkItDown CLI 命令',
   'ingest.parser.markitdownKeepDataUris': '保留内嵌图片（data URI）',
-  'ingest.parser.markitdownKeepDataUrisHint': '保留的图片会被拆成任务资源；关闭时直接丢弃。',
+  'ingest.parser.markitdownKeepDataUrisHint':
+    '从 Word / PDF 提取的真实图片会落盘为任务资源（Word 组合图、浮动图与 PDF 图表同样支持）；关闭时只保留文本。',
   'ingest.parser.test': '测试解析器',
   'ingest.parser.testing': '测试中…',
   'ingest.parser.testFailed': '测试失败：{message}',

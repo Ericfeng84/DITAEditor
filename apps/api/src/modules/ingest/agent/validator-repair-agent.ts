@@ -14,7 +14,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { AIMessage, HumanMessage, SystemMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import {
@@ -573,7 +573,7 @@ export async function validateAndRepairBatch(
         writeStagingFile(stagingDir, relativePath, content);
       };
       const writeAsset = (asset: ExtractedIngestAsset, relativePath: string): void => {
-        writeStagingAsset(stagingDir, asset, relativePath);
+        writeStagingAsset(stagingDir, asset, relativePath, input.assetsDir);
       };
       if (input.prepareStagingDir) {
         const stagingContext: StagingDirContext = {
@@ -1024,9 +1024,21 @@ function writeStagingFile(workDir: string, relativePath: string, content: string
   writeFileSync(target, content, 'utf8');
 }
 
-function writeStagingAsset(workDir: string, asset: ExtractedIngestAsset, relativePath: string): void {
+export function writeStagingAsset(
+  workDir: string,
+  asset: ExtractedIngestAsset,
+  relativePath: string,
+  assetsDir?: string,
+): void {
   const target = stagingPath(workDir, relativePath);
   mkdirSync(dirname(target), { recursive: true });
+  // Persisted asset metadata drops `base64` (SQLite size), so the materialised files in
+  // `assetsDir` are the primary source; the inline payload and `sourcePath` stay as fallbacks.
+  const diskPath = assetsDir ? join(assetsDir, basename(asset.fileName)) : undefined;
+  if (diskPath && existsSync(diskPath)) {
+    copyFileSync(diskPath, target);
+    return;
+  }
   if (asset.base64) {
     writeFileSync(target, Buffer.from(asset.base64, 'base64'));
     return;

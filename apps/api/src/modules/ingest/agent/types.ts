@@ -262,6 +262,12 @@ export interface ValidateBatchInput {
   maxLayer2Retries?: number;
   language?: string;
   availableAssetPaths?: ReadonlySet<string>;
+  /**
+   * Directory holding the materialised ingest assets (`stagingDir/assets`). Layer 2's staging
+   * copy prefers `<assetsDir>/<fileName>` so a persisted asset list without `base64` still
+   * validates with real files.
+   */
+  assetsDir?: string;
   callbacks?: IngestAgentCallbacks;
 }
 

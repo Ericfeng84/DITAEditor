@@ -70,7 +70,7 @@ export const enIngest = {
   'ingest.engine.markitdown': 'MarkItDown',
   'ingest.engine.markitdownHint': 'Word / PowerPoint / Excel / HTML / EPUB',
   'ingest.engine.markitdownPdfWarning':
-    'Scanned PDFs usually need Docling OCR; MarkItDown only extracts the text layer.',
+    'Word and text-based PDF images are extracted into job assets automatically; scanned PDFs still need Docling OCR.',
   'ingest.target.label': 'Target',
   'ingest.target.newManual': 'New manual',
   'ingest.target.newManualHint': 'Create a standalone manual, map and topic files',
@@ -236,7 +236,7 @@ export const enIngest = {
   'ingest.parser.markitdownCliCommand': 'MarkItDown CLI command',
   'ingest.parser.markitdownKeepDataUris': 'Keep embedded images (data URIs)',
   'ingest.parser.markitdownKeepDataUrisHint':
-    'Kept images are split into job assets; when off they are dropped.',
+    'Real Word/PDF images (grouped or floating Word pictures and PDF figures included) are saved as job assets; when off only text is kept.',
   'ingest.parser.test': 'Test parsers',
   'ingest.parser.testing': 'Testing…',
   'ingest.parser.testFailed': 'Test failed: {message}',

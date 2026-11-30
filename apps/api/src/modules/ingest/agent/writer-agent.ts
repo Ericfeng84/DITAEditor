@@ -295,6 +295,16 @@ export async function draftTopicWithAgent(
     language,
     assetPathById,
   });
+  for (const token of collectAssetTokens(slice.markdown)) {
+    const workspacePath = resolveAssetWorkspacePath(token, input.assets, assetPathById);
+    if (!workspacePath) continue;
+    const href = computeRelativeDitaHref(input.node.filePath, workspacePath);
+    if (!xml.includes(href)) {
+      warnings.push(
+        `${input.node.filePath} is missing the image referenced by its source Markdown: ${token} (expected href ${href}).`,
+      );
+    }
+  }
   recordWriterUsage(deps, ctx, input.node, config, {
     status: 'succeeded',
     durationMs: Date.now() - startedAt,
@@ -408,8 +418,25 @@ function buildWriterUserPrompt(
   if (input.node.navTitle) lines.push(`Navigation title: ${input.node.navTitle}`);
   if (input.node.summary) lines.push(`Planner summary: ${input.node.summary}`);
 
-  const imageLines = describeAssetMapping(input.node.filePath, input.assets, assetPathById);
-  lines.push('', 'Image mapping (use the right-hand href verbatim):', imageLines.length > 0 ? imageLines.join('\n') : '(no images in this topic)');
+  const requiredTokens = collectAssetTokens(markdown);
+  const imageLines = describeAssetMapping(
+    input.node.filePath,
+    input.assets,
+    assetPathById,
+    requiredTokens,
+  );
+  lines.push(
+    '',
+    'Image mapping (use the right-hand href verbatim):',
+    imageLines.length > 0 ? imageLines.join('\n') : '(no images in this topic)',
+  );
+  if (requiredTokens.size > 0) {
+    lines.push(
+      '',
+      'This topic MUST embed every image below — they come from the source Markdown slice:',
+      [...requiredTokens].sort().join(', '),
+    );
+  }
 
   const siblings = (input.siblingPaths ?? []).filter((path) => path !== input.node.filePath).slice(0, 20);
   if (siblings.length > 0) {
@@ -432,11 +459,38 @@ function buildWriterUserPrompt(
   return lines.join('\n');
 }
 
-/** `asset://img_001.png → ../images/img_001.png` lines for the writer prompt. */
+/** Every `asset://<fileName>` reference that appears in the topic's Markdown slice. */
+function collectAssetTokens(markdown: string): Set<string> {
+  const tokens = new Set<string>();
+  for (const match of markdown.matchAll(/asset:\/\/([A-Za-z0-9_.-]+)/g)) {
+    const token = match[1];
+    if (token) tokens.add(token);
+  }
+  return tokens;
+}
+
+/** Resolves an `asset://` file name (or bare id) to its workspace path, if known. */
+function resolveAssetWorkspacePath(
+  token: string,
+  assets: readonly ExtractedIngestAsset[] | undefined,
+  assetPathById: ReadonlyMap<string, string>,
+): string | undefined {
+  const byFileName = (assets ?? []).find((asset) => asset.fileName === token);
+  if (byFileName) return assetPathById.get(byFileName.assetId);
+  if (assetPathById.has(token)) return assetPathById.get(token);
+  const stem = token.replace(/\.[^.]+$/, '');
+  return assetPathById.get(stem);
+}
+
+/**
+ * `asset://img_001.png → ../images/img_001.png` lines for the writer prompt. Tokens the current
+ * topic's Markdown actually uses are flagged so the writer cannot silently drop them.
+ */
 function describeAssetMapping(
   topicFilePath: string,
   assets: readonly ExtractedIngestAsset[] | undefined,
   assetPathById: ReadonlyMap<string, string>,
+  requiredTokens: ReadonlySet<string> = new Set(),
 ): string[] {
   const lines: string[] = [];
   const byId = new Map<string, ExtractedIngestAsset>();
@@ -444,7 +498,13 @@ function describeAssetMapping(
   for (const [assetId, workspacePath] of assetPathById) {
     const asset = byId.get(assetId);
     const token = asset ? `asset://${asset.assetId}.${asset.extension}` : `asset://${assetId}`;
-    lines.push(`${token} → ${computeRelativeDitaHref(topicFilePath, workspacePath)}`);
+    const fileName = asset?.fileName ?? assetId;
+    const required = requiredTokens.has(fileName) || requiredTokens.has(assetId);
+    lines.push(
+      `${token} → ${computeRelativeDitaHref(topicFilePath, workspacePath)}${
+        required ? ' (REQUIRED: referenced by this topic)' : ''
+      }`,
+    );
   }
   return lines.sort();
 }

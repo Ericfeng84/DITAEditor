@@ -12,30 +12,68 @@
 
 import type { ExtractedDataUriImage, MarkdownSection } from './types.js';
 
-const SUPPORTED_IMAGE_SUBTYPES = '(?:png|jpe?g|gif|webp|svg\\+xml)';
+/**
+ * Image subtypes lifted out of data URIs. BMP/TIFF/X-PNG/PJPEG/AVIF are common in Word and PDF
+ * sources; the parser layer transcodes non-web formats to PNG before publishing.
+ */
+const SUPPORTED_IMAGE_SUBTYPES = new Set([
+  'png',
+  'jpeg',
+  'jpg',
+  'pjpeg',
+  'gif',
+  'webp',
+  'svg+xml',
+  'bmp',
+  'x-ms-bmp',
+  'tiff',
+  'tif',
+  'x-png',
+  'avif',
+]);
 
-/** Markdown `![alt](data:image/...;base64,...)` — lazy body stops at the first `)`. */
-const MD_DATA_URI_SOURCE =
-  '!\\[([^\\]]*)\\]\\(\\s*(data:image\\/(' +
-  SUPPORTED_IMAGE_SUBTYPES +
-  ');base64,([\\s\\S]*?))\\s*(?:(?:"[^"]*"|\'[^\']*\')\\s*)?\\)';
+/** Subtype alternation for the HTML `<img>` pattern (only HTML needs a regex). */
+const HTML_IMAGE_SUBTYPE_PATTERN =
+  'png|pjpeg|jpe?g|gif|webp|svg\\+xml|bmp|x-ms-bmp|tiff?|x-png|avif';
 
 /** HTML `<img ... src="data:image/...;base64,..." ...>` — replaces only the attribute value. */
 const HTML_DATA_URI_SOURCE =
   '(<img\\b[^>]*?\\bsrc\\s*=\\s*)(["\'])(data:image\\/(' +
-  SUPPORTED_IMAGE_SUBTYPES +
+  HTML_IMAGE_SUBTYPE_PATTERN +
   ');base64,([\\s\\S]*?))\\2';
 
 const MIME_EXTENSION: Record<string, string> = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
   'image/jpg': 'jpg',
+  'image/pjpeg': 'jpg',
   'image/gif': 'gif',
   'image/webp': 'webp',
   'image/svg+xml': 'svg',
+  'image/bmp': 'bmp',
+  'image/x-ms-bmp': 'bmp',
+  'image/tiff': 'tiff',
+  'image/tif': 'tiff',
+  'image/x-png': 'png',
+  'image/avif': 'avif',
 };
 
-const ASSET_REFERENCE_REGEX = /asset:\/\/(img_\d+\.[A-Za-z0-9]+)/g;
+/** Canonicalises synonymous subtypes before the MIME lookup. */
+function normalizeImageSubtype(subtype: string): string {
+  const lower = subtype.toLowerCase();
+  if (lower === 'x-png') return 'png';
+  if (lower === 'pjpeg') return 'jpg';
+  if (lower === 'x-ms-bmp') return 'bmp';
+  if (lower === 'tif') return 'tiff';
+  return lower;
+}
+
+/**
+ * Any `asset://` reference in a Markdown document. The name part is intentionally broader than
+ * `img_NNN.ext` because parsers may copy figures under their own names before the outline
+ * reaches them; `nextAssetIndex()` still only counts `img_<digits>` references.
+ */
+const ASSET_REFERENCE_REGEX = /asset:\/\/([A-Za-z0-9_.-]+)/g;
 
 function normalizeBase64(raw: string): string {
   return raw.replace(/\s+/g, '');
@@ -67,10 +105,204 @@ function nextAssetIndex(markdown: string): number {
   return max + 1;
 }
 
+/** One parsed inline Markdown image (`![alt](destination "title")`). */
+interface MarkdownImageSyntax {
+  start: number;
+  end: number;
+  alt: string;
+  destination: string;
+  /** Raw title including its surrounding quotes, or empty when absent. */
+  title: string;
+}
+
+const MARKDOWN_SPACE = /[ \t\r\n]/;
+
+/**
+ * Parses Markdown image syntax starting at `![` with a balanced-bracket alt scanner, an optional
+ * `<angle-bracket destination>` and an optional escaped-quote title. Returns `null` when the text
+ * at `start` is not a complete image.
+ */
+function parseMarkdownImageAt(markdown: string, start: number): MarkdownImageSyntax | null {
+  let index = start + 2;
+  let depth = 1;
+  let altEnd = -1;
+  while (index < markdown.length) {
+    const char = markdown[index]!;
+    if (char === '\\') {
+      index += 2;
+      continue;
+    }
+    if (char === '[') depth += 1;
+    else if (char === ']') {
+      depth -= 1;
+      if (depth === 0) {
+        altEnd = index;
+        break;
+      }
+    }
+    index += 1;
+  }
+  if (altEnd < 0) return null;
+  const alt = markdown.slice(start + 2, altEnd);
+
+  let cursor = altEnd + 1;
+  if (markdown[cursor] !== '(') return null;
+  cursor += 1;
+  while (cursor < markdown.length && MARKDOWN_SPACE.test(markdown[cursor]!)) cursor += 1;
+
+  let destination: string;
+  if (markdown[cursor] === '<') {
+    const destinationStart = cursor + 1;
+    cursor += 1;
+    while (cursor < markdown.length && markdown[cursor] !== '>') {
+      if (markdown[cursor] === '\\') cursor += 1;
+      cursor += 1;
+    }
+    if (cursor >= markdown.length) return null;
+    destination = markdown.slice(destinationStart, cursor);
+    cursor += 1;
+  } else {
+    const destinationStart = cursor;
+    const isDataUri = markdown.startsWith('data:', destinationStart);
+    while (cursor < markdown.length) {
+      const char = markdown[cursor]!;
+      if (char === ')') break;
+      if (MARKDOWN_SPACE.test(char)) {
+        // Only data URIs may carry whitespace (wrapped base64); a title starts a new token.
+        if (!isDataUri) break;
+        let lookahead = cursor;
+        while (lookahead < markdown.length && MARKDOWN_SPACE.test(markdown[lookahead]!)) {
+          lookahead += 1;
+        }
+        const next = markdown[lookahead];
+        if (next === ')' || next === '"' || next === "'") break;
+        cursor = lookahead;
+        continue;
+      }
+      cursor += 1;
+    }
+    destination = markdown.slice(destinationStart, cursor);
+  }
+
+  while (cursor < markdown.length && MARKDOWN_SPACE.test(markdown[cursor]!)) cursor += 1;
+  let title = '';
+  const opener = markdown[cursor];
+  if (opener === '"' || opener === "'" || opener === '(') {
+    const closer = opener === '(' ? ')' : opener;
+    const titleStart = cursor;
+    cursor += 1;
+    let closed = false;
+    while (cursor < markdown.length) {
+      const char = markdown[cursor]!;
+      if (char === '\\') {
+        cursor += 2;
+        continue;
+      }
+      if (char === closer) {
+        cursor += 1;
+        closed = true;
+        break;
+      }
+      cursor += 1;
+    }
+    if (!closed) return null;
+    title = markdown.slice(titleStart, cursor);
+    while (cursor < markdown.length && MARKDOWN_SPACE.test(markdown[cursor]!)) cursor += 1;
+  }
+
+  if (markdown[cursor] !== ')') return null;
+  return { start, end: cursor + 1, alt, destination, title };
+}
+
+interface ParsedDataUri {
+  subtype: string;
+  payload: string;
+}
+
+/** `data:image/<subtype>;base64,<payload>` → subtype/payload, or `null` when unsupported. */
+function parseDataUri(destination: string): ParsedDataUri | null {
+  const match = /^data:image\/([a-z0-9.+-]+);base64,([\s\S]*)$/i.exec(destination);
+  if (!match) return null;
+  const subtype = normalizeImageSubtype(match[1] ?? '');
+  if (!SUPPORTED_IMAGE_SUBTYPES.has(subtype)) return null;
+  return { subtype, payload: match[2] ?? '' };
+}
+
+type DataUriCandidate =
+  | {
+      kind: 'markdown';
+      start: number;
+      end: number;
+      alt: string;
+      title: string;
+      subtype: string;
+      payload: string;
+    }
+  | {
+      kind: 'html';
+      start: number;
+      end: number;
+      prefix: string;
+      quote: string;
+      alt: string;
+      subtype: string;
+      payload: string;
+    };
+
+function collectDataUriCandidates(markdown: string): DataUriCandidate[] {
+  const candidates: DataUriCandidate[] = [];
+
+  let searchFrom = 0;
+  for (;;) {
+    const start = markdown.indexOf('![', searchFrom);
+    if (start < 0) break;
+    const parsed = parseMarkdownImageAt(markdown, start);
+    if (!parsed) {
+      searchFrom = start + 2;
+      continue;
+    }
+    const data = parseDataUri(parsed.destination);
+    if (data) {
+      candidates.push({
+        kind: 'markdown',
+        start: parsed.start,
+        end: parsed.end,
+        alt: parsed.alt,
+        title: parsed.title,
+        subtype: data.subtype,
+        payload: data.payload,
+      });
+    }
+    searchFrom = parsed.end;
+  }
+
+  const htmlRegex = new RegExp(HTML_DATA_URI_SOURCE, 'gi');
+  let htmlMatch: RegExpExecArray | null;
+  while ((htmlMatch = htmlRegex.exec(markdown)) !== null) {
+    const raw = htmlMatch[0];
+    const subtype = normalizeImageSubtype(htmlMatch[4] ?? '');
+    if (!SUPPORTED_IMAGE_SUBTYPES.has(subtype)) continue;
+    const altMatch = /\balt\s*=\s*(["'])([\s\S]*?)\1/i.exec(raw);
+    candidates.push({
+      kind: 'html',
+      start: htmlMatch.index,
+      end: htmlMatch.index + raw.length,
+      prefix: htmlMatch[1] ?? '',
+      quote: htmlMatch[2] ?? '"',
+      alt: altMatch?.[2] ?? '',
+      subtype,
+      payload: htmlMatch[5] ?? '',
+    });
+  }
+
+  return candidates.sort((left, right) => left.start - right.start);
+}
+
 /**
  * Extract every supported `data:image/*;base64` payload from Markdown or HTML `<img>` markup,
  * save it as `img_NNN.<ext>`, and rewrite the reference to the lightweight `asset://` scheme.
- * Alt text is preserved in Markdown; HTML keeps the surrounding tag and attributes untouched.
+ * Alt text (including nested brackets/escapes) and titles are preserved in Markdown; HTML keeps
+ * the surrounding tag and attributes untouched.
  */
 export function extractDataUriImages(markdown: string): {
   markdown: string;
@@ -81,15 +313,12 @@ export function extractDataUriImages(markdown: string): {
   let cursor = 0;
   let output = '';
 
-  const mdRegex = new RegExp(MD_DATA_URI_SOURCE, 'gi');
-  const htmlRegex = new RegExp(HTML_DATA_URI_SOURCE, 'gi');
-
   const register = (
     subtype: string,
     payload: string,
     alt: string,
   ): { assetId: string; fileName: string; extension: string; mimeType: string } | null => {
-    const mimeType = `image/${subtype.toLowerCase()}`;
+    const mimeType = `image/${subtype}`;
     const extension = MIME_EXTENSION[mimeType];
     if (!extension) return null;
     const base64 = normalizeBase64(payload);
@@ -109,48 +338,18 @@ export function extractDataUriImages(markdown: string): {
     return { assetId, fileName, extension, mimeType };
   };
 
-  for (;;) {
-    mdRegex.lastIndex = cursor;
-    htmlRegex.lastIndex = cursor;
-    const mdMatch = mdRegex.exec(markdown);
-    const htmlMatch = htmlRegex.exec(markdown);
-
-    const useHtml =
-      htmlMatch !== null && (mdMatch === null || htmlMatch.index < mdMatch.index);
-    const match = useHtml ? htmlMatch : mdMatch;
-    if (!match) break;
-
-    if (useHtml) {
-      const prefix = match[1] ?? '';
-      const quote = match[2] ?? '"';
-      const subtype = match[4] ?? '';
-      const payload = match[5] ?? '';
-      const altMatch = /\balt\s*=\s*(["'])([\s\S]*?)\1/i.exec(match[0]);
-      const asset = register(subtype, payload, altMatch?.[2] ?? '');
-      if (!asset) {
-        // Unsupported/unusable payload: leave it verbatim and keep scanning after this match.
-        output += markdown.slice(cursor, match.index + match[0].length);
-        cursor = match.index + match[0].length;
-        continue;
-      }
-      output += markdown.slice(cursor, match.index);
-      output += `${prefix}${quote}asset://${asset.fileName}${quote}`;
-      cursor = match.index + match[0].length;
-      continue;
+  for (const candidate of collectDataUriCandidates(markdown)) {
+    if (candidate.start < cursor) continue;
+    const asset = register(candidate.subtype, candidate.payload, candidate.alt);
+    if (!asset) continue;
+    output += markdown.slice(cursor, candidate.start);
+    if (candidate.kind === 'html') {
+      output += `${candidate.prefix}${candidate.quote}asset://${asset.fileName}${candidate.quote}`;
+    } else {
+      const title = candidate.title ? ` ${candidate.title}` : '';
+      output += `![${candidate.alt}](asset://${asset.fileName}${title})`;
     }
-
-    const alt = match[1] ?? '';
-    const subtype = match[3] ?? '';
-    const payload = match[4] ?? '';
-    const asset = register(subtype, payload, alt);
-    if (!asset) {
-      output += markdown.slice(cursor, match.index + match[0].length);
-      cursor = match.index + match[0].length;
-      continue;
-    }
-    output += markdown.slice(cursor, match.index);
-    output += `![${alt}](asset://${asset.fileName})`;
-    cursor = match.index + match[0].length;
+    cursor = candidate.end;
   }
 
   output += markdown.slice(cursor);

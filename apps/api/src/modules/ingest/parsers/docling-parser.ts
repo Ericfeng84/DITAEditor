@@ -255,11 +255,12 @@ export async function parseWithDoclingCli(input: ParseDocumentInput): Promise<Pa
     throw new IngestParseError('parse-failed', 'Docling CLI produced no Markdown output.');
   }
   const rawMarkdown = await readTextFile(markdownPath);
-  const { markdown, assets } = await materializeMarkdownAssets(rawMarkdown, input.assetsDir, [
+  const materialized = await materializeMarkdownAssets(rawMarkdown, input.assetsDir, [
     input.outputDir,
   ]);
+  const { markdown, assets } = materialized;
 
-  const warnings: string[] = [];
+  const warnings: string[] = [...materialized.warnings];
   if (!markdown.trim()) warnings.push('Docling CLI produced an empty Markdown document.');
   return { markdown, engine: 'docling-cli', assets, warnings };
 }
