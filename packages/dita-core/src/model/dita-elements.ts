@@ -363,6 +363,7 @@ export const MODELED_INLINE_TAGS: ReadonlyMap<string, string> = new Map([
   ['proptype', 'dita_proptype'],
   ['propvalue', 'dita_propvalue'],
   ['propdesc', 'dita_propdesc'],
+  ['alt', 'dita_alt'],
 ]);
 
 /**
@@ -465,6 +466,7 @@ export const PM_NODE_TO_DITA_TAG: ReadonlyMap<string, string> = new Map([
   ['dita_xref', 'xref'],
   ['dita_fn', 'fn'],
   ['dita_image_inline', 'image'],
+  ['dita_alt', 'alt'],
   ['dita_cmdname', 'cmdname'],
   ['dita_parmname', 'parmname'],
   ['dita_userinput', 'userinput'],
@@ -498,4 +500,18 @@ export function isBlockElementName(tagName: string): boolean {
 
 export function isInlineElementName(tagName: string): boolean {
   return DITA_INLINE_TAGS.has(tagName);
+}
+
+/**
+ * Whether an `<image>` element should be treated as a block-level figure:
+ * explicit `placement="break"` is always block, `placement="inline"` is never block,
+ * and a missing placement is block only as a direct child of `<fig>` / `<figgroup>`.
+ */
+export function isBlockImageElement(
+  placement: string | null | undefined,
+  parentTagName?: string | null,
+): boolean {
+  if (placement === 'break') return true;
+  if (placement === 'inline') return false;
+  return parentTagName === 'fig' || parentTagName === 'figgroup';
 }

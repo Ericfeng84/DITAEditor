@@ -39,7 +39,7 @@ export function createInMemoryDemoWorkspace(): InMemoryDemoWorkspace {
 
   const conceptXml = sampleConcept.xml.replace(
     '<note type="tip">',
-    '<fig id="fig_demo_arch"><title>工作台架构概览</title><image href="../images/architecture.svg" placement="break" alt="DITAEditor 架构示意图"/></fig>\n      <note type="tip">',
+    '<fig id="fig_demo_arch"><title>工作台架构概览</title><image href="../images/architecture.svg" placement="break"><alt>DITAEditor 架构示意图</alt></image></fig>\n      <note type="tip">',
   );
 
   const rootMapXml = [

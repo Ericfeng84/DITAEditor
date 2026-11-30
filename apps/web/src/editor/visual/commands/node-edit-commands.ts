@@ -10,6 +10,8 @@ import {
   getPmChildTags,
   getPmNodeRawAttrs,
   getPmNodeTagName,
+  getRawAttr,
+  removeRawAttr,
   setRawAttr,
 } from '@dita/core';
 import { resolveTaskModelForDocument } from '../../structure-options';
@@ -24,7 +26,15 @@ import {
   planBlockMove,
 } from '../block-transforms';
 import { DITA_DECORATIONS_KEY } from '../decorations/types.js';
-import { makeNode } from './node-helpers.js';
+import {
+  EMPTY_ATTRS,
+  isImagePmNode,
+  makeNode,
+  selectNodeTarget,
+  textNode,
+} from './node-helpers.js';
+import type { Node as PMNode } from 'prosemirror-model';
+import { Fragment } from 'prosemirror-model';
 /**
  * Guard Backspace so structural anchors (`<title>` of topic root, root element, body) are never accidentally destroyed.
  */
@@ -43,6 +53,32 @@ export const handleDitaBackspace: Command = (state, dispatch) => {
     $from.depth === 2
   ) {
     return true; // consume safely
+  }
+
+  // Empty `<alt>` inside an image -> delete it and select the image, never leaving a caret
+  // inside bare `<image>` (illegal DITA text position).
+  if (parent.type.name === 'dita_alt' && parent.content.size === 0 && $from.depth >= 2) {
+    if (!dispatch) return true;
+    const altStart = $from.before($from.depth);
+    const altEnd = $from.after($from.depth);
+    const tr = state.tr.delete(altStart, altEnd);
+    const imageDepth = $from.depth - 1;
+    if (isImagePmNode($from.node(imageDepth))) {
+      tr.setSelection(NodeSelection.create(tr.doc, $from.before(imageDepth)));
+    } else {
+      tr.setSelection(TextSelection.create(tr.doc, Math.min(altStart, tr.doc.content.size)));
+    }
+    dispatch(tr.scrollIntoView());
+    return true;
+  }
+
+  // Cursor directly inside an image node at offset 0 -> select the image so `joinBackward`
+  // cannot merge it into the previous paragraph / title.
+  if (isImagePmNode(parent) && $from.parentOffset === 0) {
+    if (!dispatch) return true;
+    const tr = state.tr.setSelection(NodeSelection.create(state.doc, $from.before($from.depth)));
+    dispatch(tr.scrollIntoView());
+    return true;
   }
 
   // Inside an empty inline node (e.g. empty <b></b> or <codeph></codeph>) -> unwrap cleanly
@@ -110,6 +146,95 @@ export function updateNodeRawAttr(
     if (!dispatch) return true;
     const tr = state.tr.setNodeMarkup(nodePos, undefined, nextAttrs);
     dispatch(tr);
+    return true;
+  };
+}
+
+export interface ImageUpdatePayload {
+  href?: string;
+  keyref?: string;
+  alt?: string;
+}
+
+/** Whether this direct child of an `<image>` node represents the alternative-text element. */
+function isAltChildNode(node: PMNode): boolean {
+  return (
+    node.type.name === 'dita_alt' ||
+    (node.type.name === 'unknown_inline' && node.attrs.tagName === 'alt')
+  );
+}
+
+/**
+ * Update an `<image>` node's `href` / `keyref` / `<alt>` in ONE transaction (single-step undo).
+ * Never touches `@placement` or any other attribute; always removes the deprecated `@alt`
+ * attribute (migration on edit only). Existing `<alt>` inline markup is preserved when the
+ * new text equals the current text; comments, PIs and `<longdescref>` keep their order.
+ */
+export function updateImageNode(nodePos: number, payload: ImageUpdatePayload): Command {
+  return (state, dispatch) => {
+    const node = state.doc.nodeAt(nodePos);
+    if (!node || getPmNodeTagName(node) !== 'image') return false;
+    if (!isImagePmNode(node)) return false;
+
+    const currentRaw = getPmNodeRawAttrs(node);
+    const legacyAlt = getRawAttr(currentRaw, 'alt')?.trim() ?? '';
+    let nextRaw = currentRaw;
+    if (payload.href !== undefined) {
+      const href = payload.href.trim();
+      nextRaw = setRawAttr(nextRaw, 'href', href.length > 0 ? href : null);
+    }
+    if (payload.keyref !== undefined) {
+      const keyref = payload.keyref.trim();
+      nextRaw = setRawAttr(nextRaw, 'keyref', keyref.length > 0 ? keyref : null);
+    }
+    nextRaw = removeRawAttr(nextRaw, 'alt');
+
+    const children: PMNode[] = [];
+    let altChildIndex = -1;
+    node.forEach((child) => {
+      if (child.isText && (child.text ?? '').trim().length === 0) return;
+      if (isAltChildNode(child)) {
+        altChildIndex = children.length;
+      }
+      children.push(child);
+    });
+    const altChild = altChildIndex >= 0 ? (children[altChildIndex] ?? null) : null;
+
+    if (payload.alt !== undefined) {
+      const nextAlt = payload.alt.trim();
+      if (nextAlt.length === 0) {
+        if (altChildIndex >= 0) {
+          children.splice(altChildIndex, 1);
+        }
+      } else if (altChild && altChild.textContent === nextAlt) {
+        // Keep the existing <alt> (and its inline markup) untouched.
+      } else {
+        const replacement = makeNode(
+          'dita_alt',
+          altChild ? getPmNodeRawAttrs(altChild) : EMPTY_ATTRS,
+          [textNode(nextAlt)],
+        );
+        if (altChildIndex >= 0) {
+          children[altChildIndex] = replacement;
+        } else {
+          // DITA `image.content = (alt?, longdescref?)`: a new <alt> comes first.
+          children.unshift(replacement);
+        }
+      }
+    } else if (!altChild && legacyAlt.length > 0) {
+      // Editing href/keyref still migrates the deprecated @alt instead of dropping it.
+      children.unshift(makeNode('dita_alt', EMPTY_ATTRS, [textNode(legacyAlt)]));
+    }
+
+    if (!dispatch) return true;
+    const nextNode = node.type.create(
+      { ...node.attrs, rawAttrs: nextRaw },
+      Fragment.fromArray(children),
+      node.marks,
+    );
+    const tr = state.tr.replaceWith(nodePos, nodePos + node.nodeSize, nextNode);
+    tr.setSelection(NodeSelection.create(tr.doc, nodePos));
+    dispatch(tr.scrollIntoView());
     return true;
   };
 }
@@ -198,7 +323,7 @@ export function moveDitaNodeSibling(nodePos: number, direction: 'up' | 'down'): 
 
     const tr = state.tr.replaceWith(offset, rangeEnd, [second, first]);
     const newPos = direction === 'up' ? offset : offset + second.nodeSize;
-    tr.setSelection(Selection.near(tr.doc.resolve(newPos + 1), 1));
+    selectNodeTarget(tr, newPos, node);
     dispatch(tr.scrollIntoView());
     return true;
   };
@@ -239,7 +364,7 @@ export function duplicateDitaBlockAtPos(nodePos: number): Command {
     if (!dispatch) return true;
     const insertAt = nodePos + node.nodeSize;
     const tr = state.tr.insert(insertAt, node);
-    tr.setSelection(Selection.near(tr.doc.resolve(insertAt + 1), 1));
+    selectNodeTarget(tr, insertAt, node);
     dispatch(tr.scrollIntoView());
     return true;
   };
@@ -283,7 +408,7 @@ export function moveDitaBlockToGap(nodePos: number, gapPos: number): Command {
 
     const tr = state.tr.delete(plan.from, plan.to);
     tr.insert(plan.insertAt, node);
-    tr.setSelection(Selection.near(tr.doc.resolve(plan.insertAt + 1), 1));
+    selectNodeTarget(tr, plan.insertAt, node);
     dispatch(tr.scrollIntoView());
     return true;
   };
@@ -298,11 +423,7 @@ export function selectNodeAtPos(nodePos: number): Command {
     if (!node) return false;
     if (!dispatch) return true;
     const tr = state.tr;
-    if (node.isAtom) {
-      tr.setSelection(NodeSelection.create(state.doc, nodePos));
-    } else {
-      tr.setSelection(Selection.near(state.doc.resolve(nodePos + 1), 1));
-    }
+    selectNodeTarget(tr, nodePos, node);
     dispatch(tr.scrollIntoView());
     return true;
   };
@@ -342,13 +463,7 @@ export function moveDitaNodeByOutline(
     tr.delete(sourcePos, sourcePos + sourceNode.nodeSize);
     tr.insert(adjustedInsertPos, sourceNode);
 
-    const docSize = tr.doc.content.size;
-    const safePos = Math.max(0, Math.min(adjustedInsertPos, docSize));
-    if (sourceNode.isAtom && !sourceNode.isInline) {
-      tr.setSelection(NodeSelection.create(tr.doc, safePos));
-    } else {
-      tr.setSelection(Selection.near(tr.doc.resolve(Math.min(safePos + 1, docSize)), 1));
-    }
+    selectNodeTarget(tr, adjustedInsertPos, sourceNode);
     tr.setMeta(DITA_DECORATIONS_KEY, { activeNodePos: adjustedInsertPos });
 
     dispatch(tr.scrollIntoView());

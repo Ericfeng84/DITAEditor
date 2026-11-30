@@ -8,6 +8,28 @@ import { getCurrentLocale, translate } from '../../../i18n/index.js';
 import { EMPTY_ATTRS, makeNode, textNode } from './node-helpers.js';
 
 /**
+ * Split a legacy `@alt` attribute out of a raw attribute list for an `<image>` skeleton.
+ * The deprecated attribute is removed (order of all other attrs preserved) and its value
+ * becomes the text of a `<alt>` child element instead.
+ */
+export function splitImageAltAttrs(attrs: RawAttrs): { attrs: RawAttrs; altText: string | null } {
+  let altText: string | null = null;
+  const kept = attrs.filter((entry) => {
+    if (entry.name === 'alt') {
+      altText = entry.value;
+      return false;
+    }
+    return true;
+  });
+  return { attrs: kept, altText };
+}
+
+/** Build a `dita_alt` inline node carrying the given text (empty text allowed). */
+export function makeAltNode(text: string): PMNode {
+  return makeNode('dita_alt', EMPTY_ATTRS, text.length > 0 ? [textNode(text)] : []);
+}
+
+/**
  * Build a clean, valid DITA 1.3 ProseMirror skeleton node for any supported block or inline tag.
  */
 export function createDitaElementSkeleton(
@@ -265,21 +287,26 @@ export function createDitaElementSkeleton(
         makeNode('dita_image_block', [
           { name: 'href', value: '../images/example.svg', namespaceURI: null },
           { name: 'placement', value: 'break', namespaceURI: null },
-          { name: 'alt', value: translate(getCurrentLocale(), 'insertSample.diagramAlt'), namespaceURI: null },
+        ], [
+          makeAltNode(translate(getCurrentLocale(), 'insertSample.diagramAlt')),
         ]),
       ]);
     case 'image': {
-      const hasPlacement = initialAttrs.some((a) => a.name === 'placement');
-      const attrs = hasPlacement
-        ? initialAttrs
-        : [
-            ...initialAttrs,
-            ...(initialAttrs.some((a) => a.name === 'href')
-              ? []
-              : [{ name: 'href', value: '../images/diagram.svg', namespaceURI: null }]),
-            { name: 'placement', value: 'break', namespaceURI: null },
-          ];
-      return makeNode('dita_image_block', attrs);
+      const { attrs: baseAttrs, altText } = splitImageAltAttrs(initialAttrs);
+      const hasHref = baseAttrs.some((a) => a.name === 'href');
+      const hasKeyref = baseAttrs.some((a) => a.name === 'keyref');
+      const hasPlacement = baseAttrs.some((a) => a.name === 'placement');
+      const attrs = [
+        ...baseAttrs,
+        // A keyref-only image resolves its source via the Root Map: never inject a bogus href.
+        ...(!hasHref && !hasKeyref
+          ? [{ name: 'href', value: '../images/diagram.svg', namespaceURI: null }]
+          : []),
+        ...(!hasPlacement
+          ? [{ name: 'placement', value: 'break', namespaceURI: null }]
+          : []),
+      ];
+      return makeNode('dita_image_block', attrs, [makeAltNode(altText ?? '')]);
     }
     case 'prereq':
       return makeNode('dita_prereq', initialAttrs, [makeNode('dita_p')]);

@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { history, redo, undo } from 'prosemirror-history';
-import { EditorState, Selection, TextSelection } from 'prosemirror-state';
+import { EditorState, NodeSelection, Selection, TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import type { Node as PMNode } from 'prosemirror-model';
 import {
@@ -126,6 +126,8 @@ export interface VisualEditorProps {
   onAiRequest?: (kind: 'rewrite' | 'ask') => void;
   onAnnounce?: (msg: string) => void;
   resolveImageSrc?: (href: string) => string | null;
+  /** Opens the image-edit dialog for the `<image>` node at the given position. */
+  onEditImage?: (nodePos: number) => void;
   /** Read-only mode for viewers or files checked out by another identity. */
   readOnly?: boolean;
   /** User preference for the task content model (`auto` reads the document DOCTYPE). */
@@ -167,6 +169,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
       onAiRequest,
       onAnnounce,
       resolveImageSrc,
+      onEditImage,
       readOnly = false,
       taskModelSetting = 'auto',
       saveSlot,
@@ -208,6 +211,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
     const onExtractReuseRef = useRef(onExtractBlockToReuse);
     const onAnnounceRef = useRef(onAnnounce);
     const resolveImageSrcRef = useRef(resolveImageSrc);
+    const onEditImageRef = useRef(onEditImage);
     onXmlChangeRef.current = onXmlChange;
     onDocChangeRef.current = onDocChange;
     onSnapshotRef.current = onSnapshotChange;
@@ -216,6 +220,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
     onExtractReuseRef.current = onExtractBlockToReuse;
     onAnnounceRef.current = onAnnounce;
     resolveImageSrcRef.current = resolveImageSrc;
+    onEditImageRef.current = onEditImage;
 
     const [insertMenuOpen, setInsertMenuOpen] = useState(false);
     const [insertMenuAnchor, setInsertMenuAnchor] = useState<{ top: number; left: number } | null>(
@@ -387,7 +392,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
       const dom = view.nodeDOM(target.blockPos);
       const rect = dom instanceof HTMLElement ? dom.getBoundingClientRect() : null;
       let top: number | null;
-      if (target.blockNode.isTextblock) {
+      if (target.blockNode.isTextblock && target.blockNode.type.name !== 'dita_image_block') {
         // Align with the first text line so the handle sits on the baseline of the paragraph.
         try {
           top = view.coordsAtPos(target.blockPos + 1).top;
@@ -395,8 +400,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
           top = rect?.top ?? null;
         }
       } else {
-        // Structural containers (`<steps>`, `<taskbody>`, `<shortdesc>`) have no text line of
-        // their own: anchor to the element box so the handle lines up with its tag pill.
+        // Structural containers (`<steps>`, `<taskbody>`, `<shortdesc>`) and block images have no
+        // text line of their own: anchor to the element box so the handle lines up with its top.
         top = rect?.top ?? null;
       }
       if (top === null) return null;
@@ -419,8 +424,14 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
         }
         if (blockDragRef.current) return;
         const pinned = pinnedPosRef.current;
+        const selection = view.state.selection;
         const target =
           (pinned !== null ? findBlockHandleTargetForNode(view.state, pinned) : null) ??
+          // Clicking a block image (NodeSelection without an inspector pin) puts the handle on
+          // the image itself instead of its parent container.
+          (selection instanceof NodeSelection && selection.node.type.name === 'dita_image_block'
+            ? findBlockHandleTargetForNode(view.state, selection.from)
+            : null) ??
           findBlockHandleTarget(view.state, view.state.selection.from);
         if (!target) {
           setBlockHandle(null);
@@ -705,6 +716,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
       onAnnounceRef,
       resolveImageSrcRef,
       semanticRegistryRef,
+      onEditImageRef,
       blockDragRef,
       blockDragGapRef,
       setInsertMenuOpen,

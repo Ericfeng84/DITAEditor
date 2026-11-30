@@ -266,6 +266,9 @@ export const DITA_SEQUENCE_MODEL: Readonly<Record<string, readonly DitaSequenceS
   refsyn: [optional('title')],
   fig: [optional('title'), optional('desc')],
 
+  // OASIS DITA 1.3 commonElements.mod: image.content = ((alt)?, (longdescref)?)
+  image: [optional('alt'), optional('longdescref')],
+
   // Tables (OASIS CALS + DITA simpletable)
   table: [optional('title'), optional('desc'), some('tgroup')],
   simpletable: [optional('sthead'), some('strow')],

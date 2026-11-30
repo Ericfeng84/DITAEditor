@@ -7,7 +7,7 @@ import {
   isCodeTextblock,
   sliceInlineContent,
 } from '../inline-selection';
-import { createDitaElementSkeleton } from './element-skeleton.js';
+import { createDitaElementSkeleton, makeAltNode, splitImageAltAttrs } from './element-skeleton.js';
 import { EMPTY_ATTRS, makeNode, textNode } from './node-helpers.js';
 /**
  * Toggle (wrap or unwrap) a DITA inline element node (`<b>`, `<i>`, `<codeph>`, `<xref>`, etc.).
@@ -121,15 +121,20 @@ export function insertInlineImage(initialAttrs: RawAttrs = EMPTY_ATTRS): Command
   return (state, dispatch) => {
     const { $from } = state.selection;
     if (!$from.parent.inlineContent) return false;
-    const attrs =
-      initialAttrs.length > 0
-        ? initialAttrs
-        : [
-            { name: 'href', value: '../images/icon.svg', namespaceURI: null },
-            { name: 'placement', value: 'inline', namespaceURI: null },
-            { name: 'alt', value: 'Inline image', namespaceURI: null },
-          ];
-    const node = makeNode('dita_image_inline', attrs);
+    const { attrs: splitAttrs, altText } = splitImageAltAttrs(initialAttrs);
+    const hasHref = splitAttrs.some((a) => a.name === 'href');
+    const hasKeyref = splitAttrs.some((a) => a.name === 'keyref');
+    let attrs = splitAttrs;
+    if (attrs.length === 0) {
+      attrs = [
+        { name: 'href', value: '../images/icon.svg', namespaceURI: null },
+        { name: 'placement', value: 'inline', namespaceURI: null },
+      ];
+    } else if (!hasHref && !hasKeyref) {
+      attrs = [...attrs, { name: 'href', value: '../images/icon.svg', namespaceURI: null }];
+    }
+    const alt = altText ?? (initialAttrs.length === 0 ? 'Inline image' : '');
+    const node = makeNode('dita_image_inline', attrs, [makeAltNode(alt)]);
     if (!dispatch) return true;
     const pos = state.selection.from;
     const tr = state.tr.insert(pos, node);

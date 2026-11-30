@@ -1,14 +1,21 @@
-import { Selection, TextSelection, type Command } from 'prosemirror-state';
+import { NodeSelection, Selection, TextSelection, type Command } from 'prosemirror-state';
 import {
   ditaSchema,
   getPmNodeRawAttrs,
   getPmNodeTagName,
+  isChildAllowed,
   removeRawAttr,
 } from '@dita/core';
 import { resolveTaskModelForDocument } from '../../structure-options';
 import { insertMissingTopicBody } from './block-commands.js';
 import { createDitaElementSkeleton } from './element-skeleton.js';
-import { EMPTY_ATTRS, makeNode, selectFirstEditablePos } from './node-helpers.js';
+import {
+  EMPTY_ATTRS,
+  isImagePmNode,
+  makeNode,
+  selectFirstEditablePos,
+  selectNodeTarget,
+} from './node-helpers.js';
 /**
  * DITA-aware Enter handler:
  * - Inside `<codeblock>` / `<pre>` / `unknown_pre_block`: inserts literal newline `\n`
@@ -21,11 +28,61 @@ import { EMPTY_ATTRS, makeNode, selectFirstEditablePos } from './node-helpers.js
  */
 export const handleDitaEnter: Command = (state, dispatch) => {
   const { selection } = state;
+
+  // 0a. NodeSelection on a block image -> insert a new <p> right after the image (when the
+  // container allows one) so `baseKeymap` never splits/creates anything inside the image.
+  if (selection instanceof NodeSelection && selection.node.type.name === 'dita_image_block') {
+    const imagePos = selection.from;
+    const afterImage = imagePos + selection.node.nodeSize;
+    const parentTag = getPmNodeTagName(state.doc.resolve(imagePos).parent);
+    if (!dispatch) return true;
+    const tr = state.tr;
+    if (
+      parentTag &&
+      isChildAllowed(parentTag, 'p', resolveTaskModelForDocument(state.doc))
+    ) {
+      const pNode = makeNode('dita_p');
+      tr.insert(afterImage, pNode);
+      tr.setSelection(TextSelection.create(tr.doc, afterImage + 1));
+    } else {
+      tr.setSelection(
+        Selection.near(tr.doc.resolve(Math.min(afterImage, tr.doc.content.size)), 1),
+      );
+    }
+    dispatch(tr.scrollIntoView());
+    return true;
+  }
+
   if (!(selection instanceof TextSelection)) return false;
 
   const { $from } = selection;
   const parent = $from.parent;
   const parentTag = getPmNodeTagName(parent);
+
+  // 0b. Caret inside a block image (directly, or inside its <alt>) -> select the image itself.
+  if (parent.type.name === 'dita_alt' || parent.type.name === 'dita_image_block') {
+    for (let d = $from.depth; d >= 1; d--) {
+      if ($from.node(d).type.name === 'dita_image_block') {
+        if (!dispatch) return true;
+        const tr = state.tr;
+        tr.setSelection(NodeSelection.create(state.doc, $from.before(d)));
+        dispatch(tr.scrollIntoView());
+        return true;
+      }
+    }
+  }
+
+  // 0c. Caret inside an inline image (directly, or inside its <alt>) -> jump after the image.
+  if (parent.type.name === 'dita_alt' || parent.type.name === 'dita_image_inline') {
+    for (let d = $from.depth; d >= 1; d--) {
+      if ($from.node(d).type.name === 'dita_image_inline') {
+        if (!dispatch) return true;
+        const tr = state.tr.setSelection(TextSelection.create(state.doc, $from.after(d)));
+        dispatch(tr.scrollIntoView());
+        return true;
+      }
+    }
+  }
 
   // 1. Codeblock / Pre / unknown_pre_block -> literal newline
   if (
@@ -56,9 +113,14 @@ export const handleDitaEnter: Command = (state, dispatch) => {
       return true;
     }
 
-    // Topic root title -> move cursor to next sibling (shortdesc or body)
+    // Topic root title -> move cursor to next sibling (shortdesc, body, or a following image)
     if (afterTitlePos < $from.end($from.depth - 1)) {
-      tr.setSelection(Selection.near(tr.doc.resolve(afterTitlePos), 1));
+      const nextSibling = tr.doc.nodeAt(afterTitlePos);
+      if (nextSibling && isImagePmNode(nextSibling)) {
+        selectNodeTarget(tr, afterTitlePos, nextSibling);
+      } else {
+        tr.setSelection(Selection.near(tr.doc.resolve(afterTitlePos), 1));
+      }
       dispatch(tr.scrollIntoView());
       return true;
     }

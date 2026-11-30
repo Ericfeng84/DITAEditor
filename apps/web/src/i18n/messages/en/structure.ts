@@ -307,6 +307,7 @@ export const enStructure = {
   'xref.defaultText': 'Reference',
   'xref.defaultAlt': 'Architecture diagram',
   'xref.dialogTitleImage': 'Insert Image (<image>)',
+  'xref.dialogTitleImageEdit': 'Edit Image (<image>)',
   'xref.dialogTitleXref': 'Insert Cross-reference (<xref>)',
   'xref.uploadOrPick': 'Upload an image or pick one from the workspace',
   'xref.uploading': 'Uploading…',
@@ -330,6 +331,7 @@ export const enStructure = {
   'xref.placementBreak': 'break (standalone block image)',
   'xref.placementInline': 'inline (small inline icon)',
   'xref.confirm': 'Insert',
+  'xref.updateImage': 'Save Changes',
 
   'conref.panelAria': 'Content reuse panel',
   'conref.title': 'Content Reuse',

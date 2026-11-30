@@ -47,6 +47,8 @@ export interface VisualEditorViewDeps {
     ((filePath: string, line?: number, elementId?: string) => void) | undefined
   >;
   onXrefRef: RefObject<() => void>;
+  /** Opens the image-edit dialog for the `<image>` node at the given position. */
+  onEditImageRef: RefObject<((nodePos: number) => void) | undefined>;
   onXmlChangeRef: RefObject<(nextXml: string, nextTitle: string | null) => void>;
   onAnnounceRef: RefObject<((message: string) => void) | undefined>;
   resolveImageSrcRef: RefObject<((href: string) => string | null) | undefined>;
@@ -109,6 +111,7 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
     ditavalModeRef,
     onJumpToSourceRef,
     onXrefRef,
+    onEditImageRef,
     onXmlChangeRef,
     onAnnounceRef,
     resolveImageSrcRef,
@@ -247,6 +250,7 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
           isReadOnly: () => readOnlyRef.current,
           onJumpToSource: (filePath, line, elementId) =>
             onJumpToSourceRef.current?.(filePath, line, elementId),
+          onEditImage: (nodePos) => onEditImageRef.current?.(nodePos),
         }),
         attributes: {
           class: 'dita-prosemirror-doc',
@@ -257,24 +261,42 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
           // Read-only documents never open the `/` insert menu (the view is not editable, but the
           // handler is kept honest for IME / programmatic input paths).
           if (readOnlyRef.current) return false;
+          const $pos = editorView.state.doc.resolve(from);
+          // Bare text directly inside an `<image>` is illegal DITA: consume the input. (Inside
+          // `<alt>` the parent is the alt node itself, so typing the caption stays editable.)
+          if (
+            $pos.parent.type.name === 'dita_image_block' ||
+            $pos.parent.type.name === 'dita_image_inline'
+          ) {
+            return true;
+          }
           // Trigger floating Context-Aware Insert Menu when typing `/` at start of textblock or after space
           if (text === '/') {
-            const $pos = editorView.state.doc.resolve(from);
-            const inCode =
-              $pos.parent.type.name === 'dita_codeblock' ||
-              $pos.parent.type.name === 'dita_pre' ||
-              $pos.parent.type.name === 'unknown_pre_block';
-            if (!inCode) {
-              const charBefore =
-                $pos.parentOffset > 0
-                  ? editorView.state.doc.textBetween(Math.max(0, from - 1), from)
-                  : '';
-              if ($pos.parentOffset === 0 || /\s/.test(charBefore)) {
-                const tr = editorView.state.tr.insertText('/', from, to);
-                editorView.dispatch(tr);
-                slashPosRef.current = from;
-                openInsertMenuAtCaret(true);
-                return true;
+            let inAlt = false;
+            for (let d = $pos.depth; d >= 1; d--) {
+              if ($pos.node(d).type.name === 'dita_alt') {
+                inAlt = true;
+                break;
+              }
+            }
+            // The `/` insert menu is meaningless inside an <alt> caption: let normal typing proceed.
+            if (!inAlt) {
+              const inCode =
+                $pos.parent.type.name === 'dita_codeblock' ||
+                $pos.parent.type.name === 'dita_pre' ||
+                $pos.parent.type.name === 'unknown_pre_block';
+              if (!inCode) {
+                const charBefore =
+                  $pos.parentOffset > 0
+                    ? editorView.state.doc.textBetween(Math.max(0, from - 1), from)
+                    : '';
+                if ($pos.parentOffset === 0 || /\s/.test(charBefore)) {
+                  const tr = editorView.state.tr.insertText('/', from, to);
+                  editorView.dispatch(tr);
+                  slashPosRef.current = from;
+                  openInsertMenuAtCaret(true);
+                  return true;
+                }
               }
             }
           }

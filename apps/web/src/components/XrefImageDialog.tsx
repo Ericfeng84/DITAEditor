@@ -4,6 +4,33 @@ import { computeRelativeDitaHref, type KeyspaceResult, type RawAttrs } from '@di
 import { Image as ImageIcon, Link2, Upload, X } from 'lucide-react';
 import type { UploadAssetResult } from '../services/workspace-api';
 
+export interface ImageDialogValue {
+  href: string;
+  keyref: string;
+  alt: string;
+  placement: 'inline' | 'break';
+}
+
+/**
+ * Pure image-mode initialization (unit-testable without a DOM): edit mode prefills from the
+ * target image untouched; insert mode keeps the workspace/default href and alt.
+ */
+export function resolveImageDialogState(
+  initialImage: ImageDialogValue | null | undefined,
+  defaultHref: string,
+  defaultAlt: string,
+): { href: string; keyref: string; alt: string; placement: 'inline' | 'break' } {
+  if (initialImage) {
+    return {
+      href: initialImage.href,
+      keyref: initialImage.keyref,
+      alt: initialImage.alt,
+      placement: initialImage.placement,
+    };
+  }
+  return { href: defaultHref, keyref: '', alt: defaultAlt, placement: 'break' };
+}
+
 export interface XrefImageDialogProps {
   mode: 'xref' | 'image' | null;
   activeDocPath?: string | null;
@@ -18,9 +45,11 @@ export interface XrefImageDialogProps {
     fromDocPath?: string,
   ) => Promise<UploadAssetResult>;
   resolvePreviewUrl?: (href: string) => string | null;
+  /** Edit mode: prefill from this image (from the canvas NodeView / AttributesPanel). */
+  initialImage?: ImageDialogValue | null;
   onClose: () => void;
   onConfirmXref: (attrs: RawAttrs, linkText: string) => void;
-  onConfirmImage: (attrs: RawAttrs, placement: 'inline' | 'break') => void;
+  onConfirmImage: (value: ImageDialogValue) => void;
 }
 
 export function XrefImageDialog({
@@ -33,6 +62,7 @@ export function XrefImageDialog({
   keyspace = null,
   onUploadImage,
   resolvePreviewUrl,
+  initialImage = null,
   onClose,
   onConfirmXref,
   onConfirmImage,
@@ -41,6 +71,7 @@ export function XrefImageDialog({
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
+  const isEditingImage = mode === 'image' && Boolean(initialImage);
 
   const [href, setHref] = useState('');
   const [keyref, setKeyref] = useState('');
@@ -52,35 +83,53 @@ export function XrefImageDialog({
   const [uploading, setUploading] = useState(false);
   const [uploadErr, setUploadErr] = useState<string | null>(null);
 
+  // Latest workspace/locale values for the open-effect below: the dialog must initialize only
+  // when it opens (or the edit target changes), never on an upload-driven list refresh.
+  const latestRef = useRef({ activeDocPath, workspaceTopics, workspaceImages, topicTitles, t });
+  latestRef.current = { activeDocPath, workspaceTopics, workspaceImages, topicTitles, t };
+
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
     if (mode) {
-      const defaultTopic = workspaceTopics.find((t) => t !== activeDocPath) ?? workspaceTopics[0];
-      const defaultImage = workspaceImages[0];
+      const { activeDocPath: docPath, workspaceTopics: topics, workspaceImages: images, topicTitles: titles, t: translateFn } =
+        latestRef.current;
+      const defaultTopic = topics.find((t) => t !== docPath) ?? topics[0];
+      const defaultImage = images[0];
 
       if (mode === 'xref') {
         const rel =
-          defaultTopic && activeDocPath
-            ? computeRelativeDitaHref(activeDocPath, defaultTopic)
+          defaultTopic && docPath
+            ? computeRelativeDitaHref(docPath, defaultTopic)
             : '../concepts/dita-architecture.dita';
         setHref(rel);
-        setText(defaultTopic && topicTitles[defaultTopic] ? topicTitles[defaultTopic]! : t('xref.defaultText'));
+        setText(defaultTopic && titles[defaultTopic] ? titles[defaultTopic]! : translateFn('xref.defaultText'));
+      } else if (initialImage) {
+        // Edit mode: prefill from the target image, keep placement untouched.
+        const prefill = resolveImageDialogState(initialImage, '', '');
+        setHref(prefill.href);
+        setKeyref(prefill.keyref);
+        setAlt(prefill.alt);
+        setPlacement(prefill.placement);
       } else {
         const relImg =
-          defaultImage && activeDocPath
-            ? computeRelativeDitaHref(activeDocPath, defaultImage)
+          defaultImage && docPath
+            ? computeRelativeDitaHref(docPath, defaultImage)
             : '../images/architecture.svg';
-        setHref(relImg);
+        const defaults = resolveImageDialogState(null, relImg, translateFn('xref.defaultAlt'));
+        setHref(defaults.href);
         setText('');
+        setKeyref(defaults.keyref);
+        setPlacement(defaults.placement);
+        setAlt(defaults.alt);
       }
 
-      setKeyref('');
-      setScope('local');
-      setFormat('dita');
-      setPlacement('break');
-      setAlt(t('xref.defaultAlt'));
+      if (mode === 'xref') {
+        setKeyref('');
+        setScope('local');
+        setFormat('dita');
+      }
       setUploadErr(null);
       if (!dialog.open) {
         dialog.showModal();
@@ -88,7 +137,9 @@ export function XrefImageDialog({
     } else if (dialog.open) {
       dialog.close();
     }
-  }, [mode, activeDocPath, workspaceTopics, workspaceImages, topicTitles]);
+    // Deliberately keyed on the dialog mode + edit target only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, initialImage]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -112,6 +163,7 @@ export function XrefImageDialog({
       try {
         const res = await onUploadImage(file, 'images', activeDocPath ?? undefined);
         setHref(res.relativeHref);
+        setKeyref('');
         if (!alt || alt === t('xref.defaultAlt')) {
           setAlt(file.name.replace(/\.[^.]+$/, ''));
         }
@@ -129,7 +181,10 @@ export function XrefImageDialog({
     reader.onload = () => {
       if (typeof reader.result === 'string') {
         setHref(reader.result);
-        setAlt(file.name.replace(/\.[^.]+$/, ''));
+        setKeyref('');
+        if (!alt || alt === t('xref.defaultAlt')) {
+          setAlt(file.name.replace(/\.[^.]+$/, ''));
+        }
       }
     };
     reader.readAsDataURL(file);
@@ -146,18 +201,27 @@ export function XrefImageDialog({
       if (format) attrs.push({ name: 'format', value: format, namespaceURI: null });
       onConfirmXref(attrs, text.trim());
     } else if (mode === 'image') {
-      const attrs: RawAttrs = [];
-      if (href.trim()) attrs.push({ name: 'href', value: href.trim(), namespaceURI: null });
-      if (keyref.trim()) attrs.push({ name: 'keyref', value: keyref.trim(), namespaceURI: null });
-      attrs.push({ name: 'placement', value: placement, namespaceURI: null });
-      if (alt.trim()) attrs.push({ name: 'alt', value: alt.trim(), namespaceURI: null });
-      onConfirmImage(attrs, placement);
+      onConfirmImage({
+        href: href.trim(),
+        keyref: keyref.trim(),
+        alt: alt.trim(),
+        placement,
+      });
     }
     dialogRef.current?.close('ok');
   };
 
+  // Keyref-only images preview through the Root Map keyspace resolution.
+  const keyResolvedHref = (() => {
+    if (mode !== 'image' || href.trim() || !keyref.trim() || !keyspace) return null;
+    const def = keyspace.keys[keyref.trim()];
+    if (!def?.resolvedHref) return null;
+    return activeDocPath ? computeRelativeDitaHref(activeDocPath, def.resolvedHref) : def.resolvedHref;
+  })();
+  const previewHref = href.trim() || keyResolvedHref;
+
   const previewUrl =
-    mode === 'image' && href.trim() ? (resolvePreviewUrl?.(href.trim()) ?? null) : null;
+    mode === 'image' && previewHref ? (resolvePreviewUrl?.(previewHref) ?? null) : null;
 
   return (
     <dialog
@@ -171,7 +235,7 @@ export function XrefImageDialog({
           {mode === 'image' ? (
             <>
               <ImageIcon className="h-4 w-4 text-blue-600" aria-hidden="true" />
-              {t('xref.dialogTitleImage')}
+              {isEditingImage ? t('xref.dialogTitleImageEdit') : t('xref.dialogTitleImage')}
             </>
           ) : (
             <>
@@ -225,6 +289,7 @@ export function XrefImageDialog({
                     ? computeRelativeDitaHref(activeDocPath, e.target.value)
                     : e.target.value;
                   setHref(rel);
+                  setKeyref('');
                 }}
                 className="w-full rounded border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] focus:border-blue-500 focus:outline-none"
               >
@@ -412,8 +477,9 @@ export function XrefImageDialog({
               <select
                 id="img-placement"
                 value={placement}
+                disabled={isEditingImage}
                 onChange={(e) => setPlacement(e.target.value as 'break' | 'inline')}
-                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-blue-500 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-blue-500 focus:outline-none disabled:opacity-60"
               >
                 <option value="break">{t('xref.placementBreak')}</option>
                 <option value="inline">{t('xref.placementInline')}</option>
@@ -434,7 +500,7 @@ export function XrefImageDialog({
             type="submit"
             className="rounded-lg bg-blue-600 px-4 py-1.5 font-semibold text-white hover:bg-blue-700"
           >
-            {t('xref.confirm')}
+            {isEditingImage ? t('xref.updateImage') : t('xref.confirm')}
           </button>
         </div>
       </form>

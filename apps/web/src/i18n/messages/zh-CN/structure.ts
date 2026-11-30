@@ -305,6 +305,7 @@ export const zhCNStructure = {
   'xref.defaultText': '参考文档',
   'xref.defaultAlt': '架构示意图',
   'xref.dialogTitleImage': '插入图片 (<image>)',
+  'xref.dialogTitleImageEdit': '编辑图片 (<image>)',
   'xref.dialogTitleXref': '插入交叉引用 (<xref>)',
   'xref.uploadOrPick': '上传图片或从工作区选取',
   'xref.uploading': '上传中…',
@@ -328,6 +329,7 @@ export const zhCNStructure = {
   'xref.placementBreak': 'break（独立块级插图）',
   'xref.placementInline': 'inline（行内小图标）',
   'xref.confirm': '确认插入',
+  'xref.updateImage': '保存修改',
 
   'conref.panelAria': '内容复用面板',
   'conref.title': '内容复用',

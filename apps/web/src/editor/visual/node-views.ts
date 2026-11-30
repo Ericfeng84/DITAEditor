@@ -1,7 +1,9 @@
 import type { Node as PMNode } from 'prosemirror-model';
-import type { EditorView, NodeView, NodeViewConstructor } from 'prosemirror-view';
+import type { EditorView, NodeView, NodeViewConstructor, ViewMutationRecord } from 'prosemirror-view';
+import { NodeSelection } from 'prosemirror-state';
 import {
   getPmNodeRawAttrs,
+  getPmNodeTagName,
   getRawAttr,
   pmHasMultipleTgroups,
   type DocumentSemanticOverlay,
@@ -9,6 +11,26 @@ import {
 import { updateNodeRawAttr } from './commands';
 import { isPrologCollapsed, setPrologCollapsed } from './prolog-collapse.js';
 import { getCurrentLocale, translate } from '../../i18n/index.js';
+
+export interface ImageAltTextInfo {
+  altText: string;
+  hasAltChild: boolean;
+}
+
+/**
+ * Alt text of an `<image>` node. A direct `<alt>` child (modeled `dita_alt` or the legacy
+ * `unknown_inline[alt]` passthrough) always wins over the deprecated `@alt` attribute —
+ * when a child exists the attribute is never consulted, even if it is empty.
+ */
+export function extractImageAltText(node: PMNode): ImageAltTextInfo {
+  const children: PMNode[] = [];
+  node.forEach((child) => children.push(child));
+  const altChild = children.find((child) => getPmNodeTagName(child) === 'alt');
+  if (altChild) {
+    return { altText: altChild.textContent, hasAltChild: true };
+  }
+  return { altText: getRawAttr(getPmNodeRawAttrs(node), 'alt') ?? '', hasAltChild: false };
+}
 
 export class SemanticViewRegistry {
   private readonly listeners = new Set<() => void>();
@@ -331,8 +353,10 @@ class DitaPrologNodeView implements NodeView {
 }
 
 /**
- * Custom NodeView for `<image>` (both block and inline): displays resolved preview or crisp placeholder card
- * showing `href` / `keyref` / `alt`.
+ * Custom NodeView for `<image>` (both block and inline): displays a resolved preview or a crisp
+ * placeholder card showing `href` / `keyref` / alt, with a click-to-select preview, dblclick /
+ * button edit entry points and a cached render signature so unrelated updates never rebuild
+ * the `<img>` (preventing flicker and lost dblclicks).
  */
 class DitaImageNodeView implements NodeView {
   dom: HTMLElement;
@@ -340,21 +364,36 @@ class DitaImageNodeView implements NodeView {
   private previewEl: HTMLElement;
   private node: PMNode;
   private isBlock: boolean;
+  private view: EditorView;
+  private getPos: () => number | undefined;
   private resolveImageSrc?: (href: string) => string | null;
   private getSemanticOverlay?: () => DocumentSemanticOverlay | null;
+  private isReadOnly?: () => boolean;
+  private onEditImage?: (nodePos: number) => void;
   private unsubscribe?: () => void;
+  private lastPreviewKey: string | null = null;
 
   constructor(
     node: PMNode,
+    view: EditorView,
+    getPos: () => number | undefined,
     isBlock: boolean,
-    resolveImageSrc?: (href: string) => string | null,
-    getSemanticOverlay?: () => DocumentSemanticOverlay | null,
-    registry?: SemanticViewRegistry,
+    options: {
+      resolveImageSrc?: (href: string) => string | null;
+      getSemanticOverlay?: () => DocumentSemanticOverlay | null;
+      semanticRegistry?: SemanticViewRegistry;
+      isReadOnly?: () => boolean;
+      onEditImage?: (nodePos: number) => void;
+    } = {},
   ) {
     this.node = node;
+    this.view = view;
+    this.getPos = getPos;
     this.isBlock = isBlock;
-    this.resolveImageSrc = resolveImageSrc;
-    this.getSemanticOverlay = getSemanticOverlay;
+    this.resolveImageSrc = options.resolveImageSrc;
+    this.getSemanticOverlay = options.getSemanticOverlay;
+    this.isReadOnly = options.isReadOnly;
+    this.onEditImage = options.onEditImage;
 
     this.dom = document.createElement(isBlock ? 'figure' : 'span');
     this.dom.className = isBlock ? 'dita-nv-image-block' : 'dita-nv-image-inline';
@@ -367,17 +406,44 @@ class DitaImageNodeView implements NodeView {
     this.contentDOM = document.createElement('span');
     this.contentDOM.className = 'dita-nv-image-alt-slot';
 
+    // Clicking the preview selects the image (never preventDefault here, so dblclick still fires).
+    this.previewEl.addEventListener('mousedown', (ev) => {
+      ev.stopPropagation();
+      const pos = this.currentPos();
+      if (pos === undefined) return;
+      const { state } = this.view;
+      this.view.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, pos)));
+      this.view.focus();
+    });
+    this.previewEl.addEventListener('dblclick', (ev) => {
+      if (this.isReadOnly?.()) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const pos = this.currentPos();
+      if (pos === undefined) return;
+      this.onEditImage?.(pos);
+    });
+
     this.dom.appendChild(this.previewEl);
     this.dom.appendChild(this.contentDOM);
     this.renderPreview(node);
-    this.unsubscribe = registry?.subscribe(() => this.renderPreview(this.node));
+    this.unsubscribe = options.semanticRegistry?.subscribe(() => this.renderPreview(this.node));
+  }
+
+  private currentPos(): number | undefined {
+    try {
+      const pos = this.getPos();
+      return typeof pos === 'number' ? pos : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   private renderPreview(node: PMNode) {
     const attrs = getPmNodeRawAttrs(node);
     const href = getRawAttr(attrs, 'href') ?? '';
     const keyref = getRawAttr(attrs, 'keyref') ?? '';
-    const alt = getRawAttr(attrs, 'alt') ?? '';
+    const { altText: alt, hasAltChild } = extractImageAltText(node);
 
     const keyResolvedPath =
       !href && keyref ? this.getSemanticOverlay?.()?.keyrefs[keyref]?.targetFilePath : undefined;
@@ -387,8 +453,6 @@ class DitaImageNodeView implements NodeView {
       (keyref
         ? `keyref:${keyref}${keyResolvedPath ? ` → ${keyResolvedPath}` : ''}`
         : translate(getCurrentLocale(), 'nodeView.noHref'));
-
-    this.previewEl.textContent = '';
 
     const isDirectUrl =
       effectiveHref.startsWith('http://') ||
@@ -400,23 +464,76 @@ class DitaImageNodeView implements NodeView {
       ? (this.resolveImageSrc?.(effectiveHref) ?? (isDirectUrl ? effectiveHref : null))
       : null;
 
+    const readOnly = Boolean(this.isReadOnly?.());
+    const locale = getCurrentLocale();
+    const renderKey = [
+      href,
+      keyref,
+      resolvedSrc ?? '',
+      alt,
+      String(hasAltChild),
+      String(this.isBlock),
+      String(readOnly),
+      locale,
+    ].join('|');
+    if (this.lastPreviewKey === renderKey) return;
+    this.lastPreviewKey = renderKey;
+
+    this.dom.classList.remove('dita-nv-image-loaded');
+    this.previewEl.replaceChildren();
+
+    // A real <alt> child renders as its own caption in the alt slot; only the deprecated
+    // @alt attribute is echoed into the metadata chip.
+    const altSuffix = !hasAltChild && alt.trim() ? ` — "${alt}"` : '';
+
     const chip = document.createElement('span');
     chip.className = 'dita-nv-image-meta';
-    chip.textContent = `IMG · ${target}${alt ? ` — "${alt}"` : ''}`;
+    chip.textContent = `IMG · ${target}${altSuffix}`;
 
     if (resolvedSrc) {
       const img = document.createElement('img');
       img.src = resolvedSrc;
       img.alt = alt || target;
       img.className = this.isBlock ? 'dita-nv-image-img' : 'dita-nv-image-inline-img';
+      img.onload = () => {
+        if (img.isConnected) this.dom.classList.add('dita-nv-image-loaded');
+      };
       img.onerror = () => {
+        if (!img.isConnected) return;
         img.remove();
-        chip.textContent = `${translate(getCurrentLocale(), 'nodeView.imageMissing')} · ${target}${alt ? ` — "${alt}"` : ''}`;
+        this.dom.classList.remove('dita-nv-image-loaded');
+        chip.textContent = `${translate(getCurrentLocale(), 'nodeView.imageMissing')} · ${target}${altSuffix}`;
       };
       this.previewEl.appendChild(img);
+      // Cached images may already be complete before `onload` could ever fire.
+      if (img.complete && img.naturalWidth > 0) {
+        this.dom.classList.add('dita-nv-image-loaded');
+      }
     }
 
     this.previewEl.appendChild(chip);
+
+    if (!readOnly) {
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'dita-nv-image-edit-btn';
+      editBtn.contentEditable = 'false';
+      editBtn.textContent = translate(getCurrentLocale(), 'nodeView.imageEdit');
+      const hint = translate(getCurrentLocale(), 'nodeView.imageEditHint');
+      editBtn.title = hint;
+      editBtn.setAttribute('aria-label', hint);
+      editBtn.addEventListener('mousedown', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+      });
+      editBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const pos = this.currentPos();
+        if (pos !== undefined) this.onEditImage?.(pos);
+      });
+      this.previewEl.appendChild(editBtn);
+    }
   }
 
   update(node: PMNode): boolean {
@@ -424,6 +541,14 @@ class DitaImageNodeView implements NodeView {
     this.node = node;
     this.renderPreview(node);
     return true;
+  }
+
+  stopEvent(event: Event): boolean {
+    return event.target instanceof Node && this.previewEl.contains(event.target);
+  }
+
+  ignoreMutation(mutation: ViewMutationRecord): boolean {
+    return !this.contentDOM.contains(mutation.target);
   }
 
   destroy(): void {
@@ -829,6 +954,8 @@ export interface CreateDitaNodeViewsOptions {
   /** True while the document is not editable (not checked out / viewer / foreign lock). */
   isReadOnly?: () => boolean;
   onJumpToSource?: (filePath: string, line?: number, elementId?: string) => void;
+  /** Opens the image-edit dialog for the `<image>` node at `nodePos`. */
+  onEditImage?: (nodePos: number) => void;
 }
 
 export function createDitaNodeViews(
@@ -843,22 +970,22 @@ export function createDitaNodeViews(
     dita_codeblock: (node) => new DitaCodeblockNodeView(node, 'codeblock'),
     dita_pre: (node) => new DitaCodeblockNodeView(node, 'pre'),
     dita_prolog: (node, view, getPos) => new DitaPrologNodeView(node, view, getPos),
-    dita_image_block: (node) =>
-      new DitaImageNodeView(
-        node,
-        true,
-        options.resolveImageSrc,
-        options.getSemanticOverlay,
-        options.semanticRegistry,
-      ),
-    dita_image_inline: (node) =>
-      new DitaImageNodeView(
-        node,
-        false,
-        options.resolveImageSrc,
-        options.getSemanticOverlay,
-        options.semanticRegistry,
-      ),
+    dita_image_block: (node, view, getPos) =>
+      new DitaImageNodeView(node, view, getPos, true, {
+        resolveImageSrc: options.resolveImageSrc,
+        getSemanticOverlay: options.getSemanticOverlay,
+        semanticRegistry: options.semanticRegistry,
+        isReadOnly: options.isReadOnly,
+        onEditImage: options.onEditImage,
+      }),
+    dita_image_inline: (node, view, getPos) =>
+      new DitaImageNodeView(node, view, getPos, false, {
+        resolveImageSrc: options.resolveImageSrc,
+        getSemanticOverlay: options.getSemanticOverlay,
+        semanticRegistry: options.semanticRegistry,
+        isReadOnly: options.isReadOnly,
+        onEditImage: options.onEditImage,
+      }),
     dita_keyword: (node) => new DitaRefInlineNodeView(node, 'keyword', options),
     dita_xref: (node) => new DitaRefInlineNodeView(node, 'xref', options),
     dita_ph: (node) => new DitaRefInlineNodeView(node, 'ph', options),

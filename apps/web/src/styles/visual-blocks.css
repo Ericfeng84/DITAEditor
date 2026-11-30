@@ -161,6 +161,7 @@
   border-radius: 6px;
   border: 1px dashed #94a3b8;
   background: #ffffff;
+  position: relative;
 }
 
 .dita-nv-image-img {
@@ -178,12 +179,70 @@
   background: #f8fafc;
   padding: 0 0.35rem;
   font-size: 12px;
+  position: relative;
 }
 
 .dita-nv-image-meta {
   font-family: var(--font-mono);
   font-size: 11px;
   color: #475569;
+}
+
+/* The preview is the positioning context for the compact edit affordance. */
+.dita-nv-image-preview {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+}
+
+/* A loaded image hides its redundant `IMG · path` metadata bar; failures keep the error chip. */
+.dita-nv-image-block.dita-nv-image-loaded .dita-nv-image-meta,
+.dita-nv-image-inline.dita-nv-image-loaded .dita-nv-image-meta {
+  display: none;
+}
+
+/* The `<alt>` child renders as a soft caption below the block image. */
+.dita-nv-image-block .dita-nv-image-alt-slot {
+  display: block;
+  width: 100%;
+  text-align: center;
+  font-size: 12px;
+  color: #64748b;
+}
+.dita-nv-image-block .dita-nv-image-alt-slot:empty {
+  display: none;
+}
+
+/* No-tag mode keeps inline alt captions out of the prose flow unless the image is selected. */
+.dita-tag-mode-none .dita-nv-image-inline:not(.ProseMirror-selectednode) .dita-nv-image-alt-slot {
+  display: none;
+}
+
+/* Compact "edit image" affordance pinned to the preview's top-right corner. */
+.dita-nv-image-edit-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  opacity: 0;
+  pointer-events: none;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #334155;
+  font-size: 10px;
+  line-height: 1;
+  padding: 3px 8px;
+  cursor: pointer;
+  transition: opacity 0.12s ease;
+}
+.dita-nv-image-block:hover .dita-nv-image-edit-btn,
+.dita-nv-image-inline:hover .dita-nv-image-edit-btn,
+.dita-nv-image-block.ProseMirror-selectednode .dita-nv-image-edit-btn,
+.dita-nv-image-inline.ProseMirror-selectednode .dita-nv-image-edit-btn,
+.dita-nv-image-edit-btn:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 /* Reference parameter table (`properties` = prophead?, property+) */

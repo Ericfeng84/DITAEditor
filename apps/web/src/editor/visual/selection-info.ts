@@ -188,7 +188,10 @@ function buildInsertContextGroups(
   //    structures (`<p>`, `<section>`, `<steps>`, `<table>`) far more often, and the
   //    menu's first section is what the arrow keys land on.
   const deepest = breadcrumbs[breadcrumbs.length - 1]!;
-  const inlineCandidates = getAllowedChildElements(deepest.tagName, 'inline', taskModel);
+  // `<alt>` is edited through the image dialog / image caption, not the generic insert menu.
+  const inlineCandidates = getAllowedChildElements(deepest.tagName, 'inline', taskModel).filter(
+    (spec) => spec.tag !== 'alt',
+  );
   const inlineGroup: InsertContextGroup | null =
     inlineCandidates.length > 0
       ? {
@@ -361,7 +364,8 @@ export function findLegalAncestorDepthForBlock(
     const parentTag = getPmNodeTagName(node);
     if (!parentTag || node.isInline) continue;
     // Skip leaf textblocks for block insertion (prefer their structural parent)
-    if (['p', 'title', 'shortdesc', 'cmd', 'dt', 'desc', 'codeblock', 'pre'].includes(parentTag)) {
+    // and image nodes (a figure's interior is not a legal block-insertion context).
+    if (['p', 'title', 'shortdesc', 'cmd', 'dt', 'desc', 'codeblock', 'pre', 'image'].includes(parentTag)) {
       continue;
     }
     const taskModel = resolveTaskModelForDocument(state.doc);

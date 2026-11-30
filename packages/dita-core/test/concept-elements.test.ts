@@ -188,11 +188,9 @@ describe('concept grammar (DITA 1.3 concept.dtd)', () => {
     expect(pmDocToXml(pmDoc)).toBe(TOPIC_TRAILING_PARAGRAPH_XML);
   });
 
-  it('models <cite> as an inline node and keeps <alt> a lossless passthrough', () => {
+  it('models <cite> and <alt> as inline nodes', () => {
     expect(getElementSpec('cite')).toMatchObject({ kind: 'inline', pmNodeType: 'dita_cite' });
-    // <alt> lives inside <image>, whose children keep the source layout, so it stays passthrough.
-    expect(getElementSpec('alt')).toMatchObject({ kind: 'inline' });
-    expect(getElementSpec('alt')?.pmNodeType).toBeUndefined();
+    expect(getElementSpec('alt')).toMatchObject({ kind: 'inline', pmNodeType: 'dita_alt' });
 
     const inline = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
@@ -215,11 +213,12 @@ describe('concept grammar (DITA 1.3 concept.dtd)', () => {
       return true;
     });
     expect(names).toContain('dita_cite');
-    expect(names).toContain('unknown_inline');
+    expect(names).toContain('dita_alt');
 
     // `<alt>` keeps its content and attributes; only the whitespace layout inside `<image>` is
     // normalized by the deterministic serializer (hence the idempotency assertion).
     const back = pmDocToXml(pmDoc);
+    expect(back).toBe(inline);
     expect(back).toContain('<cite>OASIS DITA 1.3</cite>');
     expect(back).toContain('<alt>Alt text</alt>');
     expect(pmDocToXml(xmlToPmDoc(back, { position: false }).pmDoc)).toBe(back);

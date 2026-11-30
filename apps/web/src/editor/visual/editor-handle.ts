@@ -16,7 +16,9 @@ import {
   replaceBlockWithReuseAtPos,
   selectNodeAtPos,
   toggleInlineDitaElement,
+  updateImageNode,
   updateNodeRawAttr,
+  type ImageUpdatePayload,
   type ReuseAttrName,
 } from './commands';
 import { DITA_DECORATIONS_KEY } from './decorations';
@@ -76,6 +78,12 @@ export interface VisualEditorHandle {
    */
   replaceBlockWithReuse: (blockPos: number, attrName: ReuseAttrName, value: string) => boolean;
   updateAttr: (nodePos: number, attrName: string, value: string | null) => void;
+  /**
+   * Update an `<image>`'s `href` / `keyref` / `<alt>` in one transaction (image-edit dialog
+   * confirm). Never touches `@placement`; keeps the pinned breadcrumb so the AttributesPanel
+   * edit button does not clear the pinned image.
+   */
+  updateImage: (nodePos: number, payload: ImageUpdatePayload) => boolean;
   deleteNode: (nodePos: number) => void;
   moveNode: (nodePos: number, direction: 'up' | 'down') => void;
   /** Select + scroll a node into view (document outline click), with a short highlight flash. */
@@ -247,6 +255,21 @@ export function createVisualEditorHandle(deps: VisualEditorHandleDeps): VisualEd
         pinnedPosRef.current = keepPinned;
         emitSnapshot(view.state);
       }
+    },
+    updateImage(nodePos, payload) {
+      const view = viewRef.current;
+      if (!view) return false;
+      const keepPinned = pinnedPosRef.current;
+      const ok = updateImageNode(nodePos, payload)(view.state, (tr) => {
+        tr.setMeta('keepPinnedCrumb', true);
+        view.dispatch(tr);
+      });
+      if (ok) {
+        if (keepPinned !== null) pinnedPosRef.current = keepPinned;
+        view.focus();
+        emitSnapshot(view.state);
+      }
+      return ok;
     },
     deleteNode(nodePos) {
       const view = viewRef.current;

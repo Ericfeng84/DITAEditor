@@ -198,6 +198,7 @@ function buildBubbleItems(contextTag: string, activeTags: Set<string>): DitaElem
     (spec) =>
       spec.kind === 'inline' &&
       spec.tag !== 'image' &&
+      spec.tag !== 'alt' &&
       MODELED_INLINE_TAGS.has(spec.tag),
   );
   const byTag = new Map(allowed.map((spec) => [spec.tag, spec]));

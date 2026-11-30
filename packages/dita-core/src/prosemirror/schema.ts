@@ -58,6 +58,7 @@ function makeTextBlockSpec(
     group?: string;
     code?: boolean;
     whitespace?: 'pre' | 'normal';
+    isolating?: boolean;
   } = {},
 ): NodeSpec {
   return {
@@ -65,6 +66,7 @@ function makeTextBlockSpec(
     content: 'inline*',
     code: options.code,
     whitespace: options.whitespace,
+    isolating: options.isolating,
     attrs: baseAttrs(),
     toDOM(node) {
       return [domTag, attrsToDomDataset(tagName, node.attrs.rawAttrs as RawAttrs), 0];
@@ -270,7 +272,9 @@ const nodes: Record<string, NodeSpec> = {
   dita_desc: makeTextBlockSpec('desc', 'figcaption'),
   dita_codeblock: makeTextBlockSpec('codeblock', 'pre', { code: true, whitespace: 'pre' }),
   dita_pre: makeTextBlockSpec('pre', 'pre', { code: true, whitespace: 'pre' }),
-  dita_image_block: makeBlockContainerSpec('image', 'figure'),
+  /** Block image (`placement="break"` or direct child of `<fig>`/`<figgroup>`); isolating so
+   *  editing commands never merge prose across the figure boundary. */
+  dita_image_block: makeTextBlockSpec('image', 'figure', { isolating: true }),
   /** DITA 1.3 `<conbodydiv>` — groups sections/examples inside `<conbody>`. */
   dita_conbodydiv: makeBlockContainerSpec('conbodydiv', 'div'),
   /** DITA `<bodydiv>` — title-less group of body content (topic.mod: blocks | section | bodydiv). */
@@ -370,6 +374,7 @@ const nodes: Record<string, NodeSpec> = {
     },
   },
   dita_image_inline: makeInlineNodeSpec('image', 'span'),
+  dita_alt: makeInlineNodeSpec('alt', 'span'),
   dita_cmdname: makeInlineNodeSpec('cmdname', 'code'),
   dita_parmname: makeInlineNodeSpec('parmname', 'code'),
   dita_userinput: makeInlineNodeSpec('userinput', 'kbd'),

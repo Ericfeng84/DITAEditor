@@ -2,6 +2,7 @@ import type * as slimdom from 'slimdom';
 import {
   DITA_STRUCTURAL_ELEMENT_CONTAINERS,
   isBlockElementName,
+  isBlockImageElement,
   isInlineElementName,
   isWhitespacePreservingElement,
 } from '../model/dita-elements.js';
@@ -91,7 +92,10 @@ function hasBlockChildren(element: slimdom.Element): boolean {
       if (isBlockElementName(childEl.tagName)) {
         return true;
       }
-      if (childEl.getAttribute('placement') === 'break') {
+      if (
+        childEl.tagName === 'image' &&
+        isBlockImageElement(childEl.getAttribute('placement'), element.tagName)
+      ) {
         return true;
       }
       // Unknown/specialized element inside an element-only parent (no text siblings) formats as a block child
@@ -118,7 +122,11 @@ function hasNonWhitespaceTextOrInline(element: slimdom.Element): boolean {
       return true;
     } else if (child.nodeType === ELEMENT_NODE) {
       const childEl = child as slimdom.Element;
-      if (isBlockElementName(childEl.tagName) || childEl.getAttribute('placement') === 'break') {
+      if (
+        isBlockElementName(childEl.tagName) ||
+        (childEl.tagName === 'image' &&
+          isBlockImageElement(childEl.getAttribute('placement'), element.tagName))
+      ) {
         continue;
       }
       // Unknown non-inline element in an element-only parent is treated as a block child, not inline
@@ -245,7 +253,11 @@ function serializeElementNode(
     for (const child of el.childNodes) {
       if (child.nodeType === ELEMENT_NODE) {
         const childEl = child as slimdom.Element;
-        if (isBlockElementName(childEl.tagName) || childEl.getAttribute('placement') === 'break') {
+        if (
+          isBlockElementName(childEl.tagName) ||
+          (childEl.tagName === 'image' &&
+            isBlockImageElement(childEl.getAttribute('placement'), el.tagName))
+        ) {
           flushInline();
           lines.push(serializeElementNode(childEl, depth + 1, ctx, false));
           continue;

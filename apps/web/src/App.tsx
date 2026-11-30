@@ -10,7 +10,9 @@ import {
   generateSemanticElementId,
   getNodeSourceRange,
   getPmDocTitle,
+  getPmNodeRawAttrs,
   getPmNodeTagName,
+  getRawAttr,
   pmDocToXml,
   slimdomToPmDoc,
   type DitaTopicTemplateType,
@@ -65,7 +67,7 @@ import { DocumentBar } from './workbench/DocumentBar';
 import { TopicInspector, type InspectorTab } from './components/TopicInspector';
 import { WorkbenchHeader } from './components/WorkbenchHeader';
 import { WorkspaceDialog } from './components/WorkspaceDialog';
-import { XrefImageDialog } from './components/XrefImageDialog';
+import { XrefImageDialog, type ImageDialogValue } from './components/XrefImageDialog';
 import { AiAssistantPanel } from './ai/AiAssistantPanel';
 import { AiDiffDialog } from './ai/AiDiffDialog';
 import { DocumentIngestDialog } from './ingest/DocumentIngestDialog';
@@ -938,6 +940,13 @@ export function App({
     parentLabel: string;
   } | null>(null);
   const [refDialogMode, setRefDialogMode] = useState<'xref' | 'image' | null>(null);
+  /** Edit-mode image dialog target (null = insert mode). */
+  const [imageEditTarget, setImageEditTarget] = useState<{
+    docPath: string | null;
+    nodePos: number;
+    node: PMNode;
+    value: ImageDialogValue;
+  } | null>(null);
   const [keyrefDialogOpen, setKeyrefDialogOpen] = useState(false);
   // The AI assistant is the default inspector tab: it is the first thing a returning author
   // wants, and the attributes / reuse tabs stay one click away.
@@ -1100,13 +1109,86 @@ export function App({
     visualRef.current?.toggleInline('xref', attrs, linkText || undefined);
   }, []);
 
-  const handleConfirmImage = useCallback((attrs: RawAttrs, placement: 'inline' | 'break') => {
-    if (placement === 'inline') {
-      visualRef.current?.toggleInline('image', attrs);
-    } else {
-      visualRef.current?.insertBlock('image', undefined, attrs);
-    }
+  /** Read the current dialog payload of the `<image>` node at `nodePos` (null when stale). */
+  const readImageDialogValue = useCallback((nodePos: number): ImageDialogValue | null => {
+    const state = visualRef.current?.getCurrentPmState();
+    if (!state) return null;
+    const node = state.doc.nodeAt(nodePos);
+    if (!node || getPmNodeTagName(node) !== 'image') return null;
+    const rawAttrs = getPmNodeRawAttrs(node);
+    const children: PMNode[] = [];
+    node.forEach((child) => children.push(child));
+    const altChild = children.find((child) => getPmNodeTagName(child) === 'alt');
+    const alt = altChild ? altChild.textContent : (getRawAttr(rawAttrs, 'alt') ?? '');
+    return {
+      href: getRawAttr(rawAttrs, 'href') ?? '',
+      keyref: getRawAttr(rawAttrs, 'keyref') ?? '',
+      alt,
+      placement: node.type.name === 'dita_image_block' ? 'break' : 'inline',
+    };
   }, []);
+
+  const handleEditImage = useCallback(
+    (nodePos: number) => {
+      const value = readImageDialogValue(nodePos);
+      const node = visualRef.current?.getCurrentPmState()?.doc.nodeAt(nodePos);
+      if (!value || !node) {
+        announce(t('visual.announce.imageTargetStale'));
+        return;
+      }
+      visualRef.current?.selectNode(nodePos, true);
+      setImageEditTarget({ docPath: activeTab?.path ?? null, nodePos, node, value });
+      setRefDialogMode('image');
+    },
+    [readImageDialogValue, activeTab?.path, announce, t],
+  );
+
+  const openImageInsertDialog = useCallback(() => {
+    setImageEditTarget(null);
+    setRefDialogMode('image');
+  }, []);
+
+  const handleConfirmImage = useCallback(
+    (value: ImageDialogValue) => {
+      const target = imageEditTarget;
+      setImageEditTarget(null);
+      if (target) {
+        // Re-validate: the dialog may have been open while the document changed underneath.
+        const state = visualRef.current?.getCurrentPmState();
+        const node = state?.doc.nodeAt(target.nodePos);
+        const stillImage = node
+          ? getPmNodeTagName(node) === 'image' && node === target.node
+          : false;
+        if (!stillImage || activeTab?.path !== target.docPath) {
+          announce(t('visual.announce.imageTargetStale'));
+          return;
+        }
+        const ok = visualRef.current?.updateImage(target.nodePos, {
+          href: value.href,
+          keyref: value.keyref,
+          alt: value.alt,
+        });
+        if (ok === false) {
+          announce(t('visual.announce.imageTargetStale'));
+        }
+        return;
+      }
+
+      // Insert path: the legacy `alt` attribute feeds the skeleton helpers, which convert it
+      // into an `<alt>` child element (final XML never carries `@alt`).
+      const attrs: RawAttrs = [];
+      if (value.href) attrs.push({ name: 'href', value: value.href, namespaceURI: null });
+      if (value.keyref) attrs.push({ name: 'keyref', value: value.keyref, namespaceURI: null });
+      attrs.push({ name: 'placement', value: value.placement, namespaceURI: null });
+      if (value.alt) attrs.push({ name: 'alt', value: value.alt, namespaceURI: null });
+      if (value.placement === 'inline') {
+        visualRef.current?.toggleInline('image', attrs);
+      } else {
+        visualRef.current?.insertBlock('image', undefined, attrs);
+      }
+    },
+    [imageEditTarget, activeTab?.path, announce, t],
+  );
 
   const handleConfirmKeyref = useCallback(
     (tagName: 'keyword' | 'ph' | 'xref' | 'term', attrs: RawAttrs, fallbackText?: string) => {
@@ -2242,12 +2324,16 @@ export function App({
                                             onSnapshotChange={handleSnapshotChange}
                                             onDocChange={setVisualDoc}
                                             onAiRequest={handleVisualAiRequest}
-                                            onOpenXrefDialog={() => setRefDialogMode('xref')}
+                                            onOpenXrefDialog={() => {
+                                              setImageEditTarget(null);
+                                              setRefDialogMode('xref');
+                                            }}
                                             onOpenConrefDialog={openReuseTab}
                                             onMakeBlockReusable={handleMakeBlockReusable}
                                             onExtractBlockToReuse={handleExtractBlockToReuse}
                                             onAnnounce={announce}
                                             resolveImageSrc={resolveImageSrcForActiveTab}
+                                            onEditImage={handleEditImage}
                                             semanticOverlay={documentOverlays[activeTab.path] ?? null}
                                             activeDitaval={activeDitaval}
                                             activeDitavalPath={activeDitavalPath}
@@ -2278,8 +2364,11 @@ export function App({
                                                 onToggleInline={(tag) =>
                                                   visualRef.current?.toggleInline(tag)
                                                 }
-                                                onOpenXrefDialog={() => setRefDialogMode('xref')}
-                                                onOpenImageDialog={() => setRefDialogMode('image')}
+                                                onOpenXrefDialog={() => {
+                                                  setImageEditTarget(null);
+                                                  setRefDialogMode('xref');
+                                                }}
+                                                onOpenImageDialog={openImageInsertDialog}
                                                 onOpenKeyrefDialog={() => setKeyrefDialogOpen(true)}
                                                 onOpenConrefDialog={openReuseTab}
                                                 onTableAction={(action) =>
@@ -2448,6 +2537,8 @@ export function App({
                               onSelectBreadcrumb: (pos) => visualRef.current?.selectNode(pos, true),
                               onMoveNode: (pos, dir) => visualRef.current?.moveNode(pos, dir),
                               onDeleteNode: (pos) => visualRef.current?.deleteNode(pos),
+                              readOnly: !canEdit,
+                              onEditImage: handleEditImage,
                               keyspace,
                               canEditKeys: canManageKeys && Boolean(activeRootMapPath),
                               onOpenNewKey: (options) => {
@@ -2646,7 +2737,11 @@ export function App({
         keyspace={keyspace}
         onUploadImage={uploadWorkspaceImage}
         resolvePreviewUrl={resolveImageSrcForActiveTab}
-        onClose={() => setRefDialogMode(null)}
+        initialImage={imageEditTarget?.value ?? null}
+        onClose={() => {
+          setRefDialogMode(null);
+          setImageEditTarget(null);
+        }}
         onConfirmXref={handleConfirmXref}
         onConfirmImage={handleConfirmImage}
       />

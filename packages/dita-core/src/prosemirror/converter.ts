@@ -9,6 +9,7 @@ import {
 import {
   DITA_STRUCTURAL_ELEMENT_CONTAINERS,
   isBlockElementName,
+  isBlockImageElement,
   isWhitespacePreservingElement,
   MODELED_INLINE_TAGS,
   PM_NODE_TO_DITA_TAG,
@@ -120,16 +121,19 @@ const MODELED_TEXTBLOCKS: ReadonlyMap<string, string> = new Map([
   ['pre', 'dita_pre'],
 ]);
 
-function isBlockChildElement(el: slimdom.Element): boolean {
+function isBlockChildElement(el: slimdom.Element, parentTagName?: string | null): boolean {
   if (el.tagName === 'image') {
-    return el.getAttribute('placement') === 'break';
+    return isBlockImageElement(el.getAttribute('placement'), parentTagName);
   }
   return isBlockElementName(el.tagName);
 }
 
 function elementContainsBlockChild(el: slimdom.Element): boolean {
   for (const child of el.childNodes) {
-    if (child.nodeType === ELEMENT_NODE && isBlockChildElement(child as slimdom.Element)) {
+    if (
+      child.nodeType === ELEMENT_NODE &&
+      isBlockChildElement(child as slimdom.Element, el.tagName)
+    ) {
       return true;
     }
   }
@@ -275,6 +279,20 @@ function normalizeMixedInlineRun(nodes: PMNode[], hasBlockSiblings: boolean): PM
   return out;
 }
 
+/**
+ * Children of a block `<image>`: DITA 1.3 gives `<image>` an element-only content model
+ * `(alt?, longdescref?)`, so pure formatting whitespace is dropped and everything else
+ * (`<alt>`, comments, PIs, `longdescref`, stray text) goes through the inline path.
+ */
+function convertImageBlockChildren(el: slimdom.Element, ctx: DomToPmContext): PMNode[] {
+  const result: PMNode[] = [];
+  for (const child of el.childNodes) {
+    if (isPureWhitespaceText(child)) continue;
+    result.push(...convertInlineNode(child, ctx));
+  }
+  return result;
+}
+
 function convertBlockContainerChildren(el: slimdom.Element, ctx: DomToPmContext): PMNode[] {
   const result: PMNode[] = [];
   const isStructuralOnly = DITA_STRUCTURAL_ELEMENT_CONTAINERS.has(el.tagName);
@@ -301,7 +319,7 @@ function convertBlockContainerChildren(el: slimdom.Element, ctx: DomToPmContext)
     if (child.nodeType === ELEMENT_NODE) {
       const childEl = child as slimdom.Element;
       const childIsBlock =
-        isBlockChildElement(childEl) ||
+        isBlockChildElement(childEl, el.tagName) ||
         (!MODELED_INLINE_TAGS.has(childEl.tagName) &&
           childEl.tagName !== 'image' &&
           elementContainsBlockChild(childEl)) ||
@@ -460,11 +478,11 @@ function convertBlockElement(el: slimdom.Element, ctx: DomToPmContext): PMNode {
     );
   }
 
-  // 4. Block <image> (e.g., placement="break" or direct child of <fig>)
+  // 4. Block <image> (placement="break" or direct child of <fig>/<figgroup>)
   if (tagName === 'image') {
     return ditaSchema.nodes.dita_image_block!.create(
       { rawAttrs, namespaceURI },
-      convertBlockContainerChildren(el, ctx),
+      convertImageBlockChildren(el, ctx),
     );
   }
 

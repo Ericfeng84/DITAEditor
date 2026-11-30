@@ -278,6 +278,8 @@ export const DITA_CONTENT_MODEL: Readonly<Record<string, readonly string[]>> = {
   note: MIXED_CONTAINER_CHILDREN,
   fig: ['title', 'desc', 'image', 'p', 'codeblock', 'pre', 'simpletable'],
   image: ['alt'],
+  // DITA 1.3 `alt.content` — phrase-level markup inside an image alternative text.
+  alt: ['b', 'i', 'u', 'ph', 'keyword', 'term', 'varname', 'codeph'],
 
   // Simpletable
   simpletable: ['sthead', 'strow'],
@@ -448,9 +450,7 @@ const ELEMENT_SPEC_LIST: readonly DitaElementSpec[] = [
   { tag: 'apiname', label: 'API Name', labelZh: 'API 名称', description: 'Endpoint, class, or function name', category: 'inline', kind: 'inline', pmNodeType: 'dita_apiname', keywords: ['api', 'endpoint', '接口'] },
   { tag: 'fn', label: 'Footnote', labelZh: '脚注', description: 'Inline footnote annotation', category: 'inline', kind: 'inline', pmNodeType: 'dita_fn', keywords: ['footnote', '脚注'] },
   { tag: 'cite', label: 'Citation', labelZh: '引用标题', description: 'Title of a referenced book, standard, or document', category: 'inline', kind: 'inline', pmNodeType: 'dita_cite', keywords: ['citation', 'book', '引用'] },
-  // `<alt>` stays a lossless passthrough node: it lives inside `<image>`, whose children keep
-  // their source whitespace layout, so a dedicated PM node type would reflow golden files.
-  { tag: 'alt', label: 'Alternate Text', labelZh: '替代文本', description: 'Accessible text for an image or object (lossless passthrough)', category: 'inline', kind: 'inline', keywords: ['a11y', 'accessibility', '替代文本'] },
+  { tag: 'alt', label: 'Alternate Text', labelZh: '替代文本', description: 'Accessible alternative text for an image, edited as the dita_alt caption inside the image node', descriptionZh: '图片的无障碍替代文本，在图片节点内建模为 dita_alt 题注元素', category: 'inline', kind: 'inline', pmNodeType: 'dita_alt', keywords: ['a11y', 'accessibility', '替代文本'] },
   { tag: 'msgnum', label: 'Message Number', labelZh: '错误码', description: 'Error or message code shown to the user', category: 'inline', kind: 'inline', pmNodeType: 'dita_msgnum', keywords: ['error', 'code', '错误码'] },
   { tag: 'proptypehd', label: 'Property Type Header', labelZh: '属性类型表头', description: 'Header cell for the type column of a properties table', category: 'table', kind: 'inline', pmNodeType: 'dita_proptypehd', keywords: ['header', '表头'] },
   { tag: 'propvaluehd', label: 'Property Value Header', labelZh: '属性值表头', description: 'Header cell for the value column of a properties table', category: 'table', kind: 'inline', pmNodeType: 'dita_propvaluehd', keywords: ['header', '表头'] },
@@ -965,7 +965,6 @@ const ELEMENT_SPECIFIC_ATTRS: Readonly<Record<string, readonly DitaAttributeSpec
   image: [
     { name: 'href', label: 'Image Href', group: 'element', description: 'Relative path or URL to the image asset', placeholder: '../images/diagram.svg' },
     { name: 'keyref', label: 'Keyref', group: 'element', description: 'Key reference to an image resource' },
-    { name: 'alt', label: 'Alt Text', group: 'element', description: 'Alternative text for accessibility' },
     { name: 'placement', label: 'Placement', group: 'element', description: 'Inline flow or standalone block', values: ['inline', 'break'] },
     { name: 'align', label: 'Alignment', group: 'element', description: 'Horizontal alignment for block images', values: ['left', 'center', 'right', 'current'] },
     { name: 'width', label: 'Width', group: 'element', description: 'Display width (e.g. 480px, 80%)' },

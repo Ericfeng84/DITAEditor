@@ -32,6 +32,7 @@ import {
   Archive,
   CopyPlus,
   ExternalLink,
+  Image as ImageIcon,
   KeyRound,
   Pencil,
   Plus,
@@ -77,6 +78,10 @@ export interface AttributesPanelProps {
   onDeleteNode: (nodePos: number) => void;
   keyspace?: KeyspaceResult | null;
   canEditKeys?: boolean;
+  /** Read-only documents hide every editing affordance, including the image edit button. */
+  readOnly?: boolean;
+  /** "Edit image…" for the selected `<image>` (opens the image dialog in edit mode). */
+  onEditImage?: (nodePos: number) => void;
   /** Opens `NewKeyDialog`; `onCreated` hands the new qualified key back for one-click binding. */
   onOpenNewKey?: (options?: {
     initialKeyName?: string;
@@ -131,6 +136,8 @@ export function AttributesPanel({
   onDeleteNode,
   keyspace = null,
   canEditKeys = false,
+  readOnly = false,
+  onEditImage,
   onOpenNewKey,
   onUpdateKeyValue,
   onInspectKeyDef,
@@ -608,6 +615,17 @@ export function AttributesPanel({
             <ArrowDown className="h-3 w-3" aria-hidden="true" />
             {t('attributes.moveDownShort')}
           </button>
+          {tagName === 'image' && !readOnly && onEditImage ? (
+            <button
+              type="button"
+              onClick={() => onEditImage(activeItem.pos)}
+              className="dita-mini-btn"
+              title={t('attributes.editImage')}
+            >
+              <ImageIcon className="h-3 w-3" aria-hidden="true" />
+              {t('attributes.editImage')}
+            </button>
+          ) : null}
           <button
             type="button"
             disabled={deleteObstacle !== null}
