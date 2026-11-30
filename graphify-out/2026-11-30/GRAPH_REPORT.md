@@ -1,7 +1,7 @@
 # Graph Report - DITAEditor  (2026-11-30)
 
 ## Corpus Check
-- 662 files · ~799,230 words
+- 662 files · ~799,353 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 81 file(s) not represented in the graph (top: .dita 30, .css 26, (none) 6)
 

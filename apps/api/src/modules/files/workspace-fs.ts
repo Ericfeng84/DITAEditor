@@ -121,6 +121,22 @@ export function sanitizeWorkspaceDirName(raw: string): string {
     .slice(0, 64);
 }
 
+/**
+ * Folder names directly under the data root that belong to internal system data (ingest staging,
+ * draft assets, branch worktrees, publish output). A manual must never be allocated one of these
+ * exact paths, even when the folder does not exist yet.
+ */
+export const RESERVED_WORKSPACE_DIR_NAMES = new Set([
+  'ingest',
+  'draft-assets',
+  'git-worktrees',
+  'publish',
+]);
+
+export function isReservedWorkspaceDirName(name: string): boolean {
+  return RESERVED_WORKSPACE_DIR_NAMES.has(name);
+}
+
 export interface WorkspaceDiagnostic {
   id: string;
   filePath: string;
@@ -623,6 +639,20 @@ export class WorkspaceManager {
     };
   }
 
+  /**
+   * Reserved names are internal data folders, so a manual named like one gets the first free
+   * `<name>-2`, `<name>-3`, … sibling instead of scaffolding into the reserved path.
+   */
+  private async firstFreeReservedSibling(parentDir: string, dirName: string): Promise<string> {
+    let counter = 2;
+    let candidate = path.join(parentDir, `${dirName}-${counter}`);
+    while (existsSync(candidate)) {
+      counter += 1;
+      candidate = path.join(parentDir, `${dirName}-${counter}`);
+    }
+    return candidate;
+  }
+
   /** Create + initialize a brand-new workspace directory, optionally with a starter topic/map. */
   async createWorkspace(options: {
     name: string;
@@ -645,7 +675,9 @@ export class WorkspaceManager {
     }
 
     const dirName = sanitizeWorkspaceDirName(displayName) || 'dita-project';
-    const targetDir = path.join(parentDir, dirName);
+    const targetDir = isReservedWorkspaceDirName(dirName)
+      ? await this.firstFreeReservedSibling(parentDir, dirName)
+      : path.join(parentDir, dirName);
 
     if (existsSync(targetDir)) {
       const existing = await fs.readdir(targetDir);

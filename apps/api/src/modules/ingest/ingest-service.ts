@@ -288,6 +288,22 @@ export function normalizeIngestOptions(input: Partial<IngestJobOptions>): Ingest
   return options;
 }
 
+/**
+ * Single source of truth for the ingest staging root: explicit option → `DITA_INGEST_DIR` →
+ * `<importsRootDir>/ingest`, always absolute. `index.ts` reuses it so the manual registry reserves
+ * exactly the folder the queue actually writes to.
+ */
+export function resolveIngestRootDir(input: {
+  importsRootDir: string;
+  ingestRootDir?: string;
+}): string {
+  return path.resolve(
+    input.ingestRootDir ??
+      process.env.DITA_INGEST_DIR ??
+      path.join(input.importsRootDir, 'ingest'),
+  );
+}
+
 export class IngestService {
   private readonly db: DitaDatabase;
   private readonly settings: ParserSettingsService;
@@ -326,11 +342,10 @@ export class IngestService {
     this.drafts = options.drafts;
     this.locks = options.locks;
     this.importsRootDir = options.importsRootDir;
-    this.ingestRootDir = path.resolve(
-      options.ingestRootDir ??
-        process.env.DITA_INGEST_DIR ??
-        path.join(options.importsRootDir, 'ingest'),
-    );
+    this.ingestRootDir = resolveIngestRootDir({
+      importsRootDir: options.importsRootDir,
+      ingestRootDir: options.ingestRootDir,
+    });
     this.concurrency = Math.max(
       1,
       (options.concurrency ?? Number(process.env.DITA_INGEST_CONCURRENCY ?? 1)) || 1,

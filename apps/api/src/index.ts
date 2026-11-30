@@ -44,7 +44,7 @@ import { PublishProfileService } from './modules/publish/publish-profiles.js';
 import { PublishService } from './modules/publish/publish-service.js';
 import { defaultWebDistDir, registerWebStaticRoutes } from './modules/static/web-static.js';
 import { registerStrictValidationRoutes } from './modules/validate/routes.js';
-import { IngestService } from './modules/ingest/ingest-service.js';
+import { IngestService, resolveIngestRootDir } from './modules/ingest/ingest-service.js';
 import { ParserSettingsService } from './modules/ingest/parser-settings-service.js';
 import { registerIngestRoutes } from './modules/ingest/routes.js';
 import type { IngestStrictValidator } from './modules/ingest/agent/types.js';
@@ -235,6 +235,11 @@ export function createServer(options: CreateServerOptions = {}) {
   // branch worktree can stay permanently clean at HEAD.
   const draftAssetsRootDir =
     options.draftAssetsRootDir ?? path.join(workspace.importsRootDir, 'draft-assets');
+  // Phase 14: ingest staging lives under the imports root but is internal data, never a manual.
+  const ingestRootDir = resolveIngestRootDir({
+    importsRootDir: workspace.importsRootDir,
+    ingestRootDir: options.ingestRootDir,
+  });
   const drafts = new DraftService({
     db: database.db,
     draftAssetsRootDir,
@@ -284,6 +289,12 @@ export function createServer(options: CreateServerOptions = {}) {
     importsRootDir: workspace.importsRootDir,
     registryWorkspace: workspace,
     sampleTemplateDir,
+    reservedRootDirs: [
+      git.worktreesRootDir,
+      draftAssetsRootDir,
+      publish.rootDir,
+      ingestRootDir,
+    ],
   });
   const context = new ManualContextResolver({
     registry,
@@ -378,7 +389,7 @@ export function createServer(options: CreateServerOptions = {}) {
     drafts,
     locks,
     importsRootDir: workspace.importsRootDir,
-    ingestRootDir: options.ingestRootDir,
+    ingestRootDir,
     ditaRuntime: options.ditaRuntime,
     strictValidator: options.ingestStrictValidator,
     fetchImpl: options.ingestFetchImpl,

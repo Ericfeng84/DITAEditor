@@ -166,6 +166,7 @@ export const apiMessagesZh = {
   'manuals.builtinNotRemovable': '内置示例手册不能从工作台移除，可选择归档',
   'manuals.rootDirMissing': '手册目录不存在：{path}',
   'manuals.rootDirExists': '该目录已登记为手册：{path}',
+  'manuals.pathReserved': '该目录是系统内部数据目录，不能作为手册：{path}',
   'manuals.invalidMode': '不支持的手册创建方式：{mode}',
   'manuals.nameRequired': '手册名称不能为空',
   'manuals.createFailed': '手册创建失败',
@@ -528,6 +529,8 @@ export const apiMessagesEn: Record<ApiMessageKey, string> = {
     'The built-in sample manual cannot be removed from the workbench; archive it instead',
   'manuals.rootDirMissing': 'The manual folder does not exist: {path}',
   'manuals.rootDirExists': 'That folder is already registered as a manual: {path}',
+  'manuals.pathReserved':
+    'That folder is reserved for internal system data and cannot be a manual: {path}',
   'manuals.invalidMode': 'Unsupported manual creation mode: {mode}',
   'manuals.nameRequired': 'A manual name is required',
   'manuals.createFailed': 'Creating the manual failed',

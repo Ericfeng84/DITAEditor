@@ -4362,9 +4362,9 @@
     "semantic_hash": ""
   },
   "apps/api/src/modules/manuals/manual-purge-service.ts": {
-    "mtime": 1796017947.2337856,
-    "seen": 1796018645.447358,
-    "ast_hash": "de9d87fd9ad45302e2a6c1fe40641028",
+    "mtime": 1796018771.3316007,
+    "seen": 1796018954.4283369,
+    "ast_hash": "5be247731773158a7da7b468db38b522",
     "semantic_hash": ""
   },
   "apps/api/test/manual-lifecycle.test.ts": {
@@ -4374,15 +4374,15 @@
     "semantic_hash": ""
   },
   "apps/web/src/workbench/PurgeManualDialog.tsx": {
-    "mtime": 1796017597.4877534,
-    "seen": 1796018645.447656,
-    "ast_hash": "956ced21132b3ce8bb3096505ff2d327",
+    "mtime": 1796018672.9095232,
+    "seen": 1796018954.4286988,
+    "ast_hash": "e5b04778514a714a01352e35e6515db6",
     "semantic_hash": ""
   },
   "apps/web/test/phase18-manual-lifecycle.test.tsx": {
-    "mtime": 1796018273.9684544,
-    "seen": 1796018645.447686,
-    "ast_hash": "c97204e4b4a501bc2600092f35e0e004",
+    "mtime": 1796018678.4351969,
+    "seen": 1796018954.428737,
+    "ast_hash": "c327a389fe7a77ab81bffe8e5cf9debb",
     "semantic_hash": ""
   },
   "docs/plans/phase18-manual-export-and-purge.md": {

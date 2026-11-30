@@ -31,7 +31,7 @@ import type { ApiLocale } from '../../i18n/locale.js';
 import type { GitManager } from '../git/git-manager.js';
 import type { IdentityUser } from '../identity/identity-service.js';
 import { fileExistsInOverlay, readFileWithOverlay } from '../files/overlay-workspace.js';
-import type { WorkspaceFileNode } from '../files/workspace-fs.js';
+import { isReservedWorkspaceDirName, type WorkspaceFileNode } from '../files/workspace-fs.js';
 import type { DraftService } from '../locks/draft-service.js';
 import type { LockService } from '../locks/lock-service.js';
 import type { ManualSession } from '../manuals/manual-context-resolver.js';
@@ -257,7 +257,10 @@ export async function materializeNewManual(
   const stem = sanitizeStem(plan.title || input.sourceFilename);
   let dirName = stem;
   let counter = 2;
-  while (existsSync(path.join(deps.importsRootDir, dirName))) {
+  while (
+    existsSync(path.join(deps.importsRootDir, dirName)) ||
+    isReservedWorkspaceDirName(dirName)
+  ) {
     dirName = `${stem}-${counter}`;
     counter += 1;
   }

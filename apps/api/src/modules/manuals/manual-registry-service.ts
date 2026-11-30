@@ -5,14 +5,27 @@ import path from 'node:path';
 import { and, count, desc, eq, inArray, like, or, type SQL } from 'drizzle-orm';
 import type { DitaDatabase } from '../../db/client.js';
 import { manuals, repositories, topicAssignments, type ManualRow } from '../../db/schema.js';
-import { fileLocks, manualPublishProfiles, publishJobs, versionAuditLogs, workingDrafts } from '../../db/schema.js';
+import {
+  fileLocks,
+  ingestJobs,
+  manualPublishProfiles,
+  publishJobs,
+  translationLinks,
+  versionAuditLogs,
+  workingDrafts,
+} from '../../db/schema.js';
 import type { ApiLocale } from '../../i18n/locale.js';
 import { apiT } from '../../i18n/messages.js';
 import { httpError } from '../errors.js';
 import { repositoryIdFor, validateBranchName, type GitManager } from '../git/git-manager.js';
 import type { IdentityUser } from '../identity/identity-service.js';
 import { normalizeLangTag } from '../translation/types.js';
-import { WorkspaceManager, type WorkspaceScaffold } from '../files/workspace-fs.js';
+import {
+  isReservedWorkspaceDirName,
+  RESERVED_WORKSPACE_DIR_NAMES,
+  WorkspaceManager,
+  type WorkspaceScaffold,
+} from '../files/workspace-fs.js';
 
 export interface ManualStats {
   totalTopics: number;
@@ -91,6 +104,12 @@ export interface ManualRegistryOptions {
    * (or a read-only container/desktop bundle); the builtin manual is its writable copy instead.
    */
   sampleTemplateDir?: string;
+  /**
+   * Directories that hold internal system data (ingest staging, draft assets, branch worktrees,
+   * publish output) and must never be registered as manuals. Named children of the imports root
+   * are always reserved; extra absolute paths can be passed for custom deployments.
+   */
+  reservedRootDirs?: string[];
 }
 
 const BUILTIN_SCOPE_DIRS = new Set(['git-worktrees', 'publish']);
@@ -209,6 +228,7 @@ export class ManualRegistryService {
   readonly importsRootDir: string;
   private readonly statsCache = new Map<string, { at: number; stats: ManualStats }>();
   private readonly sampleTemplateDir: string | null;
+  private readonly reservedRootDirs: string[];
 
   constructor(options: ManualRegistryOptions) {
     this.db = options.db;
@@ -219,6 +239,10 @@ export class ManualRegistryService {
     this.sampleTemplateDir = options.sampleTemplateDir
       ? path.resolve(options.sampleTemplateDir)
       : null;
+    this.reservedRootDirs = [
+      ...[...RESERVED_WORKSPACE_DIR_NAMES].map((name) => path.join(this.importsRootDir, name)),
+      ...(options.reservedRootDirs ?? []).map((dir) => path.resolve(dir)),
+    ];
     // Dedicated manager so creating a manual never repoints a live request session.
     this.creationManager = new WorkspaceManager({
       workspaceDir: this.defaultRootDir,
@@ -236,6 +260,7 @@ export class ManualRegistryService {
     const candidates: Array<{ rootDir: string; name: string; lastOpenedAt: number; builtin?: boolean }> =
       [];
 
+    await this.retireInternalWorkspaceRows();
     await this.rehomeBuiltinSampleManual();
 
     if (existsSync(this.defaultRootDir)) {
@@ -269,10 +294,9 @@ export class ManualRegistryService {
     try {
       const dirents = await readdir(this.importsRootDir, { withFileTypes: true });
       for (const dirent of dirents) {
-        if (!dirent.isDirectory() || dirent.name.startsWith('.') || dirent.name === 'publish') {
-          continue;
-        }
+        if (!dirent.isDirectory() || dirent.name.startsWith('.')) continue;
         const candidate = path.join(this.importsRootDir, dirent.name);
+        if (await this.isReservedRoot(candidate)) continue;
         const real = await realpath(candidate).catch(() => candidate);
         if (hidden.has(real) || hidden.has(candidate)) continue;
         if (await this.isReadOnlySampleTemplate(candidate)) continue;
@@ -283,12 +307,73 @@ export class ManualRegistryService {
     }
 
     for (const candidate of candidates) {
+      // Registry entries can also point at internal folders; never let them reach registration.
+      // The builtin (configured default) workspace is exempt so a custom data root still starts.
+      if (candidate.builtin !== true && (await this.isReservedRoot(candidate.rootDir))) continue;
       await this.registerDirectory(candidate.rootDir, {
         name: candidate.name,
         lastOpenedAt: candidate.lastOpenedAt,
         isBuiltin: candidate.builtin === true,
         locale,
       });
+    }
+  }
+
+  /**
+   * True for internal data folders that must never become manuals: a named child of the imports
+   * root (`ingest`, `draft-assets`, `git-worktrees`, `publish`), or any configured reserved root.
+   * Purely path-based — a manual may legitimately be called "my-ingest", so never substring-match.
+   */
+  private async isReservedRoot(dir: string): Promise<boolean> {
+    const resolved = path.resolve(dir);
+    const real = await realpath(resolved).catch(() => resolved);
+
+    if (isReservedWorkspaceDirName(path.basename(resolved))) {
+      if (path.dirname(resolved) === this.importsRootDir) return true;
+    }
+
+    const importsReal = await realpath(this.importsRootDir).catch(() => this.importsRootDir);
+    if (
+      isReservedWorkspaceDirName(path.basename(real)) &&
+      path.dirname(real) === importsReal
+    ) {
+      return true;
+    }
+
+    for (const reserved of this.reservedRootDirs) {
+      if (resolved === reserved || real === reserved) return true;
+      const reservedReal = await realpath(reserved).catch(() => reserved);
+      if (resolved === reservedReal || real === reservedReal) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Retires legacy manual rows that point at internal data directories (earlier builds
+   * auto-registered every child of the imports root). Nothing on disk is touched: a row with no
+   * history is deleted and tombstoned in `workspaces.json`; a row with activity is archived so
+   * its locks, drafts, assignments and jobs keep resolving.
+   */
+  private async retireInternalWorkspaceRows(): Promise<void> {
+    const rows = await this.db.select().from(manuals).where(eq(manuals.isBuiltin, 0));
+    for (const row of rows) {
+      if (!(await this.isReservedRoot(row.rootDir))) continue;
+      this.statsCache.delete(row.rootDir);
+
+      if (await this.hasManualActivity(row.id)) {
+        if (row.archived !== 1) {
+          await this.db
+            .update(manuals)
+            .set({ archived: 1, updatedAt: Date.now() })
+            .where(eq(manuals.id, row.id));
+        }
+        continue;
+      }
+
+      await this.db.delete(topicAssignments).where(eq(topicAssignments.manualId, row.id));
+      await this.db.delete(manuals).where(eq(manuals.id, row.id));
+      await this.deleteRepositoryRow(row.id);
+      await this.registryWorkspace.hideWorkspaceDir(row.rootDir);
     }
   }
 
@@ -377,6 +462,21 @@ export class ManualRegistryService {
         .select({ n: count() })
         .from(manualPublishProfiles)
         .where(eq(manualPublishProfiles.manualId, manualId)),
+      this.db.select({ n: count() }).from(ingestJobs).where(eq(ingestJobs.projectId, manualId)),
+      this.db
+        .select({ n: count() })
+        .from(ingestJobs)
+        .where(eq(ingestJobs.createdManualId, manualId)),
+      // Phase 16: a translation family referencing the row must survive retirement as archived.
+      this.db
+        .select({ n: count() })
+        .from(translationLinks)
+        .where(
+          or(
+            eq(translationLinks.sourceManualId, manualId),
+            eq(translationLinks.targetManualId, manualId),
+          ),
+        ),
     ];
     for (const probe of probes) {
       const rows = await probe.catch(() => [{ n: 0 }]);
@@ -417,6 +517,11 @@ export class ManualRegistryService {
     } = {},
   ): Promise<ManualView> {
     const resolvedRootDir = path.resolve(rootDir);
+    // The builtin default workspace is user-configured, so it may legitimately live in a folder
+    // whose name is otherwise reserved; only ordinary manuals are rejected.
+    if (options.isBuiltin !== true && (await this.isReservedRoot(resolvedRootDir))) {
+      throw httpError(400, 'manuals.pathReserved', { path: resolvedRootDir });
+    }
     const real = await realpath(resolvedRootDir).catch(() => resolvedRootDir);
     const timestamp = Date.now();
     const markerId = await readManualIdMarker(real);
