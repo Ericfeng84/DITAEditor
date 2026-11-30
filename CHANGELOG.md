@@ -3,6 +3,34 @@
 DITAEditor 的重要变更记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.13.0] — 2026-11-30
+
+**手册生命周期闭环 + Word/PDF 图片全链路修复**。工作台新增**管理员物理删除手册**（影响面预览、手册名二次确认、锁 / 草稿 / 发布 / 导入 / 翻译关联级联清理）与**整本手册多语言源文件 ZIP 导出**（按语言家族逐语言读取 Git `HEAD` 基线，所有角色可用）；文档导入补齐 **MarkItDown 链路的 Word / PDF 内嵌图片提取**（含组合图、形状填图、BMP/TIFF 转 PNG 与资产去重）；编辑器把 `<fig><image>` 渲染为真正的图片块并建模 `<alt>`，修复插入图片后无法选中的问题。
+
+### Added
+
+- **管理员物理删除手册（Phase 18，`apps/api/src/modules/manuals/manual-purge-service.ts`）**：新增 `GET /api/manuals/:id/purge-preview` 与 `POST /api/manuals/:id/purge`，仅 `admin` 可用且内置示例手册禁止删除。预览返回将清理的锁、未签入草稿持有人、发布 / 导入任务、翻译关联、分配与术语库数量；执行时先取消并等待运行中任务退出，再移除全部分支 worktree、原子隔离目录（数据库事务失败可回滚），最后级联删除 `file_locks` / `working_drafts` / `publish_jobs` / `ingest_jobs` / `translation_links` / 术语库等运维数据并从 `workspaces.json` 撤销登记。路径安全硬拒绝根目录、home 与数据根祖先，工作区外目录需显式 `allowExternalPath` 并校验 `.git/ditaeditor-id`。
+- **多语言手册导出（Phase 18，`apps/api/src/modules/manuals/manual-export-service.ts`）**：新增 `GET /api/manuals/:id/export`，`viewer` 也可导出任意成员创建的手册。按 `translation_links` 解析整个语言家族，Git 手册逐分支 `git archive` 读取 `HEAD`，非 Git 手册复制磁盘基线，输出 `<手册名>/<lang>/...` + `manifest.json` 的流式 ZIP；任何人的未签入草稿、未跟踪文件、`.git` 与 DITA-OT 产物都不会进入压缩包。
+- **`PurgeManualDialog` 与卡片菜单分层（`apps/web/src/workbench/`）**：导出对所有角色可见，物理删除项仅管理员可见；确认弹窗展示影响面计数、要求输入手册名、外部目录额外勾选授权，并对运行中的发布 / 导入任务给出提示；下载使用 RFC 5987 文件名（中文手册名不乱码）。
+- **MarkItDown Word / PDF 图片提取（Phase 19，`apps/api/src/modules/ingest/parsers/markitdown-media-helper.ts`）**：以 TypeScript 字符串内嵌 Python 辅助脚本，复用 `markitdown[all]` 自带的 `pdfplumber` / `mammoth` / `Pillow`，零新增依赖。DOCX 覆盖 `<wpg:wgp>` 组合图、`<wps:wsp><a:blipFill>` 形状填图、缺少 `<mc:Fallback>` 的 `<mc:AlternateContent>` 与 `<v:imagedata o:relid>`；PDF 用 `pdfplumber` 逐页提取并合并切片条带、过滤装饰与重复页眉页脚；BMP / TIFF / X-PNG / PJPEG 自动转 PNG（浏览器与 FOP 2.9 均可渲染）。无法定位对应 Python 解释器时自动回退到原生 `markitdown` CLI。
+- **`<fig><image>` 块级渲染与 `<alt>` 建模（`packages/dita-core` + `apps/web/src/editor/visual/`）**：`<fig>` / `<figgroup>` 直接子级的 `<image>` 现在按块模型渲染（不再因缺少 `@placement="break"` 退化为 18px 行内缩略图），并新增 `alt` 元素模型（`dita_alt`，替代已弃用的 `@alt` 属性）。图片块可用 `NodeSelection` 选中，预览区、图片 NodeView 的「编辑」按钮与属性检查器的「编辑图片…」都能打开编辑弹窗修改 `href` / `keyref` / `<alt>`（编辑模式不改 `@placement`，保证最小 Git Diff）；`Enter` / `Backspace` / 文本输入围绕图片节点做了守卫，插入新图片后不再无法选中或误删 `<alt>`。
+- **全局 AI 设置入口（`apps/web/src/ai/AiSettingsHost.tsx`）**：`main.tsx` 只挂载一个 AI 设置弹窗实例，`SessionSettingsMenu` 新增常驻「AI 设置」项（未配置时显示黄点），手册中心、术语库、编辑器与导入页共享同一入口；静态演示模式隐藏该入口。
+
+### Changed
+
+- **手册登记排除内部数据目录（`apps/api/src/modules/files/workspace-fs.ts`）**：`ingest` / `draft-assets` / `git-worktrees` / `publish` 按名称与 `createServer()` 解析出的根目录双重保留，自动发现跳过、手动接入以 `manuals.pathReserved` 拒绝；启动时把历史上误登记的行删除或归档（不触碰磁盘数据）；新建手册与导入落盘遇到保留名时使用首个空闲的 `name-2` 同级目录。
+- **块转换降级为未建模元素（`packages/dita-core/src/prosemirror/block-convert.ts`）**：转换规则上移到 `@dita/core`，菜单与命令共用同一个 `canConvertBlock()` 可行性判断；目标元素没有专用 ProseMirror 节点时（例如段落转 `<hazardstatement>`，回归前是静默无效）改为包装成带显式 `tagName` 的 `unknown_block` / `unknown_pre_block`，保留原始标签、属性与内容，并在真正拒绝转换时提示 `block.convertFailed`。
+- `@dita/core` 的 `extractDataUriImages()` 扩展 `bmp` / `tiff` / `x-png` / `pjpeg` / `avif` 等 MIME 映射，改用括号与转义引号感知的扫描器解析 `![alt](data:image/...)`，`alt` 含 `]`、`title` 含 `\"` 时不再漏提；未识别 `data:image/*` 被清理时会记录明确 warning。
+- 导入资产只以 `<stagingDir>/assets/<fileName>` 为单一来源（`ingest_jobs.assets_json` 不再冗余保存 base64）；`materializeMarkdownAssets()` 不再递归扫描自己刚写入的 `assets/` 目录，消除图片 2× 重复落盘。
+- Writer Agent 在 Prompt 中标注「本节源文必含图片」，生成后核对 `asset://` 引用是否遗漏并写入告警；MarkItDown 解析器默认开启 `keepDataUris`，前端默认状态与后端对齐，并更新中英文案说明 Word / PDF 图片现已支持提取（扫描版 PDF 的 OCR 仍推荐 Docling）。
+
+### Verification
+
+- `pnpm -r build` / `pnpm -r typecheck` / `pnpm -r test` 全绿：1671 项通过（1 项跳过；`@dita/core` 338 / `@dita/web` 850 / `@dita/api` 381 / `@dita/site` 33 / `@dita/desktop` 69）。
+- 新增 `apps/api/test/manual-lifecycle.test.ts`（导出权限、多语言 ZIP、基线隔离、物理删除级联、路径安全、运行任务保护）与 `apps/web/test/phase18-manual-lifecycle.test.tsx`（卡片菜单分层、`PurgeManualDialog` 确认门禁）。
+- 新增 `apps/api/test/ingest-markitdown-media.test.ts`（783 行：4 类 DOCX 复杂结构、BMP/TIFF 转换、Figure/PDF 图文提取、资产去重、CLI 降级）与 `packages/dita-core/test/fig-image.test.ts`、`apps/web/test/fig-image-editing.test.ts`（块级渲染、`<alt>` 往返、选中与属性编辑）。
+- 图片与导出相关的真实文档回归：含图 `.docx` / `.pdf` 导入后图片数量与源文件一致，`<fig><image><alt>` 经「XML → ProseMirror → XML」往返保持字节级一致。
+
 ## [1.12.0] — 2026-11-29
 
 **Windows 安装向导的组件安装器补齐 Git 最新版与 MarkItDown**。Git for Windows 不再钉死旧版本，安装时解析 GitHub `releases/latest` 的最新 64 位安装包；新增 **MarkItDown** 组件，用 `uv` 引导安装 `markitdown[all]` 与自带 Python 3.12，用户无需预装 Python / pipx 即可解锁 Word / PPT / PDF / Excel 文档导入。
