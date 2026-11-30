@@ -17,6 +17,7 @@ import type {
   AiProposalVerification,
   AiPublicConfig,
   AiRetryEvent,
+  AiSettingsTab,
   AiStreamRequest,
   AiSubAction,
   AiTargetSpec,
@@ -83,6 +84,9 @@ interface AiPanelState {
   usage: AiUsageSummary | null;
   usageLoading: boolean;
   usageError: string | null;
+  /** Global AI settings dialog (mounted once by `AiSettingsHost`). */
+  settingsOpen: boolean;
+  settingsTab: AiSettingsTab;
 
   openPanel: (intent?: AiPanelIntent) => void;
   closePanel: () => void;
@@ -99,6 +103,9 @@ interface AiPanelState {
   saveConfig: (patch: AiConfigPatch) => Promise<boolean>;
   testConfig: (input: AiConfigTestInput) => Promise<AiConfigTestResult>;
   loadUsage: (days?: number, limit?: number) => Promise<void>;
+  /** Every header may open the same settings dialog; the dialog itself loads the config. */
+  openSettings: (tab?: AiSettingsTab) => void;
+  closeSettings: () => void;
   reset: () => void;
 }
 
@@ -140,6 +147,8 @@ const INITIAL_STATE = {
   usage: null,
   usageLoading: false,
   usageError: null,
+  settingsOpen: false,
+  settingsTab: 'llm' as AiSettingsTab,
 };
 
 export const useAiStore = create<AiPanelState>((set, get) => {
@@ -341,6 +350,14 @@ export const useAiStore = create<AiPanelState>((set, get) => {
       } catch (error) {
         set({ usageLoading: false, usageError: errorMessage(error) });
       }
+    },
+
+    openSettings(tab = 'llm') {
+      set({ settingsOpen: true, settingsTab: tab });
+    },
+
+    closeSettings() {
+      set({ settingsOpen: false, settingsTab: 'llm' });
     },
 
     reset() {

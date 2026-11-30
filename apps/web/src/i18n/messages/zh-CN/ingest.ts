@@ -45,6 +45,7 @@ export const zhCNIngest = {
   'ingest.readiness.llmReady': '已配置',
   'ingest.readiness.llmMissing': '缺少 API Key',
   'ingest.readiness.openAiSettings': '配置 AI',
+  'ingest.readiness.aiSettings': 'AI 设置',
   'ingest.readiness.direct': 'Markdown 直通',
   'ingest.readiness.doclingServe': 'Docling Serve',
   'ingest.readiness.doclingCli': 'Docling CLI',

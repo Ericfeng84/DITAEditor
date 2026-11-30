@@ -25,6 +25,8 @@ beforeEach(() => {
     error: null,
     meta: null,
     config: null,
+    settingsOpen: false,
+    settingsTab: 'llm',
   });
 });
 
@@ -476,6 +478,20 @@ describe('WorkbenchHeader: settings menu', () => {
     expect(menu.contains(locale)).toBe(true);
     const help = screen.getByRole('menuitem', { name: t('help.openAria') });
     expect(menu.contains(help)).toBe(true);
+  });
+
+  it('keeps the AI settings entry permanently in the gear menu', () => {
+    renderHeader();
+    fireEvent.click(screen.getByTestId('header-settings-button'));
+
+    const ai = screen.getByTestId('session-settings-ai');
+    expect(ai.textContent).toContain(t('header.settings.ai'));
+
+    fireEvent.click(ai);
+    expect(useAiStore.getState().settingsOpen).toBe(true);
+    expect(useAiStore.getState().settingsTab).toBe('llm');
+    // The menu hands the job to the global host and closes itself.
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   it('switches identity from the menu', () => {

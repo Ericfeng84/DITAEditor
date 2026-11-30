@@ -14,7 +14,12 @@ import {
   X,
 } from 'lucide-react';
 import { useAiStore } from './ai-store';
-import type { AiConfigPatch, AiConfigTestResult, AiUsageTaskType } from './ai-types';
+import type {
+  AiConfigPatch,
+  AiConfigTestResult,
+  AiSettingsTab,
+  AiUsageTaskType,
+} from './ai-types';
 import { useI18n, type MessageKey } from '../i18n/index.js';
 import { ParserSettingsTab } from '../ingest/ParserSettingsTab.js';
 
@@ -30,8 +35,6 @@ const DEFAULT_MAX_RETRIES = 2;
 const DEFAULT_TIMEOUT_MS = 60000;
 /** Independent review must stay cold: the reviewer reads, it never improvises. */
 const DEFAULT_REVIEWER_TEMPERATURE = 0.1;
-
-type AiSettingsTab = 'llm' | 'parsers';
 
 /** `inherit` sends four explicit `null`s so the server drops every dedicated override. */
 type ReviewerMode = 'inherit' | 'dedicated';
@@ -73,6 +76,7 @@ export function AiSettingsDialog({ open, onClose, initialTab = 'llm' }: AiSettin
   const configError = useAiStore((state) => state.configError);
   const saveConfig = useAiStore((state) => state.saveConfig);
   const testConfig = useAiStore((state) => state.testConfig);
+  const loadConfig = useAiStore((state) => state.loadConfig);
   const usage = useAiStore((state) => state.usage);
   const usageLoading = useAiStore((state) => state.usageLoading);
   const usageError = useAiStore((state) => state.usageError);
@@ -143,6 +147,17 @@ export function AiSettingsDialog({ open, onClose, initialTab = 'llm' }: AiSettin
   useEffect(() => {
     if (open && config?.canEdit) void loadUsage(30, 20);
   }, [open, config?.canEdit, loadUsage]);
+
+  /**
+   * Fallback load for routes whose header opens the dialog directly (hub, glossary manager,
+   * translation center). The editor also seeds the config on boot; this effect keeps the dialog
+   * self-sufficient without any store-side request. The static demo has no API to call.
+   */
+  useEffect(() => {
+    if (!open || config || configLoading) return;
+    if (import.meta.env.VITE_STATIC_DEMO === 'true') return;
+    void loadConfig();
+  }, [open, config, configLoading, loadConfig]);
 
   const canEdit = config?.canEdit ?? false;
   const reviewer = config?.reviewer ?? null;

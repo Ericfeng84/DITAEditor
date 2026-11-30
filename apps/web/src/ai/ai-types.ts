@@ -6,6 +6,9 @@ import type {
 
 export type { AiTargetMode, AiTargetSpec, AiVerificationReport };
 
+/** Pane shown by the global AI settings dialog. */
+export type AiSettingsTab = 'llm' | 'parsers';
+
 /** Task families understood by `POST /api/ai/stream`. */
 export type AiTaskType = 'ask' | 'authoring' | 'optimize_tags' | 'fix_error';
 

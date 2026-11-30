@@ -68,7 +68,6 @@ import { WorkspaceDialog } from './components/WorkspaceDialog';
 import { XrefImageDialog } from './components/XrefImageDialog';
 import { AiAssistantPanel } from './ai/AiAssistantPanel';
 import { AiDiffDialog } from './ai/AiDiffDialog';
-import { AiSettingsDialog } from './ai/AiSettingsDialog';
 import { DocumentIngestDialog } from './ingest/DocumentIngestDialog';
 import { DesktopBootstrapBanner } from './desktop/DesktopBootstrapBanner.js';
 import { DesktopSettingsDialog } from './desktop/DesktopSettingsDialog.js';
@@ -477,16 +476,17 @@ export function App({
   const [strictInput, setStrictInput] = useState<StrictValidationInput | null>(null);
   const [strictLabel, setStrictLabel] = useState('');
   const [strictAiApplied, setStrictAiApplied] = useState(false);
-  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
-  const [aiSettingsTab, setAiSettingsTab] = useState<'llm' | 'parsers'>('llm');
   /** Desktop shell only: the storage/plugin dialog and the Electron menu shortcut. */
   const desktop = isDesktopApp();
   const openDesktopDialog = useDesktopStore((state) => state.openDialog);
   const openPluginGuide = useCallback(() => openDesktopDialog('plugins'), [openDesktopDialog]);
+  const openSettings = useAiStore((s) => s.openSettings);
   const openParserSettings = useCallback(() => {
-    setAiSettingsTab('parsers');
-    setAiSettingsOpen(true);
-  }, []);
+    openSettings('parsers');
+  }, [openSettings]);
+  const openLlmSettings = useCallback(() => {
+    openSettings('llm');
+  }, [openSettings]);
 
   // `CmdOrCtrl+,` / the tray menu item are wired once in `AppShell`, which is mounted for every
   // route; a second listener here would open the same dialog twice per keystroke.
@@ -2506,7 +2506,7 @@ export function App({
                                   onApplyProposal={(patchedXml) => void handleApplyAiProposal(patchedXml)}
                                   onRequestApply={() => setAiDiffOpen(true)}
                                   onPreviewDiff={() => setAiDiffOpen(true)}
-                                  onOpenSettings={() => setAiSettingsOpen(true)}
+                                  onOpenSettings={openLlmSettings}
                                 />
                               ) : null
                             }
@@ -2753,15 +2753,6 @@ export function App({
         onAiFixDiagnostic={(diagnostic) => void handleAiFixStrictDiagnostic(diagnostic)}
         aiApplied={strictAiApplied}
         onOpenPluginGuide={desktop ? openPluginGuide : undefined}
-      />
-
-      <AiSettingsDialog
-        open={aiSettingsOpen}
-        initialTab={aiSettingsTab}
-        onClose={() => {
-          setAiSettingsOpen(false);
-          setAiSettingsTab('llm');
-        }}
       />
 
       {desktop ? <DesktopSettingsDialog onOpenParserSettings={openParserSettings} /> : null}

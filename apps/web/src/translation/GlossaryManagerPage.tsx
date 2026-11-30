@@ -4,8 +4,7 @@ import { useI18n } from '../i18n/index.js';
 import { useGitStore } from '../store/git-store.js';
 import { useTranslationStore } from '../store/translation-store.js';
 import { navigate, hubPath } from '../router/app-router.js';
-import { IdentitySwitcher } from '../components/IdentitySwitcher';
-import { LocaleSwitcher } from '../components/LocaleSwitcher';
+import { SessionSettingsMenu } from '../components/SessionSettingsMenu';
 import { GlossaryWorkspacePanel } from './GlossaryWorkspacePanel.js';
 
 export interface GlossaryManagerPageProps {
@@ -60,12 +59,12 @@ export function GlossaryManagerPage({ glossaryId }: GlossaryManagerPageProps) {
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <IdentitySwitcher
+            <SessionSettingsMenu
               identity={identity}
               currentUser={currentUser}
-              onChange={(userId) => void switchUser(userId)}
+              onChangeIdentity={(userId) => void switchUser(userId)}
+              testId="glossary-settings-button"
             />
-            <LocaleSwitcher />
           </div>
         </div>
       </header>

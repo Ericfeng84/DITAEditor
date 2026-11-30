@@ -122,6 +122,11 @@ flowchart TB
 3. **翻译中心双向编辑闭环**：
    - `TranslationCenterPage` 左上角返回按钮为「返回编辑器」（`editorPath(manualId, { branch })`），移除右上角重复的源手册打开按钮；顶部每个目标语言配对（`zh-CN → en-US 100%`）采用无嵌套的双按钮分段胶囊，左侧点击切换当前语言配对，右侧提供「打开编辑器」按钮直接打开对应目标语言手册（目标目录缺失时自动禁用）。
 
+### 4.6 顶栏齿轮菜单：全局 AI 设置常驻入口
+
+1. **所有页面统一入口**：`SessionSettingsMenu` 在「界面语言」与分隔线之间新增常驻 `AI 设置` 菜单项（`session-settings-ai`，`Sparkles` 图标）。编辑器、手册中心（`HubHeader`）、翻译中心、双语审校与术语库共用这一个齿轮菜单；未配置模型时（`config.configured === false`）右侧显示琥珀色未配置圆点。`VITE_STATIC_DEMO === 'true'` 的离线演示不渲染该项。
+2. **单实例弹窗**：`AiSettingsDialog` 不再由 `App.tsx` / `WorkbenchHubPage` 按路由各自挂载，而是由 `main.tsx` 中唯一挂载的 `AiSettingsHost`（与 `HelpCenterHost` 并列）通过 `useAiStore` 的 `settingsOpen` / `settingsTab` 驱动。`openSettings('llm' | 'parsers')` 是唯一打开方式；AI 助手面板的模型胶囊与导入向导的「AI 设置」按钮都调用它，导入向导在配置成功后仍保留该入口。弹窗自身在缺少配置时兜底调用 `loadConfig()`，store 不发请求。
+
 ---
 
 ## 五、验收与回归要求

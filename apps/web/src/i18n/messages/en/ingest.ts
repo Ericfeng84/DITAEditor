@@ -46,6 +46,7 @@ export const enIngest = {
   'ingest.readiness.llmReady': 'Configured',
   'ingest.readiness.llmMissing': 'API key missing',
   'ingest.readiness.openAiSettings': 'Configure AI',
+  'ingest.readiness.aiSettings': 'AI settings',
   'ingest.readiness.direct': 'Markdown pass-through',
   'ingest.readiness.doclingServe': 'Docling Serve',
   'ingest.readiness.doclingCli': 'Docling CLI',

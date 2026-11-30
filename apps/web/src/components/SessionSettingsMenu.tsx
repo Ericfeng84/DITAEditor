@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { CircleHelp, Settings } from 'lucide-react';
+import { CircleHelp, Settings, Sparkles } from 'lucide-react';
 import type { IdentityResponse, IdentityUser } from '../services/identity-api';
 import { isDesktopApp } from '../services/desktop-bridge.js';
+import { useAiStore } from '../ai/ai-store';
 import { useHelpCenterStore } from '../store/help-center-store';
 import { hasPendingDesktopUpdate, useDesktopStore } from '../store/desktop-store.js';
 import { useI18n } from '../i18n/index.js';
@@ -38,9 +39,14 @@ export function SessionSettingsMenu({
 }: SessionSettingsMenuProps) {
   const { t } = useI18n();
   const openHelp = useHelpCenterStore((state) => state.open);
+  const openAiSettings = useAiStore((state) => state.openSettings);
+  const aiConfig = useAiStore((state) => state.config);
   const openDesktopDialog = useDesktopStore((state) => state.openDialog);
   const updateState = useDesktopStore((state) => state.updateState);
   const desktop = isDesktopApp();
+  /** The offline demo has no API, so an AI settings entry there could only open an empty form. */
+  const staticDemo = import.meta.env.VITE_STATIC_DEMO === 'true';
+  const aiUnconfigured = aiConfig !== null && !aiConfig.configured;
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const versionTag = getAppVersionTag();
@@ -123,6 +129,30 @@ export function SessionSettingsMenu({
             </span>
             <LocaleSwitcher />
           </div>
+          {!staticDemo ? (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="session-settings-ai"
+              onClick={() => {
+                setOpen(false);
+                openAiSettings('llm');
+              }}
+              title={t('header.settings.ai')}
+              className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-[11px] font-medium text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-800"
+            >
+              <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {t('header.settings.ai')}
+              {aiUnconfigured ? (
+                <span
+                  data-testid="session-settings-ai-unconfigured"
+                  aria-hidden="true"
+                  title={t('header.settings.aiUnconfigured')}
+                  className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"
+                />
+              ) : null}
+            </button>
+          ) : null}
           <div className="my-1 h-px bg-slate-100" aria-hidden="true" />
           <button
             type="button"

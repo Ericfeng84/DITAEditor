@@ -294,14 +294,16 @@ export function IngestUploadStep({
             state={llmConfigured === null ? 'unknown' : llmConfigured ? 'ok' : 'off'}
             detail={llmConfigured ? t('ingest.readiness.llmReady') : t('ingest.readiness.llmMissing')}
           >
-            {!llmConfigured && canConfigureLlm && onOpenSettings ? (
+            {canConfigureLlm && onOpenSettings ? (
               <button
                 type="button"
                 onClick={onOpenSettings}
                 className="mt-1 inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[9.5px] font-medium text-blue-700 hover:bg-blue-100"
               >
                 <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
-                {t('ingest.readiness.openAiSettings')}
+                {llmConfigured
+                  ? t('ingest.readiness.aiSettings')
+                  : t('ingest.readiness.openAiSettings')}
               </button>
             ) : null}
           </ReadinessRow>

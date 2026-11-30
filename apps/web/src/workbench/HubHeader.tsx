@@ -1,14 +1,12 @@
-import { BookMarked, BookOpen, CircleHelp, Loader2, RefreshCw } from 'lucide-react';
+import { BookMarked, BookOpen, Loader2, RefreshCw } from 'lucide-react';
 import { useI18n } from '../i18n/index.js';
 import { getAppVersionTag, getReleaseUrl } from '../lib/app-version.js';
 import { HELP_OFFLINE } from '../lib/help-links.js';
 import { glossariesPath, navigate } from '../router/app-router.js';
 import type { IdentityResponse, IdentityUser } from '../services/identity-api';
 import { isDesktopApp } from '../services/desktop-bridge.js';
-import { IdentitySwitcher } from '../components/IdentitySwitcher';
-import { LocaleSwitcher } from '../components/LocaleSwitcher';
+import { SessionSettingsMenu } from '../components/SessionSettingsMenu';
 import { DesktopSettingsButton } from '../desktop/DesktopSettingsDialog.js';
-import { useHelpCenterStore } from '../store/help-center-store.js';
 import { hasPendingDesktopUpdate, useDesktopStore } from '../store/desktop-store.js';
 
 export interface HubHeaderProps {
@@ -29,7 +27,6 @@ export function HubHeader({
   offline,
 }: HubHeaderProps) {
   const { t } = useI18n();
-  const openHelp = useHelpCenterStore((state) => state.open);
   const updateState = useDesktopStore((state) => state.updateState);
   const openDesktopDialog = useDesktopStore((state) => state.openDialog);
   const desktop = isDesktopApp();
@@ -95,16 +92,6 @@ export function HubHeader({
           ) : null}
           <button
             type="button"
-            onClick={openHelp}
-            aria-label={t('help.openAria')}
-            title={t('help.openTitle')}
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
-          >
-            <CircleHelp className="h-3.5 w-3.5" aria-hidden="true" />
-            {t('help.open')}
-          </button>
-          <button
-            type="button"
             onClick={onRefresh}
             disabled={loading}
             aria-label={t('workbench.refreshAria')}
@@ -118,6 +105,12 @@ export function HubHeader({
             )}
           </button>
           <DesktopSettingsButton />
+          <SessionSettingsMenu
+            identity={identity}
+            currentUser={currentUser}
+            onChangeIdentity={onSwitchIdentity}
+            testId="hub-settings-button"
+          />
           {!offline ? (
             <button
               type="button"
@@ -129,8 +122,6 @@ export function HubHeader({
               {t('translation.entry.glossaries')}
             </button>
           ) : null}
-          <IdentitySwitcher identity={identity} currentUser={currentUser} onChange={onSwitchIdentity} />
-          <LocaleSwitcher />
         </div>
       </div>
     </header>

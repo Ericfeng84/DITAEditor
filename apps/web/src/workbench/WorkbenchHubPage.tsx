@@ -6,6 +6,7 @@ import type { Manual, ManualCreateInput, ManualUpdateInput } from '../services/m
 import { fetchTranslationLinks, type TranslationLinkView } from '../services/translation-api.js';
 import { useGitStore } from '../store/git-store';
 import { useWorkbenchStore } from '../store/workbench-store';
+import { useAiStore } from '../ai/ai-store';
 import { HubHeader } from './HubHeader';
 import { ManualFormDialog, type ManualFormMode } from './ManualFormDialog';
 import { ManualListSection } from './ManualListSection';
@@ -15,7 +16,6 @@ import {
   groupHubManualsByLanguageFamily,
   type ManualLanguageEdition,
 } from './manual-language-families.js';
-import { AiSettingsDialog } from '../ai/AiSettingsDialog';
 import { DocumentIngestDialog } from '../ingest/DocumentIngestDialog.js';
 import { DesktopBootstrapBanner } from '../desktop/DesktopBootstrapBanner.js';
 import { DesktopPluginBanner } from '../desktop/DesktopPluginBanner.js';
@@ -67,19 +67,17 @@ export function WorkbenchHubPage() {
   const [ingestOpen, setIngestOpen] = useState(false);
   const [purgeOpen, setPurgeOpen] = useState(false);
   const [purgeTarget, setPurgeTarget] = useState<Manual | null>(null);
-  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
-  const [aiSettingsTab, setAiSettingsTab] = useState<'llm' | 'parsers'>('llm');
   const [translationLinks, setTranslationLinks] = useState<TranslationLinkView[]>([]);
 
   const lastFocusRefresh = useRef(0);
   const desktop = isDesktopApp();
+  const openSettings = useAiStore((s) => s.openSettings);
 
   // The Electron menu item (CmdOrCtrl+,) is wired once in `AppShell`, which stays mounted across
   // every route — listening here too would open the dialog twice per keystroke.
 
   const openParserSettings = () => {
-    setAiSettingsTab('parsers');
-    setAiSettingsOpen(true);
+    openSettings('parsers');
   };
 
   // Identity first: the manual list is per-user (assignment counts), so load it after.
@@ -347,19 +345,13 @@ export function WorkbenchHubPage() {
           origin="hub"
           defaultTargetMode="new_manual"
           onClose={() => setIngestOpen(false)}
-          onOpenSettings={openParserSettings}
+          onOpenSettings={() => {
+            setIngestOpen(false);
+            openParserSettings();
+          }}
           onManualCreated={handleIngestManualCreated}
         />
       ) : null}
-
-      <AiSettingsDialog
-        open={aiSettingsOpen}
-        initialTab={aiSettingsTab}
-        onClose={() => {
-          setAiSettingsOpen(false);
-          setAiSettingsTab('llm');
-        }}
-      />
 
       {desktop ? <DesktopSettingsDialog onOpenParserSettings={openParserSettings} /> : null}
     </div>

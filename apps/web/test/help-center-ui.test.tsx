@@ -229,7 +229,7 @@ describe('help center interaction', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('renders the hub entry button that opens the center', () => {
+  it('renders the hub entry inside the gear menu and opens the center', () => {
     render(
       <HubHeader
         identity={null}
@@ -240,7 +240,8 @@ describe('help center interaction', () => {
         offline={false}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: t('help.openAria') }));
+    fireEvent.click(screen.getByTestId('hub-settings-button'));
+    fireEvent.click(screen.getByRole('menuitem', { name: t('help.openAria') }));
     expect(useHelpCenterStore.getState().isOpen).toBe(true);
   });
 });
