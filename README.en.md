@@ -1,16 +1,16 @@
 # DITAEditor
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.13.0-blue.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v1.14.0-blue.svg)](CHANGELOG.md)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-339933.svg)](package.json)
-[![Download macOS](https://img.shields.io/badge/download-macOS%20arm64-1d4ed8.svg)](https://github.com/Ericfeng84/DITAEditor/releases/latest/download/DITAEditor-1.13.0-mac-arm64.dmg)
-[![Download Windows](https://img.shields.io/badge/download-Windows%20x64-1d4ed8.svg)](https://github.com/Ericfeng84/DITAEditor/releases/latest/download/DITAEditor-1.13.0-win-x64.exe)
+[![Download macOS](https://img.shields.io/badge/download-macOS%20arm64-1d4ed8.svg)](https://github.com/Ericfeng84/DITAEditor/releases/latest/download/DITAEditor-1.14.0-mac-arm64.dmg)
+[![Download Windows](https://img.shields.io/badge/download-Windows%20x64-1d4ed8.svg)](https://github.com/Ericfeng84/DITAEditor/releases/latest/download/DITAEditor-1.14.0-win-x64.exe)
 
 **English** · [简体中文](README.md)
 
 A **web-based DITA 1.3 structured authoring workbench** for technical documentation teams: ProseMirror visual editing paired with CodeMirror 6 XML source, a collapsible **document outline** with drag-and-drop reordering constrained by DITA 1.3 content models, a visual DITA Map workbench, a single-sourcing semantic engine (keyspace key management / Conref / DITAVAL), local Git with a **clean baseline plus per-user draft overlay**, check-out locks and visual diffs, **paired translation with bilingual review**, authoritative DITA-OT 4.x validation with themed HTML5 / Chinese PDF publishing, fragment-scoped AI assistance, and manual-level topic assignment — all keeping standard DITA XML as the single source of truth with 100% lossless round-trips and minimal Git diffs.
 
-> **v1.13.0** (Phase 0–17) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE) · [Architecture baseline and roadmap](docs/architecture-and-plan.md) · [Engineering conventions](AGENTS.md)
+> **v1.14.0** (Phase 0–22) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE) · [Architecture baseline and roadmap](docs/architecture-and-plan.md) · [Engineering conventions](AGENTS.md)
 
 | Try it online | URL | Notes |
 | :--- | :--- | :--- |
@@ -53,11 +53,17 @@ A **web-based DITA 1.3 structured authoring workbench** for technical documentat
 
 ![Publish dialog, build log and HTML5 / PDF artifacts](docs/pic/en/publish.webp)
 
-**Paired translation and bilingual review (Phase 16)** — A target language is a real manual: the language lineage on the left shows a multi-level `zh-CN → ar-SA → uk-UA → en-US` family with per-edition progress, while the right lists every file as to-do, translating, review, check-in or synced, with scenario banners and batch actions. Bilingual review then offers side-by-side comparison, segment editing, missing-tag insertion and live terminology / QA checks.
+**Multi-language translation center (Phase 20)** — A target language is a real manual: the language lineage on the left shows a multi-level `zh-CN → en-US → es-ES` family with per-edition progress and upstream-pending markers, the middle lists every file as to-do, translating, review, check-in or synced with the next action spelled out, and the inspector on the right switches between changes, the bilingual matrix and quality metadata without leaving the list.
 
 ![Translation center: language lineage, pipeline states and per-file sync](docs/pic/en/translation-center.webp)
 
-![Bilingual review: side-by-side segments, live QA and tag conservation](docs/pic/en/bilingual-review.webp)
+**Translation center inspector (Phase 20)** — The list keeps its full context while the right panel reuses the review segment model: changes lists added or reworded `<note>` fragments together with source commits, the bilingual tab lays out source and target as a document-order matrix, and quality & meta summarises file locks, reviewer, language pair and rule hits.
+
+![Translation center inspector: changes, bilingual matrix and quality metadata](docs/pic/en/translation-quick-inspect.webp)
+
+**Bilingual review and the three quality gates (Phase 21)** — Side-by-side segments, per-segment editing and missing-tag insertion, with deterministic QA, the AI review report and DITA-OT strict validation streamed into the header and the right rail; one "Apply to target draft" then checks the result into the baseline.
+
+![Bilingual review: side-by-side segments, quality gates and tag conservation](docs/pic/en/bilingual-review.webp)
 
 <details>
 <summary>More screenshots (assignments, bilingual UI, split view, Git diffs, strict validation, PDF output, AI assistant and AI diff)</summary>
@@ -266,7 +272,7 @@ Import PDF, Word (`.docx`), PowerPoint, Excel, HTML, EPUB, CSV, Outlook (`.msg`)
 
 </details>
 
-### 13. Paired translation and bilingual review (Phase 16)
+### 13. Paired translation, translation center and bilingual review (Phase 16 / 20–22)
 
 A target language is not a field in a translation store but a **real manual**: its own directory, Git repository, branches, locks, draft overlay and publish theme. The translation center pairs source and target manuals file by file, translates only the Git diff at segment level, then reviews bilingually, applies to drafts and checks in to the target baseline. Language lineages support arbitrary depth (for example `zh-CN → en-US → ar-SA`).
 
@@ -279,6 +285,8 @@ A target language is not a field in a translation store but a **real manual**: i
 - **Glossaries and QA**: global or manual glossaries with synonyms, case sensitivity, DNT / forbidden renderings, multiple target languages and CSV / JSON / TBX-Basic import-export (dry run first), plus optional independent AI review and strict DITA-OT validation in a temporary directory.
 - **Nothing lands until check-in**: reviewed output goes to the target `working_drafts` (owner only) and advances the target branch `HEAD` only on check-in. Translation reads source and target baselines — never other users' drafts — and still checks the target file lock when applying.
 - **Map structural sync (Phase 17)**: the Map / Bookmap document fingerprint now includes a structural signature, so adding or reordering `<topicref>`, changing `href` / `keydef` / `reltable` / profiling attributes lands in the to-translate list. Structural-only edits reuse every existing translation (0 AI tokens) and build the target map from the new source skeleton; check-in watermarks stay pinned to the committed source and stale proposals are cancelled.
+- **Proof-desk translation center (Phase 20)**: left (language lineage) + middle (five-column file ledger: title and path / state and change size / QA · AI · DITA-OT signals / reviewer and updated time / legal actions) + right (collapsible inspector with quick reading and change insight). Per-file change insights — the `S0 → S1` segment delta and the source commits that caused it — are visible before opening the full review page, `↑` / `↓` walks the ledger, and all four tabs share the same master–detail layout.
+- **Bilingual review workbench (Phase 21–22)**: viewport-locked three panes with a single `h-12` header (centred view switcher, right-side `Save revisions → Apply to target draft → Check in to baseline`), a review queue on the left and a resizable three-tab (quality / glossary / info) inspector on the right; focus reading now reuses the main editor's tagless rendering — real images, CALS merged cells, colour-coded `<note>` cards and expanded conref / keyref output.
 
 </details>
 
@@ -561,14 +569,14 @@ pnpm -r build && pnpm -r typecheck && pnpm -r test   # everything
 pnpm build && pnpm typecheck && pnpm test            # or the Turborepo shortcuts
 ```
 
-Current coverage (**1455 Vitest tests passing, 1 skipped**):
+Current coverage (**1881 Vitest tests passing, 1 skipped**):
 
 <details>
 <summary>Expand per-package test coverage</summary>
 
-- `@dita/core` (321): 10 golden DITA 1.3 round-trip fixtures, unknown/specialized passthrough, OASIS CALS grid math, XML parsing/XPath 3.1, element rules and templates, Phase 9 ordered/cardinality content models, lossless DITA Map operations (including in-place `<keydef>` create/edit), DITAVAL evaluation (multi-value/group/flag/conflict styling), BFS keyspace with `keyscope`, `conref`/`conkeyref`/`conrefend` expansion, DFS cycle detection, AI fragment targeting/normalization/lossless splice verification, Phase 14 Markdown outline slicing and data-URI image extraction, plus Phase 16 segment extraction, `S0 × S1 × T0` incremental alignment, glossary matching and QA, and the Phase 17 map structural fingerprint.
-- `@dita/web` (739): ProseMirror ↔ XML bridge, table commands, inline bubble toolbar, block handles and transforms, sequence-guided insertion and structure decorations, CodeMirror DITA completion (including `keyref` / `conkeyref` / profiling-value semantics), map tree utilities and DITAVAL projection, visual semantic-decoration round-trip assertions, conref reuse value composition, Phase 4 identity/lock read-only projection, Phase 8 bilingual catalogue parity and hardcoded-CJK scan, Phase 10 workbench hub router & unsaved-changes guards, document outline model/DnD, keyspace key management, check-in validation gate UI, Phase 14 ingest progress stage/error rendering, desktop storage/plugin guide UI tests, and Phase 16 translation center, lineage, bilingual review and glossary editing, plus Phase 17 map checkout status bar, lock badges and context menus.
-- `@dita/api` (345 passing / 1 skipped): zero-error validation of the demo project, a scale scan over 55 topics + 4 nested submaps with safe-path/upload/broken-link checks, `/api/semantics/*` Root Map switching and incremental cycle diagnostics, Phase 4 identities/Git/locks/branch isolation/admin force-unlock backups, Phase 5 runtime detection (including Windows `dita.bat` spawn wrapping via `resolveDitaSpawn`), DOTJ/DOTX log normalization, strict validation and HTML5/PDF publish pipeline, Phase 6 AI config/masking/usage/SSE regressions, Phase 8 `x-dita-locale` responses, Phase 10 per-manual isolation & assignment workflows, Phase 13 draft overlay/conflict-free merge/tags/revert/audit and check-in pre-check, Phase 14 dual-parser routing, multi-role agent, tool-using DITA-OT repair agent (batch repair, map repair, circuit breaker, deterministic final gate, non-tool fallback) and end-to-end ingest routes, Phase 16 pairing / scan / translation queue / glossaries / review application / check-in, Phase 17 concurrent pipeline / single-JVM batch validation / rename migration / check-in watermark alignment and stale-item cancellation, plus `/api/runtime/environment` environment probe tests.
+- `@dita/core` (366): 10 golden DITA 1.3 round-trip fixtures, unknown/specialized passthrough, OASIS CALS grid math, XML parsing/XPath 3.1, element rules and templates, Phase 9 ordered/cardinality content models, lossless DITA Map operations (including in-place `<keydef>` create/edit), DITAVAL evaluation (multi-value/group/flag/conflict styling), BFS keyspace with `keyscope`, `conref`/`conkeyref`/`conrefend` expansion, DFS cycle detection, AI fragment targeting/normalization/lossless splice verification, Phase 14 Markdown outline slicing and data-URI image extraction, plus Phase 16 segment extraction, `S0 × S1 × T0` incremental alignment, glossary matching and QA, the Phase 17 map structural fingerprint, and the Phase 21 ProseMirror structural path index.
+- `@dita/web` (993): ProseMirror ↔ XML bridge, table commands, inline bubble toolbar, block handles and transforms, sequence-guided insertion and structure decorations, CodeMirror DITA completion (including `keyref` / `conkeyref` / profiling-value semantics), map tree utilities and DITAVAL projection, visual semantic-decoration round-trip assertions, conref reuse value composition, Phase 4 identity/lock read-only projection, Phase 8 bilingual catalogue parity and hardcoded-CJK scan, Phase 10 workbench hub router & unsaved-changes guards, document outline model/DnD, keyspace key management, check-in validation gate UI, Phase 14 ingest progress stage/error rendering, desktop storage/plugin guide UI tests, and Phase 16 translation center, lineage, bilingual review and glossary editing, Phase 17 map checkout status bar, lock badges and context menus, and Phase 20 translation center inspector / all-tab quick reading plus Phase 21–22 review workbench shell, three-tab inspector and tagless focus reading.
+- `@dita/api` (420 passing / 1 skipped): zero-error validation of the demo project, a scale scan over 55 topics + 4 nested submaps with safe-path/upload/broken-link checks, `/api/semantics/*` Root Map switching and incremental cycle diagnostics, Phase 4 identities/Git/locks/branch isolation/admin force-unlock backups, Phase 5 runtime detection (including Windows `dita.bat` spawn wrapping via `resolveDitaSpawn`), DOTJ/DOTX log normalization, strict validation and HTML5/PDF publish pipeline, Phase 6 AI config/masking/usage/SSE regressions, Phase 8 `x-dita-locale` responses, Phase 10 per-manual isolation & assignment workflows, Phase 13 draft overlay/conflict-free merge/tags/revert/audit and check-in pre-check, Phase 14 dual-parser routing, multi-role agent, tool-using DITA-OT repair agent (batch repair, map repair, circuit breaker, deterministic final gate, non-tool fallback) and end-to-end ingest routes, Phase 16 pairing / scan / translation queue / glossaries / review application / check-in, Phase 17 concurrent pipeline / single-JVM batch validation / rename migration / check-in watermark alignment and stale-item cancellation, Phase 20 quick preview / change insight endpoints with LRU cache invalidation, map closure bundle and session fast path, plus `/api/runtime/environment` environment probe tests.
 - `@dita/site` (30): bilingual dictionary key parity, doc-slug symmetry, `SITE_BASE` / offline workbench route helpers, and `@dita/core` preset round-trip tests.
 - `@dita/desktop` (20): packaged vs dev resource/`userData` path resolution, idempotent first-launch demo workspace seeding (stripping `.git`, preserving user edits), release-tag semver normalization, GUI `PATH` augmentation, candidate folder inspection, atomic `desktop-settings.json` persistence, and `better-sqlite3` path-rewriting data migration.
 

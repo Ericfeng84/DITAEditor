@@ -3,6 +3,44 @@
 DITAEditor 的重要变更记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.14.0] — 2026-12-02
+
+**翻译中心与双语审校全面重构（Phase 20–22）+ Map 加载性能**。翻译中心从「极简台账」升级为**校样台**：左侧语言血缘 + 中间 5 列高密度文件台账 + 右侧可折叠**快速阅览 / 变更点洞察**面板，四个 Tab（文件 / 队列 / 术语库 / 设置）统一为主从布局；文件级**变更点提前可见**（`S0 → S1` 句段增量、引发变更的源文提交、QA / AI 审校 / DITA-OT 三段质量信号）而不必先进全屏审校页。双语审校按《工作台交互规范》重写为**视口锁定三栏 + 单行顶栏 + 3-Tab 检查器**，「沉浸对照」改为直接复用主编辑器无标签渲染（真实图片、CALS 合并单元格、`<note>` 分色卡片、conref/keyref 展开后的成稿预览）。同时落地 P0–P4 Map 加载性能优化，并修复新建目标语言手册未继承源 Root Map 的问题。
+
+### Added
+
+- **翻译中心快速阅览与变更洞察后端（Phase 20，`apps/api/src/modules/translation/preview-service.ts`）**：新增只读 `GET /api/translation/links/:linkId/files/preview`（文档标题 + 分段预览）与 `GET /api/translation/links/:linkId/files/changes`（`S0 → S1` 新增 / 修改 / 删除句段与源文 Git 提交列表），并扩展 `GET /files` 返回复用 / 新翻句段数、确定性 QA 错误与警告、AI 审校结论与 DITA-OT 严格校验状态。零 DB Schema 迁移：以不可变 Git `blobHash` / `commit` 为键的进程内 LRU 缓存缓存 `<title>` 与变更计数，源或目标变化自动失效；`git-manager.ts` 新增 blob / commit 读取能力，`types.ts` 补齐审校与预览视图类型。
+- **`TranslationFileInspectorDrawer`（`apps/web/src/translation/TranslationFileInspectorDrawer.tsx`）**：不离开列表即可在「变更点 / 双语快览 / 质量与详情」三个 Tab 间切换，支持「全部 / 仅变更 / 仅告警」筛选与键盘 `↑`/`↓` 连续巡检；只读快览与全屏 `BilingualReviewPage` 职责分离，切换文件不会产生未保存草稿冲突。
+- **源文变更抽屉（`TranslationSourceChangesDrawer.tsx`）**：页眉「源手册新增提交」胶囊直达，按提交列出变更文件与句段规模，可手动触发增量扫描。
+- **ProseMirror 结构路径索引（`packages/dita-core/src/prosemirror/helpers.ts`）**：新增 `structuralPath` 精确索引，让审校分段与可视化文档节点一一对应，是「沉浸对照」复用主编辑器渲染的基础。
+- **审校可视化画布（`apps/web/src/translation/review/VisualDocumentReadingCanvas.tsx`）**：以只读 ProseMirror + `createDitaNodeViews()` 渲染译后成稿，覆盖 `<image>` / `<fig>` / `<related-links>` 等非分段元素、CALS `colspec` 与 `colspan` / `rowspan`、`<note type>` 分色卡片、`<step>` 编号卡片与带语言标头的 `<codeblock>`；配套 `use-review-semantic-overlay.ts` 在只读画布上展开 `conref` / `keyref`。
+- **审校工作台三件套（`apps/web/src/translation/review/`）**：`ReviewQueueSidebar.tsx`（评审队列，支持「全部 / 待审 / 我的」与过滤）、`ReviewStatusBar.tsx`（分段计数、标签模式与无损往返提示）、`ReviewDialogs.tsx` + `ReviewReadOnlyBanner.tsx`（签入 / 应用 / 只读守卫）；`review-document-assembly.ts` 与 `review-segment-decorations.ts` 负责分段装配与高亮装饰。
+- **请求级 scope 透传（`apps/web/src/services/active-scope.ts` + `apps/api/src/modules/indexer/`）**：语义叠加层按请求解析 Root Map（未显式指定时自动从手册默认 Map 推断），避免审校画布因缺 Root Map 丢失 `keyref` 解析。
+
+### Changed
+
+- **翻译中心信息架构（Phase 20，`TranslationCenterPage.tsx` / `TranslationFilesTab.tsx` / `TranslationPipelineBar.tsx` / `translation-workflow.ts`）**：顶部改为紧凑态势仪表带 + 5 张可点击阶段筛选卡 + 下一步行动条，页眉常驻「质量告警文件数」与「源文新增提交数」两枚胶囊；文件台账恢复显式表头与 5 列（标题 + 路径 / 状态与变更规模 / 质量信号 / 审阅人与更新时间 / 合法动作），支持「按阶段 / 按目录」双分组、质量告警过滤与批量操作；`translation-workflow.ts` 统一推导场景提示与下一步动作文案。
+- **翻译中心其余三个 Tab**：`TranslationQueueTab.tsx` 重排错误堆栈与批次操作，`GlossaryWorkspacePanel.tsx` 改为术语库列表 + 词条详情主从布局，`TranslationSettingsTab.tsx` 明确「确定性 QA → AI 独立审校 → DITA-OT 严格校验」三道门禁与 QA 自动修复轮次。
+- **语言血缘栏（`TranslationLineageSidebar.tsx`）**：新增上游未同步标记、逐版本进度条与兄弟级快捷动作（在编辑器中打开 / 派生下一级语言）；单一目标语言时自动折叠为 48px 竖排条，视口 <900px 退化为语言选择条（`use-media-query.ts`）。
+- **双语审校外壳（Phase 22，`BilingualReviewPage.tsx` / `review/ReviewHeader.tsx` / `translation-review.css`）**：整页改为 `h-screen overflow-hidden` 的视口锁定三栏，顶栏收敛为单行 `h-12`（居中 4 视图切换、右侧 `1 保存修订 → 2 应用到目标草稿 → 3 签入基线`），左栏评审队列与右栏检查器独立滚动；`translation-review.css` 由 2,318 行独立 BEM 样式瘦身并与全站色标 / 间距令牌统一。
+- **审校检查器（`review/ReviewInspectorPanel.tsx`）**：由纵向堆叠改为「质量 / 术语 / 信息」3-Tab + 可调宽；顶部 QA / AI / DITA-OT 胶囊点击直达对应区块，AI 审校问题卡片可一键把修改建议带入单段 AI 润色。
+- **沉浸对照（Phase 21，`review/HoverReadingView.tsx`）**：弃用基于扁平 `segments` 反推 HTML 骨架的 `buildReadingOutline()`，改用与主编辑器一致的无标签纸张渲染（880px 画布、Topic 类型徽章、`<shortdesc>` / `<prolog>` / `<titlealts>`、悬停阅读主语言切换与无抖动浮层）。
+- **`@dita/core` 导出 `pm-structural-paths` 测试（`packages/dita-core/test/pm-structural-paths.test.ts`）**：覆盖嵌套 `section` / `li` / `entry` 路径生成与往返稳定性。
+
+### Performance
+
+- **Map 加载与工作台启动 P0–P4（`docs/plans/map-load-performance-optimization.md`）**：启动编排改为单飞 `initWorkspace` + `workspaceReady` 门控 Git / 任务 / 翻译 / AI 请求，语义与诊断延后到首帧之后（`apps/web/src/lib/after-first-paint.ts`），Git 面板数据按需加载并去重手册 / 身份请求；会话层缓存 `(manual, branch)` 快路径与 `workDir`（`manual-context-resolver.ts`）；新增 `GET /api/files/map-closure` 一次性返回 Map 闭包并支持根节点优先渐进渲染 + 脏缓冲保护（`map-closure.ts`）；Map 摘要单次解析、缓冲区解析复用与仅 `mapref` 变化时的防抖闭合重载；冷索引单飞、仅 keyspace 的语义上下文、gzip JSON 响应（`compressed-json.ts`）与诊断缓存。
+
+### Fixed
+
+- **新建目标语言手册继承源 Root Map（`apps/api/src/modules/translation/root-map.ts` / `link-service.ts` / `review-apply-service.ts`）**：配对时解析源手册 Root Map（显式默认 → 顶层 Map → 第一个 Map）并写入目标手册 `defaultRootMap`，绑定已有目标手册且缺省时同样继承；译文 Root Map 首次签入后再次钉住，使历史目标手册自动恢复，显式设置的目标默认值永不被覆盖。
+
+### Verification
+
+- `pnpm -r build` / `pnpm -r typecheck` / `pnpm -r test` 全绿：1881 项通过（1 项跳过；`@dita/core` 366 / `@dita/web` 993 / `@dita/api` 420 / `@dita/site` 33 / `@dita/desktop` 69）。
+- 新增 `apps/api/test/translation-preview-and-changes.test.ts`（预览与变更接口、缓存失效、源提交关联）、`apps/api/test/map-closure.test.ts`、`apps/api/test/manual-session-fast-path.test.ts`、`apps/api/test/semantic-index-cold-start.test.ts`（P0 / P2 / P4 请求预算）、`apps/web/test/translation-inspector-drawer.test.tsx`（快览面板三 Tab、筛选与键盘巡检）、`apps/web/test/translation-tabs-redesign.test.tsx`、`apps/web/test/bilingual-review-redesign.test.tsx`（单行顶栏、3-Tab 检查器、沉浸视图无标签渲染）与 `packages/dita-core/test/pm-structural-paths.test.ts`。
+- README / README.en.md 界面预览截图全部重拍：翻译中心、新增的快览面板（变更点 / 双语快览矩阵 / 质量与详情）与双语审校三栏工作台，中英各一套 `docs/pic/` / `docs/pic/en/`。
+
 ## [1.13.0] — 2026-11-30
 
 **手册生命周期闭环 + Word/PDF 图片全链路修复**。工作台新增**管理员物理删除手册**（影响面预览、手册名二次确认、锁 / 草稿 / 发布 / 导入 / 翻译关联级联清理）与**整本手册多语言源文件 ZIP 导出**（按语言家族逐语言读取 Git `HEAD` 基线，所有角色可用）；文档导入补齐 **MarkItDown 链路的 Word / PDF 内嵌图片提取**（含组合图、形状填图、BMP/TIFF 转 PNG 与资产去重）；编辑器把 `<fig><image>` 渲染为真正的图片块并建模 `<alt>`，修复插入图片后无法选中的问题。

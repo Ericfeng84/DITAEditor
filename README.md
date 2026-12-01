@@ -1,16 +1,16 @@
 # DITAEditor
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.13.0-blue.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v1.14.0-blue.svg)](CHANGELOG.md)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-339933.svg)](package.json)
-[![Download macOS](https://img.shields.io/badge/download-macOS%20arm64-1d4ed8.svg)](https://github.com/Ericfeng84/DITAEditor/releases/latest/download/DITAEditor-1.13.0-mac-arm64.dmg)
-[![Download Windows](https://img.shields.io/badge/download-Windows%20x64-1d4ed8.svg)](https://github.com/Ericfeng84/DITAEditor/releases/latest/download/DITAEditor-1.13.0-win-x64.exe)
+[![Download macOS](https://img.shields.io/badge/download-macOS%20arm64-1d4ed8.svg)](https://github.com/Ericfeng84/DITAEditor/releases/latest/download/DITAEditor-1.14.0-mac-arm64.dmg)
+[![Download Windows](https://img.shields.io/badge/download-Windows%20x64-1d4ed8.svg)](https://github.com/Ericfeng84/DITAEditor/releases/latest/download/DITAEditor-1.14.0-win-x64.exe)
 
 **简体中文** · [English](README.en.md)
 
 面向技术文档团队的 **Web DITA 1.3 结构化写作工作台**：ProseMirror 可视化编辑与 CodeMirror 6 XML 源码双模，可折叠**文档大纲视图**与受 DITA 1.3 内容模型约束的拖拽重排，可视化 DITA Map 编排，单一信息源语义引擎（Keyspace 键管理 / Conref / DITAVAL），**干净基线 + 个人草稿叠加层**的本地 Git 版本管理、检出锁与可视化 Diff，**成对翻译与双语审校**，DITA-OT 4.x 权威校验与带主题的 HTML5 / 中文 PDF 发布，AI 片段级辅助，以及手册级 Topic 委派 —— 全部以标准 DITA XML 为唯一事实源，100% 无损往返、最小化 Git Diff。
 
-> **v1.13.0**（Phase 0–17）· [更新日志](CHANGELOG.md) · [MIT 许可](LICENSE) · [架构基线与路线图](docs/architecture-and-plan.md) · [工程约定](AGENTS.md)
+> **v1.14.0**（Phase 0–22）· [更新日志](CHANGELOG.md) · [MIT 许可](LICENSE) · [架构基线与路线图](docs/architecture-and-plan.md) · [工程约定](AGENTS.md)
 
 | 在线体验 | 地址 | 说明 |
 | :--- | :--- | :--- |
@@ -53,11 +53,17 @@
 
 ![发布对话框、构建日志与 HTML5 / PDF 产物](docs/pic/publish.webp)
 
-**成对翻译与双语审校（Phase 16）** — 目标语言是一本真实手册：左侧语言血缘展示 `zh-CN → ar-SA → uk-UA → en-US` 的多级关系与进度，右侧按文件列出「待处理 / 翻译中 / 待审校 / 待签入 / 已同步」状态、场景提示与批量操作；进入双语审校后可左右对照、逐段编辑、补插缺失行内标签并实时运行术语与 QA 检查。
+**多语言翻译中心（Phase 20）** — 目标语言是一本真实手册：左侧语言血缘以 `zh-CN → en-US → es-ES` 展示多级派生关系、逐版本进度与上游未同步标记，中间按文件列出「待处理 / 翻译中 / 待审校 / 待签入 / 已同步」并给出下一步动作，右侧快览面板无需离开列表即可在「变更点 / 双语快览 / 质量与详情」之间切换，逐段确认 AI 改写内容。
 
 ![翻译中心：语言血缘、流水线状态与按文件同步](docs/pic/translation-center.webp)
 
-![双语审校：左右对照、逐段 QA 与标签守恒](docs/pic/bilingual-review.webp)
+**翻译中心快览面板（Phase 20）** — 列表保持完整上下文，右侧面板直接复用审校期的分段模型：变更点列出 `<note>` 等新增/修改片段与源文提交，双语快览按文档顺序铺开源文与译文的对应矩阵，质量与详情汇总文件锁、审阅人、语言对与规则命中。
+
+![翻译中心快览面板：变更点、双语快览矩阵与质量与详情](docs/pic/translation-quick-inspect.webp)
+
+**双语审校与三重质量门禁（Phase 21）** — 左右对照、逐段编辑、补插缺失行内标签，顶部与右栏实时展示确定性 QA、AI 审校报告与 DITA-OT 严格校验结果；通过后一次性「应用到目标草稿」并签入基线。
+
+![双语审校：左右对照、质量门禁与标签守恒](docs/pic/bilingual-review.webp)
 
 <details>
 <summary>展开更多截图（任务面板、双语界面、双栏对比、Git/Diff、严格校验、PDF 输出、AI 助手与 AI Diff）</summary>
@@ -266,7 +272,7 @@ AI 只输出被替换区间的 XML，由 `@dita/core` 按源码偏移无损拼�
 
 </details>
 
-### 13. 成对翻译与双语审校（Phase 16）
+### 13. 成对翻译、翻译中心与双语审校（Phase 16 / 20–22）
 
 目标语言不是翻译库里的一个字段，而是一本**真实手册**：独立目录、Git 仓库、分支、锁、草稿层与发布主题。翻译中心把源手册与目标手册按文件配对，按 Git 差异做段落级增量翻译，再逐段双语审校、应用草稿并签入目标基线；语言血缘支持任意深度（如 `zh-CN → en-US → ar-SA`）。
 
@@ -279,6 +285,8 @@ AI 只输出被替换区间的 XML，由 `@dita/core` 按源码偏移无损拼�
 - **术语库与 QA**：全局或手册级术语库支持同义词、大小写敏感、DNT / 禁用译法、多目标语言与 CSV / JSON / TBX-Basic 导入导出（先预检再写库）；可选独立 AI 审校与临时目录中的 DITA-OT 严格校验。
 - **签入才生效**：译文先写入目标 `working_drafts`（仅本人可见），签入后才推进目标分支 `HEAD`；翻译上下文只读源/目标基线，不读取他人草稿，应用时仍检查目标文件锁。
 - **Map 结构同步（Phase 17）**：Map / Bookmap 的文档指纹同时包含结构签名，新增或重排 `<topicref>`、修改 `href` / `keydef` / `reltable` / 条件属性都会进入待翻译列表；纯结构变更复用全部既有译文（0 AI token）并由新源骨架生成目标 Map，签入水印严格对齐被签入的源提交，过时提案自动作废。
+- **翻译中心校样台（Phase 20）**：左（语言血缘）+ 中（5 列高密度文件台账：标题与路径 / 状态与变更规模 / QA · AI · DITA-OT 质量信号 / 审阅人与更新时间 / 合法动作）+ 右（可折叠快览与变更洞察面板）三栏；文件级变更点（`S0 → S1` 句段增量与引发变更的源文提交）在进入全屏审校前即可查看，`↑` / `↓` 连续巡检，四个 Tab 共用同一主从布局。
+- **双语审校工作台（Phase 21–22）**：视口锁定三栏 + 单行顶栏（居中四视图切换、右侧「保存修订 → 应用到目标草稿 → 签入基线」），左栏评审队列、右栏「质量 / 术语 / 信息」3-Tab 可调宽检查器；「沉浸对照」直接复用主编辑器的无标签渲染（真实图片、CALS 合并单元格、`<note>` 分色卡片、conref / keyref 展开后的成稿排版）。
 
 </details>
 
@@ -561,14 +569,14 @@ pnpm -r build && pnpm -r typecheck && pnpm -r test   # 全量
 pnpm build && pnpm typecheck && pnpm test            # 或 Turborepo 快捷脚本
 ```
 
-当前测试覆盖 **1455 项 Vitest 全部通过（另 1 项跳过）**：
+当前测试覆盖 **1881 项 Vitest 全部通过（另 1 项跳过）**：
 
 <details>
 <summary>展开各包测试明细</summary>
 
-- `@dita/core`（321 项）：10 份复杂 DITA 1.3 黄金往返、未知/特化元素透传、OASIS CALS 表格网格计算、XML 解析/XPath 3.1、规则与模板、Phase 9 顺序/基数内容模型校验、DITA Map 无损操作（含 `<keydef>` 增删改与降噪）、DITAVAL 条件求值（多值/分组/Flag/冲突配色）、BFS Keyspace + `keyscope`、Conref/Conkeyref/`conrefend` 展开与 DFS 环路检测、AI 片段定位与无损拼接、Phase 14 Markdown 大纲切片与 Base64 图片剥离，以及 Phase 16 段落提取 / `S0 × S1 × T0` 增量对齐 / 术语匹配 / QA 与 Phase 17 Map 结构指纹。
-- `@dita/web`（793 项）：ProseMirror ↔ XML 桥接、表格命令、行内气泡栏、块级手柄与变换、顺序引导与结构装饰、CodeMirror DITA 补全（含 `keyref` / `conkeyref` / 条件属性语义补全）、Map 树工具与 DITAVAL 投影、可视化语义装饰无损往返断言、复用属性值组装、Phase 4 身份/锁只读投影、Phase 8 双语目录对称与源码硬编码中文扫描、Phase 10 手册工作台路由与防丢逻辑、文档大纲模型/拖拽重排、Keyspace 键管理与检入校验门禁、Phase 14 导入进度步骤状态测试、桌面端存储切换与插件引导界面测试，以及 Phase 16 翻译中心、语言血缘、双语审校与术语编辑交互，和 Phase 17 Map 签出 / 签入状态条、锁徽标与右键菜单。
-- `@dita/api`（355 项通过 / 1 项跳过）：内置示例项目零错误校验、55 个 Topic + 4 个嵌套子 Map 规模化扫描与安全/上传/断链测试、`/api/semantics/*` Root Map 切换与增量环路诊断、Phase 4 身份/Git/锁/跨分支隔离/强解备份、Phase 5 运行时探测（含 Windows `dita.bat` 调度封装 `resolveDitaSpawn`）、DOTJ/DOTX 日志归一化、严格校验与 HTML5/PDF 发布流水线、Phase 6 AI 配置/掩码/用量/SSE 回归、Phase 8 `x-dita-locale` 双语响应、Phase 10 多手册隔离与任务委派全链路、Phase 13 草稿叠加层/无污染合并/Tag/回滚/审计与检入结构预检、Phase 14 双解析器路由/多角色 Agent/工具化 DITA-OT 修复 Agent 与端到端导入路由测试、Phase 16 配对 / 扫描 / 翻译队列 / 术语库 / 审校应用 / 签入全链路，Phase 17 并发流水线 / 单 JVM 批量校验 / 重命名迁移 / 签入水印对齐与提案作废，以及 `/api/runtime/environment` 统一环境探测测试。
+- `@dita/core`（366 项）：10 份复杂 DITA 1.3 黄金往返、未知/特化元素透传、OASIS CALS 表格网格计算、XML 解析/XPath 3.1、规则与模板、Phase 9 顺序/基数内容模型校验、DITA Map 无损操作（含 `<keydef>` 增删改与降噪）、DITAVAL 条件求值（多值/分组/Flag/冲突配色）、BFS Keyspace + `keyscope`、Conref/Conkeyref/`conrefend` 展开与 DFS 环路检测、AI 片段定位与无损拼接、Phase 14 Markdown 大纲切片与 Base64 图片剥离，以及 Phase 16 段落提取 / `S0 × S1 × T0` 增量对齐 / 术语匹配 / QA 与 Phase 17 Map 结构指纹，以及 Phase 21 ProseMirror 结构路径索引。
+- `@dita/web`（993 项）：ProseMirror ↔ XML 桥接、表格命令、行内气泡栏、块级手柄与变换、顺序引导与结构装饰、CodeMirror DITA 补全（含 `keyref` / `conkeyref` / 条件属性语义补全）、Map 树工具与 DITAVAL 投影、可视化语义装饰无损往返断言、复用属性值组装、Phase 4 身份/锁只读投影、Phase 8 双语目录对称与源码硬编码中文扫描、Phase 10 手册工作台路由与防丢逻辑、文档大纲模型/拖拽重排、Keyspace 键管理与检入校验门禁、Phase 14 导入进度步骤状态测试、桌面端存储切换与插件引导界面测试，以及 Phase 16 翻译中心、语言血缘、双语审校与术语编辑交互，Phase 17 Map 签出 / 签入状态条、锁徽标与右键菜单，以及 Phase 20 翻译中心快览面板 / 全 Tab 快速阅览与 Phase 21–22 审校工作台三栏壳层、3-Tab 检查器与沉浸视图无标签渲染。
+- `@dita/api`（420 项通过 / 1 项跳过）：内置示例项目零错误校验、55 个 Topic + 4 个嵌套子 Map 规模化扫描与安全/上传/断链测试、`/api/semantics/*` Root Map 切换与增量环路诊断、Phase 4 身份/Git/锁/跨分支隔离/强解备份、Phase 5 运行时探测（含 Windows `dita.bat` 调度封装 `resolveDitaSpawn`）、DOTJ/DOTX 日志归一化、严格校验与 HTML5/PDF 发布流水线、Phase 6 AI 配置/掩码/用量/SSE 回归、Phase 8 `x-dita-locale` 双语响应、Phase 10 多手册隔离与任务委派全链路、Phase 13 草稿叠加层/无污染合并/Tag/回滚/审计与检入结构预检、Phase 14 双解析器路由/多角色 Agent/工具化 DITA-OT 修复 Agent 与端到端导入路由测试、Phase 16 配对 / 扫描 / 翻译队列 / 术语库 / 审校应用 / 签入全链路，Phase 17 并发流水线 / 单 JVM 批量校验 / 重命名迁移 / 签入水印对齐与提案作废，Phase 20 快速预览 / 变更洞察接口与 LRU 缓存失效、Phase 20 Map 闭包一次性加载与会话快路径，以及 `/api/runtime/environment` 统一环境探测测试。
 - `@dita/site`（33 项）：中英双语字典键对称、文档 slug 对称、子路径（`SITE_BASE`）与离线工作台路由辅助，以及 `@dita/core` 预设无损往返。
 - `@dita/desktop`（69 项）：打包态/开发态资源与 `userData` 路径隔离、首次样本拷贝幂等性（跳过 `.git`、不覆盖用户修改）、Release Tag 版本号规范化、GUI `PATH` 增强、目标存储目录预检、`desktop-settings.json` 原子读写、含 `better-sqlite3` 路径重写与 worktree 清理的数据迁移，以及 Windows 安装向导 `installer-options.ini` 解析/一次性消费、组件目录规划、GitHub `releases/latest` 资产解析与固定 URL 回退、下载解压提升单层根目录、字体安装、`uv tool install` 安装 MarkItDown 与「失败不阻断其余组件」的首次启动安装编排。
 
