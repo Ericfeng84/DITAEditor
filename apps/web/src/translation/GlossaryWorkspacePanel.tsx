@@ -4,6 +4,8 @@ import {
   FileUp,
   Languages,
   Loader2,
+  PanelRightClose,
+  PanelRightOpen,
   Pencil,
   Plus,
   Search,
@@ -705,6 +707,8 @@ export interface GlossaryWorkspacePanelProps {
   defaultTargetLang?: string | null;
 }
 
+const ALL_LANGS = 'all';
+
 export function GlossaryWorkspacePanel({
   scope,
   manualId = null,
@@ -732,6 +736,10 @@ export function GlossaryWorkspacePanel({
 
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'' | GlossaryTermStatus>('');
+  const [targetFilter, setTargetFilter] = useState<string>(defaultTargetLang ?? ALL_LANGS);
+  const [missingOnly, setMissingOnly] = useState(false);
+  const [selectedTermId, setSelectedTermId] = useState<string | null>(null);
+  const [detailOpen, setDetailOpen] = useState(true);
   const [glossaryForm, setGlossaryForm] = useState<{ open: boolean; glossary: GlossaryView | null }>(
     { open: false, glossary: null },
   );
@@ -741,6 +749,10 @@ export function GlossaryWorkspacePanel({
   });
   const [importOpen, setImportOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+
+  useEffect(() => {
+    setTargetFilter(defaultTargetLang ?? ALL_LANGS);
+  }, [defaultTargetLang]);
 
   useEffect(() => {
     void loadGlossaries(scope === 'manual' ? { scope, manualId: manualId ?? undefined } : { scope });
@@ -757,10 +769,147 @@ export function GlossaryWorkspacePanel({
   const activeGlossary = glossaries.find((entry) => entry.id === activeGlossaryId) ?? null;
   const targetLang = defaultTargetLang ?? '';
 
+  const languageOptions = (() => {
+    const found = new Set<string>();
+    for (const term of terms) {
+      for (const translation of term.translations) found.add(translation.targetLang);
+    }
+    if (defaultTargetLang) found.add(defaultTargetLang);
+    return [...found].sort((left, right) => left.localeCompare(right));
+  })();
+
+  const activeLang = targetFilter === ALL_LANGS ? null : targetFilter;
+
+  const visibleTerms = missingOnly && activeLang
+    ? terms.filter(
+        (term) => !term.translations.some((translation) => translation.targetLang === activeLang),
+      )
+    : terms;
+
+  useEffect(() => {
+    if (visibleTerms.length === 0) {
+      setSelectedTermId((previous) => (previous === null ? previous : null));
+      return;
+    }
+    setSelectedTermId((previous) =>
+      previous && visibleTerms.some((term) => term.id === previous)
+        ? previous
+        : (visibleTerms[0]?.id ?? null),
+    );
+  }, [visibleTerms]);
+
+  const selectedTerm = visibleTerms.find((term) => term.id === selectedTermId) ?? null;
+
+  const manualGlossaries = glossaries.filter((entry) => entry.scope === 'manual');
+  const globalGlossaries = glossaries.filter((entry) => entry.scope !== 'manual');
+
+  const groups: { key: 'manual' | 'global'; title: MessageKey; hint: MessageKey; items: GlossaryView[] }[] = [];
+  if (scope === 'manual') {
+    groups.push({
+      key: 'manual',
+      title: 'translation.glossary.group.manual',
+      hint: 'translation.glossary.group.manualHint',
+      items: manualGlossaries,
+    });
+  }
+  groups.push({
+    key: 'global',
+    title: 'translation.glossary.group.global',
+    hint: 'translation.glossary.group.globalHint',
+    items: globalGlossaries,
+  });
+
   const exportAs = async (format: GlossaryExchangeFormat) => {
     setExportOpen(false);
     if (!activeGlossary) return;
     await runExport(activeGlossary.id, { format });
+  };
+
+  const selectTerm = (termId: string) => {
+    setSelectedTermId(termId);
+    setDetailOpen(true);
+  };
+
+  const renderTranslationCell = (term: GlossaryTermView) => {
+    if (term.translations.length === 0) {
+      return (
+        <span className="text-[10.5px] text-slate-400">
+          {t('translation.glossary.detail.noTranslation')}
+        </span>
+      );
+    }
+    const shown = activeLang
+      ? term.translations.filter((translation) => translation.targetLang === activeLang)
+      : term.translations;
+    const hiddenCount = term.translations.length - shown.length;
+    return (
+      <div className="flex flex-wrap items-center gap-1">
+        {shown.length === 0 ? (
+          <span
+            className={`rounded px-1 text-[10.5px] font-medium ${
+              missingOnly ? 'bg-amber-50 text-amber-700' : 'text-slate-400'
+            }`}
+            data-missing="true"
+          >
+            {t('translation.glossary.detail.noTranslation')}
+          </span>
+        ) : (
+          shown.map((translation) => (
+            <span key={translation.id} className="inline-flex items-center gap-1">
+              {activeLang === null ? (
+                <span className="rounded border border-slate-200 bg-slate-50 px-1 font-mono text-[9px] text-slate-500">
+                  {translation.targetLang}
+                </span>
+              ) : null}
+              <span className="text-[11px] text-slate-800">{translation.targetTerm}</span>
+            </span>
+          ))
+        )}
+        {hiddenCount > 0 ? (
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              setTargetFilter(ALL_LANGS);
+            }}
+            aria-label={t('translation.glossary.filter.moreLangs', { count: hiddenCount })}
+            data-testid={`glossary-term-more-langs-${term.id}`}
+            className="rounded-full border border-slate-200 bg-white px-1 text-[9.5px] font-medium tabular-nums text-slate-500 hover:border-blue-300 hover:text-blue-600"
+          >
+            +{hiddenCount}
+          </button>
+        ) : null}
+      </div>
+    );
+  };
+
+  const renderRuleBadges = (term: GlossaryTermView) => {
+    const forbiddenCount = term.translations.reduce(
+      (sum, translation) => sum + translation.forbiddenTargets.length,
+      0,
+    );
+    return (
+      <div className="flex flex-wrap items-center gap-1">
+        {term.doNotTranslate ? (
+          <span className="rounded border border-slate-300 bg-slate-100 px-1 text-[9px] font-medium text-slate-600">
+            {t('translation.glossary.term.dntBadge')}
+          </span>
+        ) : null}
+        {term.caseSensitive ? (
+          <span className="rounded border border-slate-200 bg-white px-1 text-[9px] text-slate-500">
+            {t('translation.glossary.term.caseSensitiveBadge')}
+          </span>
+        ) : null}
+        {forbiddenCount > 0 ? (
+          <span className="rounded border border-rose-200 bg-rose-50 px-1 text-[9px] text-rose-600">
+            {t('translation.glossary.term.forbiddenBadge')} {forbiddenCount}
+          </span>
+        ) : null}
+        {!term.doNotTranslate && !term.caseSensitive && forbiddenCount === 0 ? (
+          <span className="text-[10px] text-slate-300">—</span>
+        ) : null}
+      </div>
+    );
   };
 
   return (
@@ -780,7 +929,7 @@ export function GlossaryWorkspacePanel({
         </button>
       </div>
 
-      {(glossariesError || actionError || termsError) ? (
+      {glossariesError || actionError || termsError ? (
         <p className="rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] text-rose-700">
           {t('translation.error', {
             message: glossariesError ?? actionError ?? termsError ?? '',
@@ -796,12 +945,16 @@ export function GlossaryWorkspacePanel({
         </p>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-2 lg:grid-cols-[220px_1fr]">
-        {/* ------------------------------------------------------------- list */}
-        <aside className="rounded-lg border border-slate-200 bg-white">
-          <h3 className="border-b border-slate-100 px-2 py-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">
-            {t('translation.glossary.list')}
-          </h3>
+      <div
+        className={`grid grid-cols-1 gap-2 lg:grid-cols-[230px_minmax(0,1fr)] ${
+          detailOpen ? 'xl:grid-cols-[230px_minmax(0,1fr)_320px]' : ''
+        }`}
+      >
+        {/* ------------------------------------------------------------- rail */}
+        <aside
+          className="rounded-lg border border-slate-200 bg-white"
+          data-testid="glossary-rail"
+        >
           {glossariesLoading && glossaries.length === 0 ? (
             <p className="flex items-center gap-1 px-2 py-3 text-[11px] text-slate-500">
               <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
@@ -810,87 +963,114 @@ export function GlossaryWorkspacePanel({
           ) : glossaries.length === 0 ? (
             <p className="px-2 py-3 text-[11px] text-slate-500">{t('translation.glossary.empty')}</p>
           ) : (
-            <ul className="p-1">
-              {glossaries.map((glossary) => {
-                const active = glossary.id === activeGlossaryId;
-                return (
-                  <li key={glossary.id}>
-                    <div
-                      className={`group rounded-md px-1.5 py-1 ${
-                        active ? 'bg-blue-50 ring-1 ring-blue-300' : 'hover:bg-slate-50'
-                      }`}
+            <div className="space-y-1 p-1">
+              {groups.map((group) => (
+                <section key={group.key} data-testid={`glossary-group-${group.key}`}>
+                  <header className="flex items-center gap-1 px-1 py-1">
+                    <h3 className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                      {t(group.title)}
+                    </h3>
+                    <span
+                      className="rounded-full bg-slate-100 px-1 text-[9.5px] font-medium tabular-nums text-slate-600"
+                      data-testid={`glossary-group-count-${group.key}`}
                     >
-                      <button
-                        type="button"
-                        onClick={() => void selectGlossary(glossary.id)}
-                        data-testid={`glossary-item-${glossary.id}`}
-                        className="block w-full text-left"
-                      >
-                        <div className="flex items-center gap-1">
-                          <span className="truncate text-[11.5px] font-medium text-slate-800">
-                            {glossary.name}
-                          </span>
-                          <span className="shrink-0 rounded border border-slate-200 bg-white px-1 text-[9px] text-slate-500">
-                            {glossary.scope === 'global'
-                              ? t('translation.glossary.scopeGlobal')
-                              : t('translation.glossary.scopeManual')}
-                          </span>
-                        </div>
-                        <div className="mt-0.5 flex items-center gap-1 text-[9.5px] text-slate-500">
-                          <span className="font-mono">{glossary.sourceLang}</span>
-                          <span>·</span>
-                          <span>{t('translation.glossary.termCount', { count: glossary.termCount })}</span>
-                          <span
-                            className={`ml-auto rounded px-1 ${
-                              glossary.enabled
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : 'bg-slate-100 text-slate-500'
-                            }`}
-                          >
-                            {glossary.enabled
-                              ? t('translation.glossary.enabledOn')
-                              : t('translation.glossary.enabledOff')}
-                          </span>
-                        </div>
-                      </button>
-                      <div className="mt-0.5 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                        <button
-                          type="button"
-                          onClick={() => void patchGlossary(glossary.id, { enabled: !glossary.enabled })}
-                          aria-label={t('translation.glossary.enabled')}
-                          title={t('translation.glossary.enabled')}
-                          className="rounded p-0.5 text-slate-400 hover:bg-white hover:text-emerald-600"
-                        >
-                          <Check className="h-2.5 w-2.5" aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setGlossaryForm({ open: true, glossary })}
-                          aria-label={t('translation.glossary.edit')}
-                          title={t('translation.glossary.edit')}
-                          className="rounded p-0.5 text-slate-400 hover:bg-white hover:text-blue-600"
-                        >
-                          <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (window.confirm(t('translation.glossary.deleteConfirm', { name: glossary.name }))) {
-                              void removeGlossary(glossary.id);
-                            }
-                          }}
-                          aria-label={t('translation.glossary.delete')}
-                          title={t('translation.glossary.delete')}
-                          className="rounded p-0.5 text-slate-400 hover:bg-white hover:text-rose-600"
-                        >
-                          <Trash2 className="h-2.5 w-2.5" aria-hidden="true" />
-                        </button>
-                      </div>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+                      {group.items.length}
+                    </span>
+                  </header>
+                  <p className="px-1 pb-1 text-[9.5px] leading-tight text-slate-400">{t(group.hint)}</p>
+                  {group.items.length === 0 ? (
+                    <p className="px-1 pb-1 text-[10px] text-slate-400">
+                      {t('translation.glossary.group.empty')}
+                    </p>
+                  ) : (
+                    <ul className="space-y-0.5">
+                      {group.items.map((glossary) => {
+                        const active = glossary.id === activeGlossaryId;
+                        return (
+                          <li key={glossary.id}>
+                            <div
+                              className={`group rounded-md px-1.5 py-1 ${
+                                active ? 'bg-blue-50 ring-1 ring-blue-300' : 'hover:bg-slate-50'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => void selectGlossary(glossary.id)}
+                                data-testid={`glossary-item-${glossary.id}`}
+                                className="block w-full text-left"
+                              >
+                                <div className="flex items-center gap-1">
+                                  <span className="truncate text-[11.5px] font-medium text-slate-800">
+                                    {glossary.name}
+                                  </span>
+                                  <span
+                                    className={`ml-auto shrink-0 rounded px-1 text-[9px] ${
+                                      glossary.enabled
+                                        ? 'bg-emerald-50 text-emerald-700'
+                                        : 'bg-slate-100 text-slate-500'
+                                    }`}
+                                  >
+                                    {glossary.enabled
+                                      ? t('translation.glossary.enabledOn')
+                                      : t('translation.glossary.enabledOff')}
+                                  </span>
+                                </div>
+                                <div className="mt-0.5 flex items-center gap-1 text-[9.5px] text-slate-500">
+                                  <span className="font-mono">{glossary.sourceLang}</span>
+                                  <span>·</span>
+                                  <span>
+                                    {t('translation.glossary.termCount', { count: glossary.termCount })}
+                                  </span>
+                                </div>
+                              </button>
+                              <div className="mt-0.5 flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+                                <button
+                                  type="button"
+                                  onClick={() => void patchGlossary(glossary.id, { enabled: !glossary.enabled })}
+                                  aria-label={t('translation.glossary.enabled')}
+                                  title={t('translation.glossary.enabled')}
+                                  aria-pressed={glossary.enabled}
+                                  data-testid={`glossary-enabled-toggle-${glossary.id}`}
+                                  className="rounded p-0.5 text-slate-400 hover:bg-white hover:text-emerald-600"
+                                >
+                                  <Check className="h-2.5 w-2.5" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setGlossaryForm({ open: true, glossary })}
+                                  aria-label={t('translation.glossary.edit')}
+                                  title={t('translation.glossary.edit')}
+                                  className="rounded p-0.5 text-slate-400 hover:bg-white hover:text-blue-600"
+                                >
+                                  <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (
+                                      window.confirm(
+                                        t('translation.glossary.deleteConfirm', { name: glossary.name }),
+                                      )
+                                    ) {
+                                      void removeGlossary(glossary.id);
+                                    }
+                                  }}
+                                  aria-label={t('translation.glossary.delete')}
+                                  title={t('translation.glossary.delete')}
+                                  className="rounded p-0.5 text-slate-400 hover:bg-white hover:text-rose-600"
+                                >
+                                  <Trash2 className="h-2.5 w-2.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </section>
+              ))}
+            </div>
           )}
         </aside>
 
@@ -909,6 +1089,18 @@ export function GlossaryWorkspacePanel({
                   {activeGlossary.sourceLang}
                 </span>
                 <div className="ml-auto flex items-center gap-1">
+                  {detailOpen ? null : (
+                    <button
+                      type="button"
+                      onClick={() => setDetailOpen(true)}
+                      aria-label={t('translation.glossary.detail.expand')}
+                      title={t('translation.glossary.detail.expand')}
+                      data-testid="glossary-term-detail-expand"
+                      className="rounded border border-slate-200 p-0.5 text-slate-500 hover:bg-slate-50"
+                    >
+                      <PanelRightOpen className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setImportOpen(true)}
@@ -965,7 +1157,10 @@ export function GlossaryWorkspacePanel({
 
               <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 px-2 py-1.5">
                 <div className="relative">
-                  <Search className="pointer-events-none absolute left-1.5 top-1.5 h-3 w-3 text-slate-400" aria-hidden="true" />
+                  <Search
+                    className="pointer-events-none absolute left-1.5 top-1.5 h-3 w-3 text-slate-400"
+                    aria-hidden="true"
+                  />
                   <input
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
@@ -987,18 +1182,46 @@ export function GlossaryWorkspacePanel({
                     </option>
                   ))}
                 </select>
-                <span className="text-[10.5px] text-slate-400">
-                  {t('translation.glossary.termCount', { count: terms.length })}
+                <select
+                  value={targetFilter}
+                  onChange={(event) => setTargetFilter(event.target.value)}
+                  aria-label={t('translation.glossary.filter.targetLangAria')}
+                  data-testid="glossary-target-lang"
+                  className="h-6 rounded border border-slate-300 bg-white px-1 font-mono text-[11px]"
+                >
+                  <option value={ALL_LANGS}>{t('translation.glossary.filter.targetLangAll')}</option>
+                  {languageOptions.map((lang) => (
+                    <option key={lang} value={lang}>
+                      {lang}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setMissingOnly((value) => !value)}
+                  aria-pressed={missingOnly}
+                  title={t('translation.glossary.filter.missingTargetTitle')}
+                  data-testid="glossary-missing-target"
+                  className={`h-6 rounded-full border px-2 text-[10.5px] font-medium transition-colors ${
+                    missingOnly
+                      ? 'border-amber-300 bg-amber-50 text-amber-700'
+                      : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50'
+                  }`}
+                >
+                  {t('translation.glossary.filter.missingTarget')}
+                </button>
+                <span className="text-[10.5px] tabular-nums text-slate-400" data-testid="glossary-term-count">
+                  {visibleTerms.length}
                 </span>
               </div>
 
               <table className="w-full border-collapse text-[11.5px]">
                 <thead>
                   <tr className="bg-slate-50 text-left text-[10px] uppercase tracking-wide text-slate-500">
-                    <th className="px-2 py-1 font-medium">{t('translation.glossary.term.sourceTerm')}</th>
-                    <th className="px-2 py-1 font-medium">{t('translation.glossary.term.translations')}</th>
-                    <th className="px-2 py-1 font-medium">{t('translation.glossary.term.status')}</th>
-                    <th className="px-2 py-1 text-right font-medium">{t('translation.files.colActions')}</th>
+                    <th className="px-2 py-1 font-medium">{t('translation.glossary.col.term')}</th>
+                    <th className="px-2 py-1 font-medium">{t('translation.glossary.col.translations')}</th>
+                    <th className="px-2 py-1 font-medium">{t('translation.glossary.col.status')}</th>
+                    <th className="px-2 py-1 font-medium">{t('translation.glossary.col.rules')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1008,103 +1231,210 @@ export function GlossaryWorkspacePanel({
                         {t('translation.loading')}
                       </td>
                     </tr>
-                  ) : terms.length === 0 ? (
+                  ) : visibleTerms.length === 0 ? (
                     <tr>
                       <td colSpan={4} className="px-2 py-4 text-center text-[11px] text-slate-500">
-                        {t('translation.glossary.emptyTerms')}
+                        {terms.length === 0
+                          ? t('translation.glossary.emptyTerms')
+                          : t('translation.glossary.filter.empty')}
                       </td>
                     </tr>
                   ) : (
-                    terms.map((term) => (
-                      <tr
-                        key={term.id}
-                        data-testid={`glossary-term-${term.id}`}
-                        className="border-t border-slate-100 align-top hover:bg-slate-50/60"
-                      >
-                        <td className="px-2 py-1">
-                          <div className="flex flex-wrap items-center gap-1">
-                            <span className="font-medium text-slate-800">{term.sourceTerm}</span>
-                            {term.doNotTranslate ? (
-                              <span className="rounded border border-slate-300 bg-slate-100 px-1 text-[9px] font-medium text-slate-600">
-                                {t('translation.glossary.term.dntBadge')}
-                              </span>
-                            ) : null}
-                            {term.caseSensitive ? (
-                              <span className="rounded border border-slate-200 bg-white px-1 text-[9px] text-slate-500">
-                                {t('translation.glossary.term.caseSensitiveBadge')}
-                              </span>
-                            ) : null}
-                          </div>
-                          {term.synonyms.length > 0 ? (
-                            <p className="mt-0.5 text-[9.5px] text-slate-500">
-                              {t('translation.glossary.term.synonymsLabel', {
-                                list: term.synonyms.join(', '),
-                              })}
-                            </p>
-                          ) : null}
-                          {term.contextNote ? (
-                            <p className="mt-0.5 text-[9.5px] text-slate-400">{term.contextNote}</p>
-                          ) : null}
-                        </td>
-                        <td className="px-2 py-1">
-                          <ul className="space-y-0.5">
-                            {term.translations.map((translation) => (
-                              <li key={translation.id} className="flex flex-wrap items-center gap-1">
-                                <span className="rounded border border-slate-200 bg-slate-50 px-1 font-mono text-[9px] text-slate-500">
-                                  {translation.targetLang}
-                                </span>
-                                <span className="text-slate-800">{translation.targetTerm}</span>
-                                {translation.forbiddenTargets.length > 0 ? (
-                                  <span className="rounded border border-rose-200 bg-rose-50 px-1 text-[9px] text-rose-600">
-                                    {t('translation.glossary.term.forbiddenBadge')}:{' '}
-                                    {translation.forbiddenTargets.join(' / ')}
-                                  </span>
-                                ) : null}
-                              </li>
-                            ))}
-                          </ul>
-                        </td>
-                        <td className="px-2 py-1">
-                          <span
-                            className={`inline-flex items-center rounded border px-1 py-[1px] text-[10px] font-medium ${TERM_STATUS_TONE[term.status]}`}
-                          >
-                            {t(TERM_STATUS_KEYS[term.status])}
-                          </span>
-                        </td>
-                        <td className="whitespace-nowrap px-2 py-1 text-right">
-                          <button
-                            type="button"
-                            onClick={() => setTermForm({ open: true, term })}
-                            aria-label={t('translation.glossary.editTerm')}
-                            className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-blue-600"
-                          >
-                            <Pencil className="h-3 w-3" aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (
-                                window.confirm(
-                                  t('translation.glossary.deleteTermConfirm', { term: term.sourceTerm }),
-                                )
-                              ) {
-                                void removeTerm(term.id);
-                              }
-                            }}
-                            aria-label={t('translation.glossary.delete')}
-                            className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-rose-600"
-                          >
-                            <Trash2 className="h-3 w-3" aria-hidden="true" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))
+                    visibleTerms.map((term) => {
+                      const selected = term.id === selectedTermId;
+                      return (
+                        <tr
+                          key={term.id}
+                          data-testid={`glossary-term-${term.id}`}
+                          aria-selected={selected}
+                          tabIndex={0}
+                          onClick={() => selectTerm(term.id)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              selectTerm(term.id);
+                            }
+                          }}
+                          className={`cursor-pointer border-t border-slate-100 align-top outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-blue-400 ${
+                            selected ? 'bg-blue-50/60' : 'hover:bg-slate-50/60'
+                          }`}
+                        >
+                          <td className="px-2 py-1 font-medium text-slate-800">{term.sourceTerm}</td>
+                          <td className="px-2 py-1">{renderTranslationCell(term)}</td>
+                          <td className="px-2 py-1">
+                            <span
+                              className={`inline-flex items-center rounded border px-1 py-[1px] text-[10px] font-medium ${TERM_STATUS_TONE[term.status]}`}
+                            >
+                              {t(TERM_STATUS_KEYS[term.status])}
+                            </span>
+                          </td>
+                          <td className="px-2 py-1">{renderRuleBadges(term)}</td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
             </>
           )}
         </section>
+
+        {/* ----------------------------------------------------------- detail */}
+        {detailOpen ? (
+          <aside
+            className="min-w-0 rounded-lg border border-slate-200 bg-white lg:col-span-2 xl:col-span-1"
+            data-testid="glossary-term-detail"
+          >
+            <header className="flex items-center gap-1 border-b border-slate-100 px-2 py-1.5">
+              <h3 className="truncate text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                {t('translation.glossary.detail.title')}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDetailOpen(false)}
+                aria-label={t('translation.glossary.detail.close')}
+                title={t('translation.glossary.detail.close')}
+                data-testid="glossary-term-detail-close"
+                className="ml-auto rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <PanelRightClose className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </header>
+            {!selectedTerm ? (
+              <p className="px-2 py-4 text-[11px] text-slate-500">
+                {t('translation.glossary.detail.empty')}
+              </p>
+            ) : (
+              <div className="space-y-2 px-2 py-2">
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="text-[12px] font-semibold text-slate-800">
+                    {selectedTerm.sourceTerm}
+                  </span>
+                  <span
+                    className={`ml-auto inline-flex items-center rounded border px-1 py-[1px] text-[10px] font-medium ${TERM_STATUS_TONE[selectedTerm.status]}`}
+                  >
+                    {t(TERM_STATUS_KEYS[selectedTerm.status])}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1">
+                  {renderRuleBadges(selectedTerm)}
+                </div>
+
+                <section>
+                  <h4 className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                    {t('translation.glossary.detail.translations')}
+                  </h4>
+                  {selectedTerm.translations.length === 0 ? (
+                    <p className="text-[11px] text-slate-500">
+                      {t('translation.glossary.detail.noTranslation')}
+                    </p>
+                  ) : (
+                    <ul className="space-y-1">
+                      {selectedTerm.translations.map((translation) => (
+                        <li
+                          key={translation.id}
+                          className="rounded border border-slate-100 bg-slate-50/60 px-1.5 py-1"
+                          data-testid={`glossary-term-translation-${translation.targetLang}`}
+                        >
+                          <div className="flex items-center gap-1">
+                            <span className="rounded border border-slate-200 bg-white px-1 font-mono text-[9px] text-slate-500">
+                              {translation.targetLang}
+                            </span>
+                            <span className="text-[11.5px] text-slate-800">
+                              {translation.targetTerm}
+                            </span>
+                          </div>
+                          {translation.forbiddenTargets.length > 0 ? (
+                            <p className="mt-0.5 text-[10px] text-rose-600">
+                              {t('translation.glossary.term.forbiddenBadge')}:{' '}
+                              {translation.forbiddenTargets.join(' / ')}
+                            </p>
+                          ) : null}
+                          {translation.notes ? (
+                            <p className="mt-0.5 text-[10px] leading-snug text-slate-500">
+                              {translation.notes}
+                            </p>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+
+                {selectedTerm.synonyms.length > 0 ? (
+                  <p className="text-[10.5px] text-slate-600">
+                    {t('translation.glossary.term.synonymsLabel', {
+                      list: selectedTerm.synonyms.join(', '),
+                    })}
+                  </p>
+                ) : null}
+
+                {selectedTerm.contextNote ? (
+                  <p className="whitespace-pre-wrap break-words rounded bg-slate-50 px-1.5 py-1 text-[10.5px] leading-snug text-slate-600">
+                    {selectedTerm.contextNote}
+                  </p>
+                ) : null}
+
+                <section>
+                  <h4 className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                    {t('translation.glossary.detail.forbidden')}
+                  </h4>
+                  {selectedTerm.translations.some(
+                    (translation) => translation.forbiddenTargets.length > 0,
+                  ) ? (
+                    <ul className="space-y-0.5">
+                      {selectedTerm.translations.flatMap((translation) =>
+                        translation.forbiddenTargets.map((target) => (
+                          <li
+                            key={`${translation.id}-${target}`}
+                            className="flex items-center gap-1 text-[10.5px] text-rose-700"
+                          >
+                            <span className="rounded border border-rose-200 bg-rose-50 px-1 font-mono text-[9px]">
+                              {translation.targetLang}
+                            </span>
+                            <span className="line-through">{target}</span>
+                          </li>
+                        )),
+                      )}
+                    </ul>
+                  ) : (
+                    <p className="text-[10.5px] text-slate-400">—</p>
+                  )}
+                </section>
+
+                <div className="flex items-center gap-1 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setTermForm({ open: true, term: selectedTerm })}
+                    data-testid="glossary-term-edit"
+                    className="rounded-md border border-slate-300 bg-white px-1.5 py-0.5 text-[10.5px] font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    {t('translation.glossary.detail.edit')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          t('translation.glossary.deleteTermConfirm', {
+                            term: selectedTerm.sourceTerm,
+                          }),
+                        )
+                      ) {
+                        void removeTerm(selectedTerm.id);
+                      }
+                    }}
+                    aria-label={t('translation.glossary.delete')}
+                    className="ml-auto rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-rose-600"
+                  >
+                    <Trash2 className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </aside>
+        ) : null}
       </div>
 
       {glossaryForm.open ? (

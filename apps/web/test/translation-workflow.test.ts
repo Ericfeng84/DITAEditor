@@ -7,34 +7,67 @@
  * source. `TranslationFilesTab` renders whatever this module returns, so a regression here is a
  * regression in the UI.
  */
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+/**
+ * Phase 20 — the store tests drive the three read routes by hand so the request-token race can be
+ * replayed deterministically (resolve the newer request first, then the stale one).
+ */
+vi.mock('../src/services/translation-api.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/services/translation-api.js')>();
+  return {
+    ...actual,
+    fetchTranslationFiles: vi.fn(),
+    fetchTranslationFilePreview: vi.fn(),
+    fetchTranslationSourceChanges: vi.fn(),
+  };
+});
 
 import type {
+  TranslationFileCounts,
   TranslationFileKind,
+  TranslationFilePreviewPayload,
+  TranslationFileQualitySummary,
   TranslationFileStateView,
   TranslationFileStatus,
+  TranslationFilesPayload,
   TranslationItemView,
   TranslationJobView,
+  TranslationSourceChangesPayload,
 } from '../src/services/translation-api.js';
+import {
+  fetchTranslationFilePreview,
+  fetchTranslationFiles,
+  fetchTranslationSourceChanges,
+} from '../src/services/translation-api.js';
+import { useTranslationStore } from '../src/store/translation-store.js';
 import {
   classifyWorkspaceScope,
   computeScopeCounts,
   computeScopePendingCounts,
   computeStageCounts,
+  computeTodoSubCounts,
+  countQualityAlertFiles,
   deriveRecommendedScenario,
   filterByReviewer,
   firstActiveItemId,
   getBatchCapabilities,
   getRowCapabilities,
+  groupFilesByFolder,
+  hasQualityAlert,
   isForeignDraft,
   isSvgAssetPath,
   pathClickTarget,
+  pickDefaultInspectedPath,
   reviewItemIdOf,
   stageOfFile,
+  type FileGroupingMode,
   type FileStage,
+  type FolderFileGroup,
   type ReviewerFilter,
   type RowActionId,
   type ScenarioId,
+  type TodoSubCounts,
   type WorkspaceScope,
 } from '../src/translation/translation-workflow.js';
 
@@ -150,6 +183,26 @@ function makeFile(
     updatedAt: '2026-01-03T00:00:00.000Z',
     activeItem: null,
     reviewer: null,
+    ...overrides,
+  };
+}
+
+/** A complete Phase 20 quality projection; every count starts clean and every signal absent. */
+function quality(
+  overrides: Partial<TranslationFileQualitySummary> = {},
+): TranslationFileQualitySummary {
+  return {
+    qaErrorCount: 0,
+    qaWarningCount: 0,
+    qaRepairedCount: 0,
+    aiReviewVerdict: null,
+    aiReviewErrorCount: 0,
+    aiReviewWarningCount: 0,
+    ditaOtStatus: null,
+    ditaOtErrorCount: 0,
+    ditaOtWarningCount: 0,
+    hasFailure: false,
+    errorSnippet: null,
     ...overrides,
   };
 }
@@ -972,5 +1025,547 @@ describe('pathClickTarget', () => {
         }),
       ),
     ).toBeNull();
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* 15. Phase 20 — folder grouping                                             */
+/* -------------------------------------------------------------------------- */
+
+describe('groupFilesByFolder', () => {
+  it('groups by source directory, root first and then alphabetically', () => {
+    const files = [
+      makeFile('topic', 'untranslated', { sourcePath: 'topics/b.dita', id: 't-b' }),
+      makeFile('topic', 'synced', { sourcePath: 'concepts/c.dita', id: 'c-c' }),
+      makeFile('map', 'untranslated', { sourcePath: 'root.ditamap', id: 'map-root' }),
+      makeFile('topic', 'outdated', { sourcePath: 'concepts/a.dita', id: 'c-a' }),
+    ];
+
+    const groups: FolderFileGroup[] = groupFilesByFolder(files);
+    expect(groups.map((group) => group.folder)).toEqual(['', 'concepts', 'topics']);
+    // Both grouping modes are exercised by the ledger toolbar, and are plain discriminated strings.
+    const modes: FileGroupingMode[] = ['stage', 'folder'];
+    expect(modes).toEqual(['stage', 'folder']);
+  });
+
+  it('counts every row of a folder and only its pending ones', () => {
+    const groups = groupFilesByFolder([
+      makeFile('topic', 'outdated', { sourcePath: 'concepts/a.dita', id: 'c-a' }),
+      makeFile('topic', 'untranslated', { sourcePath: 'concepts/b.dita', id: 'c-b' }),
+      makeFile('topic', 'synced', { sourcePath: 'concepts/c.dita', id: 'c-c' }),
+      makeFile('topic', 'in_review', { sourcePath: 'topics/d.dita', id: 't-d' }),
+    ]);
+
+    expect(groups).toHaveLength(2);
+    expect(groups[0]).toMatchObject({ folder: 'concepts', totalCount: 3, todoCount: 2 });
+    expect(groups[0]?.files.map((file) => file.id)).toEqual(['c-a', 'c-b', 'c-c']);
+    expect(groups[1]).toMatchObject({ folder: 'topics', totalCount: 1, todoCount: 0 });
+  });
+
+  it('keeps the incoming order inside a folder instead of re-sorting rows', () => {
+    const groups = groupFilesByFolder([
+      makeFile('topic', 'synced', { sourcePath: 'topics/z.dita', id: 'z' }),
+      makeFile('topic', 'untranslated', { sourcePath: 'topics/a.dita', id: 'a' }),
+    ]);
+
+    expect(groups[0]?.files.map((file) => file.id)).toEqual(['z', 'a']);
+  });
+
+  it('returns no group for an empty file list', () => {
+    expect(groupFilesByFolder([])).toEqual([]);
+  });
+
+  it('treats asset folders as ordinary directories', () => {
+    const groups = groupFilesByFolder([makeFile('asset', 'untranslated')]);
+    expect(groups).toEqual([
+      {
+        folder: 'images',
+        files: [expect.objectContaining({ sourcePath: 'images/diagram.svg' })],
+        totalCount: 1,
+        todoCount: 1,
+      },
+    ]);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* 16. Phase 20 — quality alerts                                              */
+/* -------------------------------------------------------------------------- */
+
+describe('quality alerts', () => {
+  it('stays quiet when a row carries no quality projection at all', () => {
+    expect(hasQualityAlert(makeFile('topic', 'synced'))).toBe(false);
+    expect(hasQualityAlert(makeFile('topic', 'outdated'))).toBe(false);
+  });
+
+  it('fires on deterministic QA errors and warnings', () => {
+    expect(
+      hasQualityAlert(
+        makeFile('topic', 'in_review', {
+          qualitySummary: quality({ qaErrorCount: 1 }),
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      hasQualityAlert(
+        makeFile('topic', 'in_review', {
+          qualitySummary: quality({ qaWarningCount: 2 }),
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it('fires on a revise verdict or a failed AI review', () => {
+    expect(
+      hasQualityAlert(
+        makeFile('topic', 'in_review', { qualitySummary: quality({ aiReviewVerdict: 'revise' }) }),
+      ),
+    ).toBe(true);
+    expect(
+      hasQualityAlert(
+        makeFile('topic', 'in_review', {
+          qualitySummary: quality({ aiReviewVerdict: 'error' }),
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      hasQualityAlert(
+        makeFile('topic', 'in_review', { qualitySummary: quality({ aiReviewErrorCount: 1 }) }),
+      ),
+    ).toBe(true);
+    expect(
+      hasQualityAlert(
+        makeFile('topic', 'in_review', {
+          qualitySummary: quality({ aiReviewVerdict: 'pass', hasFailure: false }),
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it('fires on a failed DITA-OT gate or a generic job failure', () => {
+    expect(
+      hasQualityAlert(
+        makeFile('topic', 'draft_ready', { qualitySummary: quality({ ditaOtStatus: 'failed' }) }),
+      ),
+    ).toBe(true);
+    expect(
+      hasQualityAlert(
+        makeFile('topic', 'draft_ready', {
+          qualitySummary: quality({ ditaOtStatus: 'passed', ditaOtWarningCount: 3 }),
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      hasQualityAlert(makeFile('topic', 'draft_ready', { qualitySummary: quality({ hasFailure: true }) })),
+    ).toBe(true);
+  });
+
+  it('falls back to the newest item status when no summary was projected', () => {
+    expect(
+      hasQualityAlert(makeFile('topic', 'in_queue', { activeItem: { ...ITEM, status: 'failed' } })),
+    ).toBe(true);
+    expect(
+      hasQualityAlert(
+        makeFile('topic', 'synced', { checkedInItem: { ...ITEM, status: 'failed' } }),
+      ),
+    ).toBe(true);
+    expect(
+      hasQualityAlert(
+        makeFile('topic', 'in_review', { activeItem: { ...ITEM, status: 'ready_for_review' } }),
+      ),
+    ).toBe(false);
+  });
+
+  it('counts the flagged rows of a list', () => {
+    const files = [
+      makeFile('topic', 'in_review', { id: 'qa', qualitySummary: quality({ qaWarningCount: 1 }) }),
+      makeFile('topic', 'draft_ready', { id: 'ot', qualitySummary: quality({ ditaOtStatus: 'failed' }) }),
+      makeFile('topic', 'synced', { id: 'clean' }),
+      makeFile('asset', 'untranslated', { id: 'asset' }),
+    ];
+
+    expect(countQualityAlertFiles(files)).toBe(2);
+    expect(countQualityAlertFiles([])).toBe(0);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* 17. Phase 20 — todo sub-counts                                             */
+/* -------------------------------------------------------------------------- */
+
+describe('computeTodoSubCounts', () => {
+  const files = [
+    makeFile('topic', 'untranslated', { id: 'u1' }),
+    makeFile('topic', 'untranslated', { id: 'u2' }),
+    makeFile('topic', 'outdated', { id: 'o1' }),
+    makeFile('topic', 'outdated_metadata_only', { id: 's2' }),
+    makeFile('topic', 'source_renamed', { id: 's3' }),
+    makeFile('topic', 'source_deleted', { id: 's4' }),
+    makeFile('topic', 'in_review', { id: 'r1' }),
+    makeFile('topic', 'synced', { id: 'y1' }),
+  ];
+
+  it('splits the todo stage into untranslated, outdated and structural work', () => {
+    const counts: TodoSubCounts = computeTodoSubCounts(files);
+    expect(counts).toEqual({ untranslated: 2, outdated: 1, structural: 3 });
+  });
+
+  it('ignores every file that is not pending', () => {
+    expect(computeTodoSubCounts([makeFile('topic', 'in_queue'), makeFile('topic', 'synced')])).toEqual({
+      untranslated: 0,
+      outdated: 0,
+      structural: 0,
+    });
+  });
+
+  it('respects the scope filter', () => {
+    const scoped = [
+      makeFile('asset', 'untranslated', { id: 'a1' }),
+      makeFile('asset', 'outdated', { id: 'a2' }),
+      makeFile('ditaval', 'untranslated', { id: 'd1' }),
+      makeFile('topic', 'untranslated', { id: 't1' }),
+    ];
+
+    expect(computeTodoSubCounts(scoped, 'assets')).toEqual({ untranslated: 1, outdated: 1, structural: 0 });
+    expect(computeTodoSubCounts(scoped, 'structure')).toEqual({ untranslated: 1, outdated: 0, structural: 0 });
+    expect(computeTodoSubCounts(scoped, 'docs')).toEqual({ untranslated: 1, outdated: 0, structural: 0 });
+    expect(computeTodoSubCounts(scoped, 'all')).toEqual({ untranslated: 3, outdated: 1, structural: 0 });
+  });
+
+  it('is empty for an empty list', () => {
+    expect(computeTodoSubCounts([])).toEqual({ untranslated: 0, outdated: 0, structural: 0 });
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* 18. Phase 20 — default inspected row                                       */
+/* -------------------------------------------------------------------------- */
+
+describe('pickDefaultInspectedPath', () => {
+  it('prefers a review waiting on a human over everything else', () => {
+    const files = [
+      makeFile('topic', 'untranslated', { sourcePath: 'topics/u.dita' }),
+      makeFile('topic', 'outdated', { sourcePath: 'topics/o.dita' }),
+      makeFile('topic', 'draft_ready', { sourcePath: 'topics/d.dita' }),
+      makeFile('topic', 'in_review', { sourcePath: 'topics/r.dita' }),
+    ];
+
+    expect(pickDefaultInspectedPath(files)).toBe('topics/r.dita');
+  });
+
+  it('falls back through draft_ready, outdated and untranslated in that order', () => {
+    const base = [
+      makeFile('topic', 'untranslated', { sourcePath: 'topics/u.dita' }),
+      makeFile('topic', 'outdated', { sourcePath: 'topics/o.dita' }),
+      makeFile('topic', 'draft_ready', { sourcePath: 'topics/d.dita' }),
+    ];
+
+    expect(pickDefaultInspectedPath(base)).toBe('topics/d.dita');
+    expect(pickDefaultInspectedPath(base.slice(0, 2))).toBe('topics/o.dita');
+    expect(pickDefaultInspectedPath(base.slice(0, 1))).toBe('topics/u.dita');
+  });
+
+  it('uses the first row when nothing is waiting on a human', () => {
+    const files = [
+      makeFile('topic', 'in_queue', { sourcePath: 'topics/q.dita' }),
+      makeFile('topic', 'synced', { sourcePath: 'topics/s.dita' }),
+    ];
+
+    expect(pickDefaultInspectedPath(files)).toBe('topics/q.dita');
+    expect(pickDefaultInspectedPath([])).toBeNull();
+  });
+
+  it('never picks a row outside the active scope', () => {
+    const files = [
+      makeFile('topic', 'in_review', { sourcePath: 'topics/r.dita' }),
+      makeFile('asset', 'outdated', { sourcePath: 'images/diagram.svg' }),
+    ];
+
+    expect(pickDefaultInspectedPath(files, 'assets')).toBe('images/diagram.svg');
+    expect(pickDefaultInspectedPath([files[0] as TranslationFileStateView], 'assets')).toBeNull();
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* 19. Phase 20 — quick-inspect store (request tokens & refresh)              */
+/* -------------------------------------------------------------------------- */
+
+const COUNTS: TranslationFileCounts = {
+  total: 1,
+  synced: 0,
+  outdated: 1,
+  untranslated: 0,
+  inQueue: 0,
+  inReview: 0,
+  draftReady: 0,
+  metadataOnly: 0,
+  sourceDeleted: 0,
+  sourceRenamed: 0,
+  progressPercent: 0,
+};
+
+function deferred<T>(): {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason?: unknown) => void;
+} {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function previewPayload(sourcePath: string): TranslationFilePreviewPayload {
+  return {
+    file: makeFile('topic', 'outdated', {
+      id: `file-${sourcePath}`,
+      sourcePath,
+      targetPath: sourcePath,
+      changeSummary: { kind: 'source_delta', totalSegments: 3, modifiedSegments: 1, addedSegments: 1 },
+    }),
+    mode: 'source_delta',
+    sourceTitle: 'Gateway overview',
+    targetTitle: null,
+    changeStats: {
+      total: 3,
+      unchanged: 1,
+      modified: 1,
+      added: 1,
+      deleted: 0,
+      protected: 0,
+      reused: 1,
+      translated: 0,
+    },
+    segments: [],
+    deletedSegments: [],
+    commits: [],
+    qaReport: null,
+    aiReview: null,
+    ditaOtReport: null,
+    lock: null,
+  };
+}
+
+function filesPayload(
+  files: TranslationFileStateView[],
+  sourceChangesAhead?: number,
+): TranslationFilesPayload {
+  const counts = { ...COUNTS, total: files.length };
+  return sourceChangesAhead === undefined
+    ? { files, counts }
+    : { files, counts, sourceChangesAhead };
+}
+
+function changesPayload(commitsAhead: number): TranslationSourceChangesPayload {
+  return {
+    linkId: 'link-1',
+    sourceBranch: 'main',
+    sourceHead: 'head1111',
+    baseCommit: 'base111',
+    commitsAhead,
+    commits: [],
+  };
+}
+
+describe('translation store — quick-inspect request tokens', () => {
+  beforeEach(() => {
+    // The three read routes are module-level mocks (see the vi.mock at the top of this file); wipe
+    // their call history *and* their queued implementations so every test starts from zero.
+    vi.mocked(fetchTranslationFiles).mockReset();
+    vi.mocked(fetchTranslationFilePreview).mockReset();
+    vi.mocked(fetchTranslationSourceChanges).mockReset();
+    useTranslationStore.getState().reset();
+  });
+
+  it('drops an out-of-order preview so the newest row survives a stale response', async () => {
+    const stale = deferred<TranslationFilePreviewPayload>();
+    const fresh = deferred<TranslationFilePreviewPayload>();
+    vi.mocked(fetchTranslationFilePreview)
+      .mockReturnValueOnce(stale.promise)
+      .mockReturnValueOnce(fresh.promise);
+
+    const staleLoad = useTranslationStore.getState().loadFilePreview('link-1', 'topics/slow.dita');
+    const freshLoad = useTranslationStore.getState().loadFilePreview('link-1', 'topics/fast.dita');
+
+    // Switching rows shows the skeleton, never the previous row's content.
+    expect(useTranslationStore.getState().filePreviewPath).toBe('topics/fast.dita');
+    expect(useTranslationStore.getState().filePreview).toBeNull();
+    expect(useTranslationStore.getState().filePreviewLoading).toBe(true);
+
+    fresh.resolve(previewPayload('topics/fast.dita'));
+    await freshLoad;
+    stale.resolve(previewPayload('topics/slow.dita'));
+    await staleLoad;
+
+    const state = useTranslationStore.getState();
+    expect(state.filePreview?.file.sourcePath).toBe('topics/fast.dita');
+    expect(state.filePreviewPath).toBe('topics/fast.dita');
+    expect(state.filePreviewLoading).toBe(false);
+    expect(state.filePreviewError).toBeNull();
+  });
+
+  it('ignores a stale failure so a slow error cannot blank the newer row', async () => {
+    const stale = deferred<TranslationFilePreviewPayload>();
+    const fresh = deferred<TranslationFilePreviewPayload>();
+    vi.mocked(fetchTranslationFilePreview)
+      .mockReturnValueOnce(stale.promise)
+      .mockReturnValueOnce(fresh.promise);
+
+    const staleLoad = useTranslationStore.getState().loadFilePreview('link-1', 'topics/slow.dita');
+    const freshLoad = useTranslationStore.getState().loadFilePreview('link-1', 'topics/fast.dita');
+
+    fresh.resolve(previewPayload('topics/fast.dita'));
+    await freshLoad;
+    stale.reject(new Error('gateway timeout'));
+    await staleLoad;
+
+    const state = useTranslationStore.getState();
+    expect(state.filePreview?.file.sourcePath).toBe('topics/fast.dita');
+    expect(state.filePreviewError).toBeNull();
+    expect(state.filePreviewLoading).toBe(false);
+  });
+
+  it('surfaces a real preview failure on the row that is actually selected', async () => {
+    vi.mocked(fetchTranslationFilePreview).mockRejectedValueOnce(new Error('preview route 500'));
+
+    await useTranslationStore.getState().loadFilePreview('link-1', 'topics/a.dita');
+
+    const state = useTranslationStore.getState();
+    expect(state.filePreviewError).toBe('preview route 500');
+    expect(state.filePreview).toBeNull();
+    expect(state.filePreviewPath).toBe('topics/a.dita');
+    expect(state.filePreviewLoading).toBe(false);
+  });
+
+  it('keeps the drawer readable while re-fetching the very same row', async () => {
+    vi.mocked(fetchTranslationFilePreview).mockResolvedValueOnce(previewPayload('topics/a.dita'));
+    await useTranslationStore.getState().loadFilePreview('link-1', 'topics/a.dita');
+    const first = useTranslationStore.getState().filePreview;
+    expect(first?.file.sourcePath).toBe('topics/a.dita');
+
+    const refresh = deferred<TranslationFilePreviewPayload>();
+    vi.mocked(fetchTranslationFilePreview).mockReturnValueOnce(refresh.promise);
+    const load = useTranslationStore.getState().loadFilePreview('link-1', 'topics/a.dita');
+
+    expect(useTranslationStore.getState().filePreview).toBe(first);
+    expect(useTranslationStore.getState().filePreviewLoading).toBe(true);
+
+    refresh.resolve(previewPayload('topics/a.dita'));
+    await load;
+    expect(useTranslationStore.getState().filePreview?.file.sourcePath).toBe('topics/a.dita');
+    expect(useTranslationStore.getState().filePreviewLoading).toBe(false);
+  });
+
+  it('abandons an in-flight load when the drawer is closed', async () => {
+    const pending = deferred<TranslationFilePreviewPayload>();
+    vi.mocked(fetchTranslationFilePreview).mockReturnValueOnce(pending.promise);
+
+    const load = useTranslationStore.getState().loadFilePreview('link-1', 'topics/a.dita');
+    useTranslationStore.getState().clearFilePreview();
+    expect(useTranslationStore.getState().filePreviewPath).toBeNull();
+
+    pending.resolve(previewPayload('topics/a.dita'));
+    await load;
+
+    const state = useTranslationStore.getState();
+    expect(state.filePreview).toBeNull();
+    expect(state.filePreviewPath).toBeNull();
+    expect(state.filePreviewLoading).toBe(false);
+    expect(state.filePreviewError).toBeNull();
+  });
+
+  it('defaults a missing sourceChangesAhead to zero and refreshes an open row', async () => {
+    vi.mocked(fetchTranslationFilePreview).mockResolvedValue(previewPayload('topics/a.dita'));
+    await useTranslationStore.getState().loadFilePreview('link-1', 'topics/a.dita');
+
+    vi.mocked(fetchTranslationFiles).mockResolvedValue(
+      filesPayload([makeFile('topic', 'outdated', { sourcePath: 'topics/a.dita' })]),
+    );
+    await useTranslationStore.getState().loadFiles('link-1');
+
+    const state = useTranslationStore.getState();
+    expect(state.sourceChangesAhead).toBe(0);
+    expect(vi.mocked(fetchTranslationFilePreview)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(fetchTranslationFilePreview)).toHaveBeenLastCalledWith('link-1', 'topics/a.dita');
+    // The silent refresh must not blank the row that is already open.
+    expect(state.filePreview?.file.sourcePath).toBe('topics/a.dita');
+  });
+
+  it('keeps the projected sourceChangesAhead and clears a row that left the list', async () => {
+    vi.mocked(fetchTranslationFilePreview).mockResolvedValue(previewPayload('topics/a.dita'));
+    await useTranslationStore.getState().loadFilePreview('link-1', 'topics/a.dita');
+
+    vi.mocked(fetchTranslationFiles).mockResolvedValue(
+      filesPayload([makeFile('topic', 'synced', { sourcePath: 'topics/b.dita' })], 4),
+    );
+    await useTranslationStore.getState().loadFiles('link-1');
+
+    const state = useTranslationStore.getState();
+    expect(state.sourceChangesAhead).toBe(4);
+    expect(state.filePreview).toBeNull();
+    expect(state.filePreviewPath).toBeNull();
+    expect(state.filePreviewLoading).toBe(false);
+  });
+
+  it('clears both panels when the language pair changes', async () => {
+    vi.mocked(fetchTranslationFilePreview).mockResolvedValue(previewPayload('topics/a.dita'));
+    vi.mocked(fetchTranslationSourceChanges).mockResolvedValue(changesPayload(3));
+    await useTranslationStore.getState().loadFilePreview('link-1', 'topics/a.dita');
+    await useTranslationStore.getState().loadSourceChanges('link-1');
+    expect(useTranslationStore.getState().sourceChangesAhead).toBe(3);
+
+    vi.mocked(fetchTranslationFiles).mockResolvedValue(
+      filesPayload([makeFile('topic', 'untranslated', { linkId: 'link-2' })]),
+    );
+    await useTranslationStore.getState().loadFiles('link-2');
+
+    const state = useTranslationStore.getState();
+    expect(state.filePreview).toBeNull();
+    expect(state.filePreviewPath).toBeNull();
+    expect(state.sourceChanges).toBeNull();
+    expect(state.sourceChangesAhead).toBe(0);
+    expect(state.sourceChangesLoading).toBe(false);
+  });
+
+  it('drops a stale source-change scan and clears on demand', async () => {
+    const stale = deferred<TranslationSourceChangesPayload>();
+    const fresh = deferred<TranslationSourceChangesPayload>();
+    vi.mocked(fetchTranslationSourceChanges)
+      .mockReturnValueOnce(stale.promise)
+      .mockReturnValueOnce(fresh.promise);
+
+    const staleLoad = useTranslationStore.getState().loadSourceChanges('link-1', 5);
+    const freshLoad = useTranslationStore.getState().loadSourceChanges('link-1', 50);
+
+    fresh.resolve(changesPayload(7));
+    await freshLoad;
+    stale.resolve(changesPayload(1));
+    await staleLoad;
+
+    let state = useTranslationStore.getState();
+    expect(state.sourceChanges?.commitsAhead).toBe(7);
+    expect(state.sourceChangesAhead).toBe(7);
+    expect(state.sourceChangesLoading).toBe(false);
+    expect(state.sourceChangesError).toBeNull();
+
+    useTranslationStore.getState().clearSourceChanges();
+    state = useTranslationStore.getState();
+    expect(state.sourceChanges).toBeNull();
+    expect(state.sourceChangesLoading).toBe(false);
+    expect(state.sourceChangesError).toBeNull();
+  });
+
+  it('records a scan failure without dropping the drawer', async () => {
+    vi.mocked(fetchTranslationSourceChanges).mockRejectedValueOnce(new Error('git log failed'));
+
+    await useTranslationStore.getState().loadSourceChanges('link-1');
+
+    const state = useTranslationStore.getState();
+    expect(state.sourceChangesError).toBe('git log failed');
+    expect(state.sourceChanges).toBeNull();
+    expect(state.sourceChangesLoading).toBe(false);
   });
 });

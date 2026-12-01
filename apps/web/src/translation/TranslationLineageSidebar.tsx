@@ -95,7 +95,7 @@ export function TranslationLineageSidebar({
       <aside
         data-testid="translation-lineage-sidebar"
         data-mode="select"
-        className="flex w-full shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 py-1.5"
+        className="flex w-full shrink-0 items-center gap-2 border-b border-slate-200/90 bg-slate-50/90 px-3 py-1.5"
       >
         <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
           {t('translation.lineage.selectLabel')}
@@ -135,7 +135,7 @@ export function TranslationLineageSidebar({
       <aside
         data-testid="translation-lineage-sidebar"
         data-collapsed="true"
-        className="flex w-12 shrink-0 flex-col items-center gap-2 border-r border-slate-200 bg-white py-2"
+        className="flex w-12 shrink-0 flex-col items-center gap-2 border-r border-slate-200/90 bg-slate-50/90 py-2"
       >
         <button
           type="button"
@@ -336,7 +336,7 @@ export function TranslationLineageSidebar({
   return (
     <aside
       data-testid="translation-lineage-sidebar"
-      className="w-full shrink-0 border-b border-slate-200 bg-white min-[901px]:w-[200px] min-[901px]:border-b-0 min-[901px]:border-r min-[901px]:sticky min-[901px]:top-12 min-[901px]:h-[calc(100vh-3rem)] min-[901px]:overflow-y-auto min-[1280px]:w-60"
+      className="w-full shrink-0 border-b border-slate-200/90 bg-slate-50/90 min-[901px]:w-[200px] min-[901px]:border-b-0 min-[901px]:border-r min-[901px]:sticky min-[901px]:top-12 min-[901px]:h-[calc(100vh-3rem)] min-[901px]:overflow-y-auto min-[1280px]:w-60"
     >
       <div className="flex items-center gap-1.5 border-b border-slate-100 px-2.5 py-2">
         <span className="min-w-0 flex-1 truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500">

@@ -8,6 +8,8 @@
 > 多语言翻译、增量同步、翻译队列、术语库与 AI 协同工作台方案（Phase 16），另见 [plans/phase16-translation.md](./plans/phase16-translation.md) 与 [ADR 0005](./adr/0005-paired-manuals-translation-model.md)。
 > Map 文件显式签出/签入闭环与翻译中心 Map 结构同步修复方案（Phase 17），另见 [plans/phase17-map-checkout-and-translation-sync.md](./plans/phase17-map-checkout-and-translation-sync.md)。
 > 管理员物理删除手册与多语言源文件 ZIP 导出方案（Phase 18，已实施），另见 [plans/phase18-manual-export-and-purge.md](./plans/phase18-manual-export-and-purge.md)。
+> 文档导入（MarkItDown）Word / PDF 图片提取与全链路资产修复方案（Phase 19，已实施），另见 [plans/phase19-markitdown-media-extraction.md](./plans/phase19-markitdown-media-extraction.md)。
+> 翻译中心信息架构重构、变更点洞察与全 Tab 快速阅览工作台方案（Phase 20，已实施），另见 [plans/phase20-translation-center-ia-redesign.md](./plans/phase20-translation-center-ia-redesign.md)。
 > Map 加载性能专项（P0–P4 已实施），另见 [plans/map-load-performance-optimization.md](./plans/map-load-performance-optimization.md)。
 
 ---
@@ -567,6 +569,14 @@ DITAEditor/
 - **多语言导出（`@dita/api` + `@dita/web`）**：新增 `GET /api/manuals/:id/export`（所有角色），按 `translation_links` 解析语言家族根并 DFS 展开全部语言版本；每个版本使用 `git archive` 读取对应分支 `HEAD`（非 Git 手册复制干净目录），打包为 `<手册名>/<lang>/...` + `manifest.json`，不包含任何未签入草稿或 `.git`（Git 手册亦不包含未跟踪文件）；ZIP 先落临时目录再流式响应。
 - **前端（`@dita/web`）**：`ManualCard` 菜单按角色分层，所有角色可见「导出（多语言 ZIP）」，仅 `admin` 可见红色危险项「彻底删除」；新增 `PurgeManualDialog` 展示锁 / 草稿持有人 / 发布记录 / 翻译关联 / 委派影响面，要求输入手册名二次确认，外部目录额外勾选授权。
 - **验收标准**：`pnpm -r build && pnpm -r typecheck && pnpm -r test` 全绿；`apps/api/test/manual-lifecycle.test.ts` 覆盖导出权限、多语言 ZIP、基线隔离、物理删除级联、路径安全与运行任务保护；`apps/web/test/phase18-manual-lifecycle.test.tsx` 覆盖卡片菜单分层与 `PurgeManualDialog` 确认门禁。
+
+### Phase 20：翻译中心信息架构重构、变更点洞察与全 Tab 快速阅览工作台
+> **状态**：✅ 已实现（完整设计决策、接口契约、组件规格与验收矩阵见 [plans/phase20-translation-center-ia-redesign.md](./plans/phase20-translation-center-ia-redesign.md)）。
+>
+> **目标**：彻底解决翻译中心宽屏信息空洞、无法在列表内快速阅览文档与源文变更点、以及四 Tab 信息结构不统一的问题，在不破坏 Phase 13 干净基线/草稿层与既有工作流契约的前提下升级为高密度主从分屏工作台。
+- **后端只读数据增强（`@dita/api`）**：扩展 `GET /api/translation/links/:linkId/files` 返回 DITA `<title>`、句段变更/复用统计（`changeSummary`）、QA/AI 审校/DITA-OT 质量摘要（`qualitySummary`）及源文超前提交数（`sourceChangesAhead`），采用以不可变 Git `blobHash`/`commit` 为键的进程内有界 LRU 缓存（零 DB 迁移）；新增只读预览接口 `GET /api/translation/links/:linkId/files/preview`（返回 `S0→S1` 变更句段、双语对照、源文提交时间线、质量明细与资产对比 URL）及 `GET /api/translation/links/:linkId/changes`（源手册近期变更提交清单）。
+- **文件主从分屏工作台（`@dita/web`）**：顶部升级为 5 张可点击阶段筛选卡 + 页眉质量告警/源文提交胶囊 + 紧凑下一步行动条；中间升级为 5 列高密度台账（含表头、文档标题/路径、细分状态与变更规模、质量信号、审阅人/更新时间、操作）并支持「按阶段 / 按目录」双分组与质量告警筛选；右侧新增可折叠/可调宽「快速阅览与变更洞察面板」（`≥1280px` 默认展开并预选首条待处理文件，`↑`/`↓` 连续切行、只读快览 + 一键合法流转），配套「源手册近期变更」滑出抽屉联动定位。
+- **队列 / 术语库 / 设置三 Tab 重构（`@dita/web`）**：任务队列补齐任务 KPI 汇总条、明细筛选与右侧错误/质量详情面板；术语库补齐目标语筛选、缺译文筛选与右侧词条详情面板；翻译设置改为双栏结构化配置页（补齐 `maxQaRepairRounds` 与 `doNotTranslatePaths` 配置及右侧语言对血缘/危险操作区）。
 
 ---
 

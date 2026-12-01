@@ -10,7 +10,7 @@
 
 | 文档 | 说明 |
 | :--- | :--- |
-| [architecture-and-plan.md](./architecture-and-plan.md) | **总架构基线与实施路线图**：系统总体架构、核心难点攻关、技术选型矩阵与 Phase 0–19 演进记录 |
+| [architecture-and-plan.md](./architecture-and-plan.md) | **总架构基线与实施路线图**：系统总体架构、核心难点攻关、技术选型矩阵与 Phase 0–20 演进记录 |
 | [design/versioning-model.md](./design/versioning-model.md) | **版本管理与并发协作模型（现状）**：Git 干净基线 + 个人草稿叠加层、独占锁、签入、合并、回滚与发布溯源 |
 | [design/dita-authoring-compliance.md](./design/dita-authoring-compliance.md) | **DITA 1.3 结构化写作合规实现**：规则单一来源、引导式插入与三处同源结构诊断 |
 | [design/content-reuse-workflow.md](./design/content-reuse-workflow.md) | **内容复用工作流设计**：Warehouse 复用仓库、新建/提取复用片段与全入口插入闭环 |
@@ -48,7 +48,7 @@
 
 ## 五、阶段规划与专项方案归档
 
-位于 [`plans/`](./plans/)，记录各阶段落地前的详细设计蓝图与专项方案。其中 Phase 6–19 **均已实现**（细节演进以源码与上方「现行架构与设计」为准）；另附 1 份已完成的性能专项方案（P0–P4 全部实施）：
+位于 [`plans/`](./plans/)，记录各阶段落地前的详细设计蓝图与专项方案。其中 Phase 6–20 **均已实现**（细节演进以源码与上方「现行架构与设计」为准），Phase 21 处于规划待实施阶段；另附 1 份已完成的性能专项方案（P0–P4 全部实施）：
 
 | 文档 | 状态 | 覆盖范围 |
 | :--- | :--- | :--- |
@@ -73,5 +73,7 @@
 | [plans/phase17-map-checkout-and-translation-sync.md](./plans/phase17-map-checkout-and-translation-sync.md) | ✅ 已实现 | Phase 17：Map 文件显式签出/签入闭环与翻译中心 Map 结构同步修复 |
 | [plans/phase18-manual-export-and-purge.md](./plans/phase18-manual-export-and-purge.md) | ✅ 已实现 | Phase 18：管理员物理删除手册与多语言源文件 ZIP 导出 |
 | [plans/phase19-markitdown-media-extraction.md](./plans/phase19-markitdown-media-extraction.md) | ✅ 已实现 | Phase 19：文档导入（MarkItDown）Word / PDF 图片提取与全链路资产修复 |
+| [plans/phase20-translation-center-ia-redesign.md](./plans/phase20-translation-center-ia-redesign.md) | ✅ 已实现 | Phase 20：翻译中心信息架构重构、变更点洞察与全 Tab 快速阅览工作台 |
+| [plans/phase21-review-immersive-visual-parity.md](./plans/phase21-review-immersive-visual-parity.md) | 📋 规划中 | Phase 21：双语审校「沉浸对照」复用可视化编辑器无标签渲染（ProseMirror 只读纸面、图片回退、语义解析与悬浮按段编辑） |
 | [plans/map-load-performance-optimization.md](./plans/map-load-performance-optimization.md) | ✅ 已实现（P0–P4） | v1.13.x 性能专项：启动编排、会话快路径、Map 闭包批量加载、解析缓存、冷索引/语义上下文 |
 | [plans/release-version-and-desktop-update.md](./plans/release-version-and-desktop-update.md) | ✅ 已实现 | Release 版本号展示、发版自动同步（CI + 脚本）与桌面端更新下载提醒 |

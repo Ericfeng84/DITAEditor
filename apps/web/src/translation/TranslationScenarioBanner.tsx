@@ -148,11 +148,13 @@ export interface TranslationScenarioBannerProps {
 }
 
 /**
- * The one thing to do next, as a single 42px band under the masthead.
+ * The one thing to do next, as one calm 38px action strip above the ledger / inspector split.
  *
- * While a job is live this band *is* the progress bar (fed by the Files tab's own SSE
+ * While a job is live this strip *is* the progress bar (fed by the Files tab's own SSE
  * subscription). Otherwise it renders the recommended scenario with one ink primary plus an
- * optional quiet secondary — never a coloured card.
+ * optional quiet secondary. Phase 20 dropped the coloured band that used to sit beside five bulky
+ * stage boxes: a scenario is an action, not a hierarchy level, so it now reads as a plain elevated
+ * white bar whose only colour cue is the leading icon.
  */
 export function TranslationScenarioBanner({
   scenario,
@@ -206,15 +208,13 @@ export function TranslationScenarioBanner({
       data-scenario={scenario.id}
       data-variant={foreignOnly ? 'foreign' : nonDocDraftsOnly ? 'config' : undefined}
       data-tone={copy.tone}
-      className={`flex min-h-[42px] flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-200 border-t border-t-slate-100 bg-white px-3 py-1.5 ${
-        copy.tone === 'blue'
-          ? 'border-l-blue-600 border-l-2'
-          : copy.tone === 'ochre'
-            ? 'border-l-amber-500 border-l-2'
-            : 'border-l-slate-300 border-l-2'
-      }`}
+      className="flex min-h-[38px] w-full min-w-0 flex-wrap items-center gap-x-2 rounded-xl border border-slate-200/90 bg-white px-3.5 py-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
     >
-      <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.06em] text-slate-400">
+      <span
+        className={`shrink-0 text-[10px] font-semibold uppercase tracking-[0.06em] ${
+          copy.ochreText ? 'text-amber-600' : 'text-slate-400'
+        }`}
+      >
         {t('translation.band.eyebrow')}
       </span>
       <span className="h-3 w-px shrink-0 bg-slate-200" aria-hidden="true" />
@@ -287,7 +287,7 @@ export function TranslationScenarioBanner({
             data-testid="translation-scenario-secondary"
             onClick={onSecondary}
             disabled={secondaryDisabled}
-            className="inline-flex h-[25px] items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-600 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-6 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-600 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {t(copy.secondary, params)}
           </button>
@@ -298,7 +298,7 @@ export function TranslationScenarioBanner({
             data-testid="translation-scenario-cancel-job"
             onClick={onCancelJob}
             disabled={busy}
-            className="inline-flex h-[25px] items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-600 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-6 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-600 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {t('translation.scenario.runningJob.cancel')}
           </button>
@@ -309,7 +309,7 @@ export function TranslationScenarioBanner({
             data-testid="translation-scenario-primary"
             onClick={onPrimary}
             disabled={primaryDisabled}
-            className="inline-flex h-[25px] items-center gap-1 rounded-md bg-slate-900 px-2.5 text-[11px] font-semibold text-white shadow-xs transition-colors hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-6 items-center gap-1 rounded-md bg-slate-900 px-2.5 text-[11px] font-semibold text-white shadow-xs transition-colors hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {busy && !live ? (
               <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />

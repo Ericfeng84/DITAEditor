@@ -52,6 +52,7 @@ import type { validateStrict } from './modules/validate/strict-validator.js';
 import type { CommandRunner } from './modules/ingest/parsers/types.js';
 import { registerRuntimeEnvironmentRoutes } from './modules/runtime/routes.js';
 import { IncrementalSyncService } from './modules/translation/sync-service.js';
+import { TranslationPreviewService } from './modules/translation/preview-service.js';
 import { TranslationLinkService } from './modules/translation/link-service.js';
 import { GlossaryService } from './modules/translation/glossary-service.js';
 import { AiTranslationOrchestrator } from './modules/translation/ai-translator.js';
@@ -314,6 +315,17 @@ export function createServer(options: CreateServerOptions = {}) {
     locks,
     drafts,
   });
+  // Phase 20: read-only quick-look, change insight and source-change timeline. Wired after the
+  // sync service because enrichment lives on the preview side while previews reuse the enriched
+  // file list — `attachPreview` closes that loop without a lazy proxy.
+  const translationPreview = new TranslationPreviewService({
+    db: database.db,
+    git,
+    registry,
+    locks,
+    sync: translationSync,
+  });
+  translationSync.attachPreview(translationPreview);
   const translationLinks = new TranslationLinkService({
     db: database.db,
     git,
@@ -673,6 +685,7 @@ export function createServer(options: CreateServerOptions = {}) {
     glossaries,
     queue: translationQueue,
     review: translationReview,
+    preview: translationPreview,
   });
   // Unified runtime & plugin readiness (Git, Java, DITA-OT + CJK fonts, Docling, MarkItDown).
   // `options.ditaRuntime` is passed by reference on purpose: mutating `ditaHome` /

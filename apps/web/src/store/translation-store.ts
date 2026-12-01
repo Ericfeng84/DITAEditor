@@ -29,7 +29,9 @@ import {
   fetchEffectiveGlossary,
   fetchGlossaries,
   fetchGlossaryTerms,
+  fetchTranslationFilePreview,
   fetchTranslationFiles,
+  fetchTranslationSourceChanges,
   fetchTranslationJob,
   fetchTranslationJobs,
   fetchTranslationLink,
@@ -76,6 +78,7 @@ import {
   type SyncAssetsResult,
   type SyncPassthroughResult,
   type TranslationFileCounts,
+  type TranslationFilePreviewPayload,
   type TranslationFileStateFilter,
   type TranslationFileStateView,
   type TranslationJobSnapshot,
@@ -84,6 +87,8 @@ import {
   type TranslationReviewPayload,
   type TranslationScanResult,
   type TranslationScanSummary,
+  type TranslationSourceChangesPayload,
+  TRANSLATION_INSIGHTS_OFFLINE,
   type UpdateGlossaryInput,
   type UpdateGlossaryTermInput,
   type UpdateTranslationLinkInput,
@@ -96,6 +101,20 @@ function messageOf(error: unknown): string {
 /** Active SSE subscription, keyed by the job id it was opened for. */
 let streamController: AbortController | null = null;
 let streamJobId: string | null = null;
+
+/**
+ * Monotonic request tokens for the two Phase 20 read-only panels.
+ *
+ * `↑`/`↓` in the inspector can fire a preview request per keystroke, and the network has no reason
+ * to answer them in order: a slow request for row 12 must never overwrite the quick preview of row 7
+ * that landed first. Every load takes a ticket, and only the newest ticket is allowed to `set()`.
+ */
+let filePreviewToken = 0;
+let sourceChangesToken = 0;
+
+/** Link the panels above currently belong to, so a language-pair switch can invalidate them. */
+let filePreviewLinkId: string | null = null;
+let sourceChangesLinkId: string | null = null;
 
 export interface TranslationState {
   /* Links & file matrix */
@@ -114,6 +133,23 @@ export interface TranslationState {
   scanning: boolean;
   lastScan: TranslationScanSummary | null;
   syncBusy: boolean;
+  /**
+   * Phase 20 — source commits this pair has not absorbed yet (`0` when the backend omits it).
+   * Drives the masthead "source moved ahead" pill and the source-changes drawer.
+   */
+  sourceChangesAhead: number;
+
+  /* Phase 20 — right-hand quick-inspect drawer */
+  filePreview: TranslationFilePreviewPayload | null;
+  /** `sourcePath` the current `filePreview` was loaded for; also survives a failed load. */
+  filePreviewPath: string | null;
+  filePreviewLoading: boolean;
+  filePreviewError: string | null;
+
+  /* Phase 20 — source manual change insights */
+  sourceChanges: TranslationSourceChangesPayload | null;
+  sourceChangesLoading: boolean;
+  sourceChangesError: string | null;
 
   /* Job queue */
   jobs: TranslationJobView[];
@@ -159,6 +195,16 @@ export interface TranslationState {
   removeLink: (linkId: string) => Promise<boolean>;
 
   loadFiles: (linkId: string, filter?: TranslationFileStateFilter) => Promise<void>;
+  /**
+   * Phase 20 — loads one file's quick-inspect payload for the right-hand drawer.
+   *
+   * Race-safe by construction: rapid row switches only ever let the newest request write state.
+   */
+  loadFilePreview: (linkId: string, sourcePath: string) => Promise<void>;
+  clearFilePreview: () => void;
+  /** Phase 20 — commits the source manual gained since the pair last absorbed them. */
+  loadSourceChanges: (linkId: string, limit?: number) => Promise<void>;
+  clearSourceChanges: () => void;
   scanLink: (linkId: string) => Promise<TranslationScanResult | null>;
   syncAssets: (
     linkId: string,
@@ -252,6 +298,14 @@ function emptyState() {
     scanning: false,
     lastScan: null as TranslationScanSummary | null,
     syncBusy: false,
+    sourceChangesAhead: 0,
+    filePreview: null as TranslationFilePreviewPayload | null,
+    filePreviewPath: null as string | null,
+    filePreviewLoading: false,
+    filePreviewError: null as string | null,
+    sourceChanges: null as TranslationSourceChangesPayload | null,
+    sourceChangesLoading: false,
+    sourceChangesError: null as string | null,
     jobs: [] as TranslationJobView[],
     jobsLoading: false,
     jobsError: null as string | null,
@@ -277,6 +331,24 @@ function emptyState() {
     actionError: null as string | null,
     actionMessage: null as string | null,
   };
+}
+
+/**
+ * Keeps the right-hand inspector honest after any list refresh.
+ *
+ * A silent refresh is correct while the row is still listed (scan, apply-to-draft and check-in all
+ * change that row's own data); once the row is gone — filtered out, renamed away, deleted — the
+ * drawer must close instead of showing a file the ledger no longer lists.
+ */
+function syncPreviewAfterListChange(
+  get: () => TranslationState,
+  linkId: string,
+  files: readonly TranslationFileStateView[],
+): void {
+  const path = get().filePreviewPath;
+  if (!path) return;
+  if (files.some((file) => file.sourcePath === path)) void get().loadFilePreview(linkId, path);
+  else get().clearFilePreview();
 }
 
 export const useTranslationStore = create<TranslationState>((set, get) => ({
@@ -362,7 +434,10 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
         jobs: [],
         jobSnapshot: null,
         lastScan: null,
+        sourceChangesAhead: 0,
       }));
+      if (filePreviewLinkId === linkId) get().clearFilePreview();
+      if (sourceChangesLinkId === linkId) get().clearSourceChanges();
       return true;
     } catch (error) {
       set({ actionError: messageOf(error) });
@@ -373,14 +448,102 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
   /* ------------------------------------------------------- files & sync */
 
   loadFiles: async (linkId, filter = {}) => {
+    // A different language pair owns neither panel: drop the stale rows before anything arrives.
+    if (filePreviewLinkId !== null && filePreviewLinkId !== linkId) get().clearFilePreview();
+    if (sourceChangesLinkId !== null && sourceChangesLinkId !== linkId) get().clearSourceChanges();
     set({ filesLoading: true, filesError: null });
     try {
-      const { files, counts } = await fetchTranslationFiles(linkId, filter);
-      // A stubbed/older backend may omit `files`; the tab must still render an empty table.
-      set({ files: files ?? [], ...(counts ? { counts } : {}), filesLoading: false });
+      const payload = await fetchTranslationFiles(linkId, filter);
+      // A stubbed/older backend may omit `files`/`counts`/`sourceChangesAhead`; the tab must still
+      // render an empty table instead of `undefined.map`.
+      const files = payload.files ?? [];
+      set({
+        files,
+        ...(payload.counts ? { counts: payload.counts } : {}),
+        sourceChangesAhead: payload.sourceChangesAhead ?? 0,
+        filesLoading: false,
+      });
+      syncPreviewAfterListChange(get, linkId, files);
     } catch (error) {
       set({ filesLoading: false, filesError: messageOf(error) });
     }
+  },
+
+  loadFilePreview: async (linkId, sourcePath) => {
+    // Take the newest ticket first: everything older is already stale by the time it resolves.
+    const token = ++filePreviewToken;
+    filePreviewLinkId = linkId;
+    if (TRANSLATION_INSIGHTS_OFFLINE) {
+      set({
+        filePreview: null,
+        filePreviewPath: sourcePath,
+        filePreviewLoading: false,
+        filePreviewError: null,
+      });
+      return;
+    }
+    // Same row = silent refresh (keeps the drawer readable); new row = skeleton instead of the
+    // previous row's content, which would otherwise look like the wrong file.
+    const samePath = get().filePreviewPath === sourcePath;
+    set({
+      filePreviewPath: sourcePath,
+      filePreviewLoading: true,
+      filePreviewError: null,
+      ...(samePath ? {} : { filePreview: null }),
+    });
+    try {
+      const preview = await fetchTranslationFilePreview(linkId, sourcePath);
+      // A newer row won the race: this payload belongs to a row nobody is looking at any more.
+      if (token !== filePreviewToken) return;
+      set({ filePreview: preview ?? null, filePreviewLoading: false, filePreviewError: null });
+    } catch (error) {
+      if (token !== filePreviewToken) return;
+      set({ filePreviewLoading: false, filePreviewError: messageOf(error) });
+    }
+  },
+
+  clearFilePreview: () => {
+    // Bumping the token abandons any in-flight request so it cannot re-open the drawer.
+    filePreviewToken += 1;
+    filePreviewLinkId = null;
+    set({
+      filePreview: null,
+      filePreviewPath: null,
+      filePreviewLoading: false,
+      filePreviewError: null,
+    });
+  },
+
+  loadSourceChanges: async (linkId, limit) => {
+    const token = ++sourceChangesToken;
+    sourceChangesLinkId = linkId;
+    if (TRANSLATION_INSIGHTS_OFFLINE) {
+      set({ sourceChanges: null, sourceChangesLoading: false, sourceChangesError: null });
+      return;
+    }
+    set({ sourceChangesLoading: true, sourceChangesError: null });
+    try {
+      const payload = await fetchTranslationSourceChanges(linkId, limit);
+      if (token !== sourceChangesToken) return;
+      set({
+        sourceChanges: payload ?? null,
+        sourceChangesLoading: false,
+        sourceChangesError: null,
+        // The drawer and the masthead pill read the same number; take the fresher one.
+        ...(typeof payload?.commitsAhead === 'number'
+          ? { sourceChangesAhead: payload.commitsAhead }
+          : {}),
+      });
+    } catch (error) {
+      if (token !== sourceChangesToken) return;
+      set({ sourceChangesLoading: false, sourceChangesError: messageOf(error) });
+    }
+  },
+
+  clearSourceChanges: () => {
+    sourceChangesToken += 1;
+    sourceChangesLinkId = null;
+    set({ sourceChanges: null, sourceChangesLoading: false, sourceChangesError: null });
   },
 
   scanLink: async (linkId) => {
@@ -395,6 +558,10 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
       });
       // The link row carries the same counters; refresh it so the language bar stays honest.
       void get().loadLink(linkId);
+      // A scan rewrites statuses wholesale: the open inspector belongs to this link, so refresh it.
+      if (filePreviewLinkId === linkId || filePreviewLinkId === null) {
+        syncPreviewAfterListChange(get, linkId, result.files ?? []);
+      }
       return result;
     } catch (error) {
       set({ scanning: false, actionError: messageOf(error) });
@@ -1000,6 +1167,11 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
       streamController = null;
     }
     streamJobId = null;
+    // Both Phase 20 panels die with the store: bump the tokens so in-flight loads cannot revive them.
+    filePreviewToken += 1;
+    sourceChangesToken += 1;
+    filePreviewLinkId = null;
+    sourceChangesLinkId = null;
     set({ ...emptyState() });
   },
 }));

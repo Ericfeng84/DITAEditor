@@ -24,6 +24,7 @@ import type { DraftService } from '../locks/draft-service.js';
 import type { LockService } from '../locks/lock-service.js';
 import type { ManualRegistryService } from '../manuals/manual-registry-service.js';
 import { readLinkRow } from './link-service.js';
+import type { TranslationPreviewService } from './preview-service.js';
 import {
   countFileStatuses,
   type LockedAssetSkip,
@@ -191,6 +192,11 @@ export interface IncrementalSyncServiceOptions {
   registry: ManualRegistryService;
   locks: LockService;
   drafts: DraftService;
+  /**
+   * Phase 20 read-only enrichment. Optional so a sync service can be built in isolation (tests),
+   * in which case `GET /files` simply returns the un-enriched rows.
+   */
+  preview?: TranslationPreviewService;
 }
 
 /**
@@ -206,6 +212,7 @@ export class IncrementalSyncService {
   private readonly registry: ManualRegistryService;
   private readonly locks: LockService;
   private readonly drafts: DraftService;
+  private preview: TranslationPreviewService | null;
   /** `git ls-tree` memo keyed by `workDir\u0000commit` (commit trees are immutable). */
   private readonly treeHashCache = new Map<string, Promise<Map<string, string>>>();
 
@@ -215,6 +222,18 @@ export class IncrementalSyncService {
     this.registry = options.registry;
     this.locks = options.locks;
     this.drafts = options.drafts;
+    this.preview = options.preview ?? null;
+  }
+
+  /**
+   * Phase 20: late-binds the read-only preview service.
+   *
+   * `TranslationPreviewService` needs this service for the enriched file list while this service
+   * needs the preview for enrichment — a circular construction that a setter resolves without a
+   * lazy proxy, and without ever making the enrichment path optional at runtime.
+   */
+  attachPreview(preview: TranslationPreviewService): void {
+    this.preview = preview;
   }
 
   /** Resolves `(manual, branch)` to a worktree without ever creating a ref or a worktree. */
@@ -758,7 +777,13 @@ export class IncrementalSyncService {
     return { summary, files };
   }
 
-  /** File states of one link, filtered for the translation-center file table. */
+  /**
+   * File states of one link, filtered for the translation-center file table.
+   *
+   * Phase 20: rows are enriched (title, change scale, quality card) before the search filter runs,
+   * so `q` matches the DITA `<title>` as well as both paths. Enrichment only reads Git, and every
+   * miss is cached by immutable blob hash, so polling the ledger stays cheap.
+   */
   async listFileStates(
     linkId: string,
     filter: TranslationFileStateFilter = {},
@@ -788,10 +813,6 @@ export class IncrementalSyncService {
         if (statuses && !statuses.has(row.status)) return false;
         if (kinds && !kinds.has(row.fileKind)) return false;
         if (filter.includeRemoved === false && row.status === 'source_deleted') return false;
-        if (search) {
-          const haystack = `${row.sourcePath}\n${row.targetPath}`.toLowerCase();
-          if (!haystack.includes(search)) return false;
-        }
         return true;
       })
       .map((row) =>
@@ -804,12 +825,25 @@ export class IncrementalSyncService {
         ),
       );
 
-    return views.sort((a, b) => {
-      const orderA = STATUS_ORDER.indexOf(a.status);
-      const orderB = STATUS_ORDER.indexOf(b.status);
-      if (orderA !== orderB) return orderA - orderB;
-      return a.sourcePath.localeCompare(b.sourcePath);
-    });
+    const enriched = this.preview
+      ? await this.preview.enrichFileStates(link, views, {
+          activeItemsByPath: activeByPath,
+          checkedInItemsByPath: checkedInByPath,
+        })
+      : views;
+
+    return enriched
+      .filter((view) => {
+        if (!search) return true;
+        const haystack = `${view.sourcePath}\n${view.targetPath}\n${view.sourceTitle ?? ''}`.toLowerCase();
+        return haystack.includes(search);
+      })
+      .sort((a, b) => {
+        const orderA = STATUS_ORDER.indexOf(a.status);
+        const orderB = STATUS_ORDER.indexOf(b.status);
+        if (orderA !== orderB) return orderA - orderB;
+        return a.sourcePath.localeCompare(b.sourcePath);
+      });
   }
 
   /**

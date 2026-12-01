@@ -1181,14 +1181,14 @@ describe('TranslationCenterPage', () => {
     ).toContain('Admin');
   });
 
-  it('renders the lifecycle as one proportional rail instead of a second tab strip', async () => {
+  it('renders the lifecycle as five proportional stage cards instead of a second tab strip', async () => {
     installFetch(baseHandler);
     renderCenter();
 
     const rail = await screen.findByTestId('translation-pipeline-rail');
-    // Docs scope holds exactly one draft-ready topic, so a single segment is painted.
-    expect(rail.querySelectorAll('[data-stage]')).toHaveLength(1);
-    expect(rail.querySelector('[data-stage="checkin"]')).toBeTruthy();
+    // Phase 20: every stage keeps a card (the empty ones read 0) so the totals always add up.
+    expect(rail.querySelectorAll('[data-stage]')).toHaveLength(5);
+    expect(rail.querySelectorAll('[data-stage="checkin"]')).toHaveLength(1);
     expect(screen.getByTestId('translation-pipeline-all').textContent).toContain('1');
   });
 
@@ -1338,11 +1338,14 @@ describe('TranslationCenterPage', () => {
     renderCenter();
 
     const pipeline = await screen.findByTestId('translation-pipeline-bar');
-    // Only populated stages paint a segment: docs holds exactly one draft-ready topic, so
-    // `checkin` is the single segment and the empty stages render none.
+    // Phase 20: the rail became five stage filter cards, and an empty stage still paints its own
+    // card (dot + name + 0) instead of vanishing and shifting the rest of the strip.
     for (const stage of ['todo', 'translating', 'review', 'synced'] as const) {
-      expect(within(pipeline).queryByTestId(`translation-pipeline-${stage}`)).toBeNull();
+      expect(within(pipeline).getByTestId(`translation-pipeline-${stage}`)).toBeTruthy();
     }
+    expect(
+      within(pipeline).getByTestId('translation-pipeline-todo').getAttribute('aria-pressed'),
+    ).toBe('false');
     const checkin = within(pipeline).getByTestId('translation-pipeline-checkin');
     expect(checkin.getAttribute('aria-label')).toBe(
       translate('translation.pipeline.stageTitle', {
@@ -4451,7 +4454,11 @@ describe('Phase 16 file-level reviewer assignment', () => {
     expect(within(tab).getByTestId('translation-files-reviewer-filter')).toBeTruthy();
     // A `synced` row is settled: it shows the quiet em dash, never an "unassigned" nag.
     expect(within(assignedRow).queryByTestId('translation-row-reviewer-f-assigned')).toBeNull();
-    expect(within(assignedRow).getByText('—')).toBeTruthy();
+    expect(
+      within(within(assignedRow).getByTestId('translation-row-reviewer-cell-f-assigned')).getByText(
+        '—',
+      ),
+    ).toBeTruthy();
     // The writable select lives on the open row; it offers the full roster.
     const assigned = within(tab).getByTestId(
       'translation-row-reviewer-f-open',
@@ -4506,7 +4513,11 @@ describe('Phase 16 file-level reviewer assignment', () => {
     const assignedRow = await within(tab).findByTestId('translation-file-row-f-assigned');
 
     expect(within(assignedRow).queryByTestId('translation-row-reviewer-f-assigned')).toBeNull();
-    expect(within(assignedRow).getByText('—')).toBeTruthy();
+    expect(
+      within(within(assignedRow).getByTestId('translation-row-reviewer-cell-f-assigned')).getByText(
+        '—',
+      ),
+    ).toBeTruthy();
     // An unassigned row says so in grey text instead of an empty cell.
     const openRow = within(tab).getByTestId('translation-file-row-f-open');
     expect(within(openRow).getByText(translate('translation.queue.unassigned'))).toBeTruthy();

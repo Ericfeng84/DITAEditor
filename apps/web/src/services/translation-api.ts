@@ -8,12 +8,29 @@
  *
  * Wire shapes mirror `apps/api/src/modules/translation/types.ts` exactly — keep them in sync.
  */
-import type { GlossaryEntryForMatch, TranslationQaIssue } from '@dita/core';
+import type { DeletedTranslationSegment, GlossaryEntryForMatch, TranslationQaIssue } from '@dita/core';
 import { getCurrentLocale, translate } from '../i18n/index.js';
 import { applyScopeHeaders } from './active-scope.js';
 import { apiUrl } from './api-base.js';
+import type { GitCommitInfo } from './git-api.js';
 import { getCurrentUserId } from './identity-api.js';
 import { ApiHttpError, requestJson } from './workspace-api.js';
+
+/**
+ * A source commit entry, exactly as `git log` reports it.
+ *
+ * Same wire shape as `apps/api`'s `GitCommitEntry` and as `GitCommitInfo` in `services/git-api.ts`;
+ * aliased instead of re-declared so the two clients can never drift.
+ */
+export type GitCommitEntry = GitCommitInfo;
+
+/**
+ * Static (GitHub Pages / offline) builds ship without `@dita/api`.
+ *
+ * The Phase 20 preview and source-change routes are read-only insights with no demo fallback, so the
+ * store short-circuits them instead of painting a network error into an empty drawer.
+ */
+export const TRANSLATION_INSIGHTS_OFFLINE = import.meta.env.VITE_STATIC_DEMO === 'true';
 
 /* -------------------------------------------------------------------------- */
 /* Links, file states & scan                                                   */
@@ -121,6 +138,41 @@ export interface TranslationFileReviewer {
   userName: string;
 }
 
+/**
+ * Phase 20 — one-line change projection of a file row.
+ *
+ * Derived server-side from data the list already loaded (active/checked-in item JSON, or the
+ * incremental plan of an `outdated` pair), so a ledger row can print `+2 ~3 -1` without a second
+ * round-trip. Every counter is optional because the shape depends on `kind`.
+ */
+export interface TranslationFileChangeSummary {
+  kind: 'untranslated' | 'source_delta' | 'translated' | 'structural';
+  totalSegments?: number;
+  unchangedSegments?: number;
+  modifiedSegments?: number;
+  addedSegments?: number;
+  deletedSegments?: number;
+  structuralDivergence?: boolean;
+  reusedSegments?: number;
+  translatedSegments?: number;
+  modeUsed?: string | null;
+}
+
+/** Phase 20 — aggregated quality-gate projection of a file row (QA → AI review → DITA-OT). */
+export interface TranslationFileQualitySummary {
+  qaErrorCount: number;
+  qaWarningCount: number;
+  qaRepairedCount: number;
+  aiReviewVerdict: 'pass' | 'revise' | 'skipped' | 'error' | null;
+  aiReviewErrorCount: number;
+  aiReviewWarningCount: number;
+  ditaOtStatus: TranslationDitaOtStatus | null;
+  ditaOtErrorCount: number;
+  ditaOtWarningCount: number;
+  hasFailure: boolean;
+  errorSnippet: string | null;
+}
+
 export interface TranslationFileStateView {
   id: string;
   linkId: string;
@@ -149,6 +201,12 @@ export interface TranslationFileStateView {
   draftOwner?: TranslationDraftOwner | null;
   /** `null` when nobody is assigned to review this file. */
   reviewer: TranslationFileReviewer | null;
+  /** Phase 20 — DITA `<title>` of the source file, for the ledger's main line. */
+  sourceTitle?: string | null;
+  /** Phase 20 — `null`/absent on backends that predate the ledger redesign. */
+  changeSummary?: TranslationFileChangeSummary | null;
+  /** Phase 20 — `null`/absent on backends that predate the ledger redesign. */
+  qualitySummary?: TranslationFileQualitySummary | null;
 }
 
 export interface TranslationScanSummary {
@@ -801,17 +859,156 @@ export function scanTranslationLink(linkId: string): Promise<TranslationScanResu
   return requestJson<TranslationScanResult>(`${LINKS}/${encode(linkId)}/scan`, { method: 'POST' });
 }
 
+export interface TranslationFilesPayload {
+  files: TranslationFileStateView[];
+  counts: TranslationFileCounts;
+  /**
+   * Phase 20 — how many source commits the pair has not absorbed yet.
+   *
+   * Optional on purpose: older backends and static demo builds omit it, and the store defaults it to
+   * `0` rather than rendering an undefined pill.
+   */
+  sourceChangesAhead?: number;
+}
+
 export function fetchTranslationFiles(
   linkId: string,
   filter: TranslationFileStateFilter = {},
-): Promise<{ files: TranslationFileStateView[]; counts: TranslationFileCounts }> {
+): Promise<TranslationFilesPayload> {
   const query = toQuery({
     status: listParam(filter.status),
     kind: listParam(filter.kind),
     q: filter.search,
   });
-  return requestJson<{ files: TranslationFileStateView[]; counts: TranslationFileCounts }>(
-    `${LINKS}/${encode(linkId)}/files${query}`,
+  return requestJson<TranslationFilesPayload>(`${LINKS}/${encode(linkId)}/files${query}`);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Phase 20 — quick-inspect preview & source-change insights (read-only)        */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One aligned block of a file preview.
+ *
+ * `changeKind` is deliberately a loose `string`: the server speaks `@dita/core`'s
+ * `SegmentChangeKind` (`unchanged | modified | added | protected | deleted`) and may add kinds
+ * later; the drawer only ever compares against the four it can render.
+ */
+export interface TranslationPreviewSegment {
+  segmentId: string;
+  elementTag: string;
+  elementId: string | null;
+  structuralPath: string;
+  changeKind: string;
+  protected: boolean;
+  protectedReason: string | null;
+  attributeName?: string | null;
+  prevSourceXml: string | null;
+  prevSourceText: string | null;
+  currSourceXml: string;
+  currSourceText: string;
+  targetXml: string | null;
+  targetText: string | null;
+  qaIssues: TranslationQaIssue[];
+  aiIssues: TranslationAiReviewIssue[];
+}
+
+/** Why a preview payload was produced — decides which drawer sub-tab is the default. */
+export type TranslationFilePreviewMode =
+  | 'active_item'
+  | 'checked_in_item'
+  | 'source_delta'
+  | 'untranslated'
+  | 'asset'
+  | 'structural';
+
+export interface TranslationFilePreviewStats {
+  total: number;
+  unchanged: number;
+  modified: number;
+  added: number;
+  deleted: number;
+  protected: number;
+  reused: number;
+  translated: number;
+}
+
+/** Source/target image comparison served through `/api/assets/raw` (carries `userId`). */
+export interface TranslationAssetPreview {
+  sourceUrl: string;
+  targetUrl: string | null;
+  sourceBytes: number | null;
+  targetBytes: number | null;
+  localizedOverride: boolean;
+  isSvg: boolean;
+}
+
+export interface TranslationFilePreviewPayload {
+  file: TranslationFileStateView;
+  mode: TranslationFilePreviewMode;
+  sourceTitle: string | null;
+  targetTitle: string | null;
+  changeStats: TranslationFilePreviewStats;
+  segments: TranslationPreviewSegment[];
+  deletedSegments: DeletedTranslationSegment[];
+  commits: GitCommitEntry[];
+  qaReport: TranslationQaReport | null;
+  aiReview: TranslationAiReviewReport | null;
+  ditaOtReport: TranslationDitaOtItemReport | null;
+  lock: TranslationLockInfo | null;
+  assetPreview?: TranslationAssetPreview | null;
+  /** Unified metadata diff for `outdated_metadata_only` / structure files. */
+  metadataDiff?: string | null;
+}
+
+/** One source commit in the `baseCommit..sourceHead` range, with its tracked-file impact. */
+export interface TranslationSourceChangeCommit {
+  hash: string;
+  shortHash: string;
+  authorName: string;
+  date: string;
+  message: string;
+  affectedFiles: Array<{
+    path: string;
+    changeType: 'A' | 'M' | 'D' | 'R';
+    fileKind: TranslationFileKind | null;
+    translationStatus: TranslationFileStatus | null;
+  }>;
+}
+
+export interface TranslationSourceChangesPayload {
+  linkId: string;
+  sourceBranch: string;
+  sourceHead: string | null;
+  baseCommit: string | null;
+  commitsAhead: number;
+  commits: TranslationSourceChangeCommit[];
+}
+
+/**
+ * Phase 20 — one file's quick-inspect payload for the right-hand drawer.
+ *
+ * Read-only by contract: the route never locks, never materialises drafts and never advances
+ * `workDir`, so the drawer may open on hover/arrow-key navigation.
+ */
+export function fetchTranslationFilePreview(
+  linkId: string,
+  sourcePath: string,
+): Promise<TranslationFilePreviewPayload> {
+  const query = toQuery({ path: sourcePath });
+  return requestJson<TranslationFilePreviewPayload>(
+    `${LINKS}/${encode(linkId)}/files/preview${query}`,
+  );
+}
+
+/** Phase 20 — commits the source manual gained since this pair last absorbed them. */
+export function fetchTranslationSourceChanges(
+  linkId: string,
+  limit = 20,
+): Promise<TranslationSourceChangesPayload> {
+  const query = toQuery({ limit });
+  return requestJson<TranslationSourceChangesPayload>(
+    `${LINKS}/${encode(linkId)}/changes${query}`,
   );
 }
 

@@ -872,3 +872,158 @@ export function getRowMenuActions(file: TranslationFileStateView): RowMenuAction
   for (const action of rest) if (!menu.includes(action)) menu.push(action);
   return { primary, menu, danger: [...capabilities.danger] };
 }
+
+/* -------------------------------------------------------------------------- */
+/* Phase 20 — ledger grouping, quality signals & inspection defaults          */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * How the 5-column ledger groups its rows: by lifecycle stage (the default) or by source folder.
+ * `stage` keeps the workflow narrative, `folder` answers "where in the manual is this?".
+ */
+export type FileGroupingMode = 'stage' | 'folder';
+
+/**
+ * Scope filter accepted by the Phase 20 projections.
+ *
+ * Same union as `WorkspaceScopeFilter`; the alias exists so the pipeline bar, the inspector drawer
+ * and the ledger all name the filter the same way instead of re-deriving `'all' | WorkspaceScope`.
+ */
+export type FileScopeFilter = WorkspaceScopeFilter;
+
+/** Rows of one source directory, as rendered by the folder-grouped ledger. */
+export interface FolderFileGroup {
+  /** Directory prefix of `sourcePath` (`'concepts'`, `'topics/sub'`); `''` is the manual root. */
+  folder: string;
+  /** Rows in original file order — grouping never re-sorts inside a folder. */
+  files: TranslationFileStateView[];
+  totalCount: number;
+  /** Rows whose stage is `todo`, i.e. what the folder's header badge should announce. */
+  todoCount: number;
+}
+
+const ROOT_FOLDER = '';
+
+function folderOf(sourcePath: string): string {
+  const index = sourcePath.lastIndexOf('/');
+  // `index === 0` means a leading slash: no directory worth grouping on, treat it as root.
+  return index <= 0 ? ROOT_FOLDER : sourcePath.slice(0, index);
+}
+
+/** Root first, then plain code-unit order so the grouping is stable across locales. */
+function compareFolders(a: string, b: string): number {
+  if (a === b) return 0;
+  if (a === ROOT_FOLDER) return -1;
+  if (b === ROOT_FOLDER) return 1;
+  return a < b ? -1 : 1;
+}
+
+/**
+ * Groups rows by source directory, root folder first, then alphabetically.
+ *
+ * Order inside a group is the incoming order, so a folder view and a stage view of the same filtered
+ * list never disagree about which file comes first.
+ */
+export function groupFilesByFolder(
+  files: readonly TranslationFileStateView[],
+): FolderFileGroup[] {
+  const buckets = new Map<string, TranslationFileStateView[]>();
+  for (const file of files) {
+    const folder = folderOf(file.sourcePath);
+    const bucket = buckets.get(folder);
+    if (bucket) bucket.push(file);
+    else buckets.set(folder, [file]);
+  }
+  return [...buckets.keys()].sort(compareFolders).map((folder) => {
+    const groupFiles = buckets.get(folder) ?? [];
+    return {
+      folder,
+      files: groupFiles,
+      totalCount: groupFiles.length,
+      todoCount: groupFiles.filter((file) => stageOfFile(file) === 'todo').length,
+    };
+  });
+}
+
+/** Newest translation item of a pair, if any (an active draft outranks the checked-in record). */
+function latestItemStatus(file: TranslationFileStateView): string | null {
+  return file.activeItem?.status ?? file.checkedInItem?.status ?? null;
+}
+
+/**
+ * `true` when any quality gate fired for this file: QA errors/warnings, an AI verdict of `revise`
+ * (or a failed review), a failed DITA-OT validation, or a translation job that ended in `failed`.
+ *
+ * One predicate, so the masthead pill, the ledger filter and the row badge can never disagree.
+ */
+export function hasQualityAlert(file: TranslationFileStateView): boolean {
+  const quality = file.qualitySummary ?? null;
+  if (quality) {
+    if (quality.qaErrorCount > 0 || quality.qaWarningCount > 0) return true;
+    if (quality.aiReviewVerdict === 'revise' || quality.aiReviewErrorCount > 0) return true;
+    if (quality.ditaOtStatus === 'failed') return true;
+    if (quality.hasFailure) return true;
+  }
+  return latestItemStatus(file) === 'failed';
+}
+
+export function countQualityAlertFiles(files: readonly TranslationFileStateView[]): number {
+  return files.filter(hasQualityAlert).length;
+}
+
+/** Breakdown of the `todo` stage — the eight statuses a user must not see collapsed into one number. */
+export interface TodoSubCounts {
+  /** Never translated (or the target file is missing). */
+  untranslated: number;
+  /** Source content moved on since the last sync. */
+  outdated: number;
+  /** Renames, deletions and metadata-only drift — needs a decision, not a translation. */
+  structural: number;
+}
+
+export function computeTodoSubCounts(
+  files: readonly TranslationFileStateView[],
+  scope: FileScopeFilter = 'all',
+): TodoSubCounts {
+  const counts: TodoSubCounts = { untranslated: 0, outdated: 0, structural: 0 };
+  for (const file of files) {
+    if (scope !== 'all' && classifyWorkspaceScope(file) !== scope) continue;
+    if (stageOfFile(file) !== 'todo') continue;
+    if (file.status === 'untranslated') counts.untranslated += 1;
+    else if (file.status === 'outdated') counts.outdated += 1;
+    // `outdated_metadata_only`, `source_renamed`, `source_deleted` and any future todo status.
+    else counts.structural += 1;
+  }
+  return counts;
+}
+
+/**
+ * Statuses worth opening first, in order: a review waiting on a human, then a draft waiting to be
+ * checked in, then source drift, then virgin files. Anything else falls back to the first row.
+ */
+const INSPECT_PRIORITY: readonly TranslationFileStatus[] = [
+  'in_review',
+  'draft_ready',
+  'outdated',
+  'untranslated',
+];
+
+/**
+ * Row the right-hand inspector preselects when the ledger first renders (wide viewports only).
+ *
+ * `null` when the scope is empty, so the drawer stays closed instead of showing a blank panel.
+ */
+export function pickDefaultInspectedPath(
+  files: readonly TranslationFileStateView[],
+  scope: FileScopeFilter = 'all',
+): string | null {
+  const inScope =
+    scope === 'all'
+      ? files
+      : files.filter((file) => classifyWorkspaceScope(file) === scope);
+  for (const status of INSPECT_PRIORITY) {
+    const match = inScope.find((file) => file.status === status);
+    if (match) return match.sourcePath;
+  }
+  return inScope[0]?.sourcePath ?? null;
+}

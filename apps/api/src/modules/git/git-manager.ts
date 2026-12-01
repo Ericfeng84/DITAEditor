@@ -1196,6 +1196,62 @@ export class GitManager {
     }
   }
 
+  /**
+   * Phase 20: bounded commit history for an optional `<from>..<to>` range and optional path.
+   *
+   * Strictly read-only and defensively degrading: an unreachable `from` watermark, an empty
+   * repository, an option-like ref, or any Git failure yields `[]`, because the translation center
+   * must still render a file row without a commit timeline instead of failing the whole request.
+   */
+  async logRange(
+    workDir: string,
+    options: {
+      from?: string | undefined;
+      to?: string | undefined;
+      path?: string | undefined;
+      limit?: number | undefined;
+    } = {},
+  ): Promise<GitCommitEntry[]> {
+    if (!this.isRepository(workDir) || !(await this.hasCommits(workDir))) return [];
+    const from = options.from?.trim() ?? '';
+    const to = options.to?.trim() || 'HEAD';
+    if (from.startsWith('-') || to.startsWith('-')) return [];
+    const limit = Math.min(Math.max(options.limit ?? 20, 1), 200);
+    const args = [
+      'log',
+      `--max-count=${limit}`,
+      '--format=%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%s%x1e',
+      from ? `${from}..${to}` : to,
+    ];
+    if (options.path) args.push('--', options.path);
+    try {
+      const raw = await this.client(workDir).raw(args);
+      return parseCommits(raw);
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Phase 20: how many commits `to` carries on top of `from` (`git rev-list --count from..to`).
+   *
+   * Used for the masthead's "source commits ahead" pill. An unreachable ref or a Git error is
+   * reported as `0` ("nothing to show"), never as a thrown error.
+   */
+  async countCommitsBetween(workDir: string, from: string, to = 'HEAD'): Promise<number> {
+    const base = from?.trim() ?? '';
+    const head = to?.trim() || 'HEAD';
+    if (!base || base.startsWith('-') || head.startsWith('-')) return 0;
+    if (!this.isRepository(workDir) || !(await this.hasCommits(workDir))) return 0;
+    try {
+      const raw = await this.client(workDir).raw(['rev-list', '--count', `${base}..${head}`]);
+      const count = Number.parseInt(raw.trim(), 10);
+      return Number.isFinite(count) && count > 0 ? count : 0;
+    } catch {
+      return 0;
+    }
+  }
+
   private async numstat(workDir: string, filePath: string, from?: string, to?: string): Promise<[number, number]> {
     if (!this.isRepository(workDir)) return [0, 0];
     const args = ['diff', '--numstat'];

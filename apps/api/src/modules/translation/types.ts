@@ -1,9 +1,11 @@
 import type {
+  DeletedTranslationSegment,
   GlossaryEntryForMatch,
   TranslationFileStatus,
   TranslationQaIssue,
   TranslationQaIssueCode,
 } from '@dita/core';
+import type { GitCommitEntry } from '../git/git-manager.js';
 
 /**
  * Phase 16 Stage 2 — server-side translation contracts.
@@ -176,6 +178,67 @@ export interface TranslationFileStateView {
   draftOwner?: TranslationDraftOwner | null;
   /** File-level reviewer (`null` = unassigned). Soft assignment, never changes `status`. */
   reviewer: TranslationFileReviewer | null;
+  /**
+   * Phase 20: DITA `<title>` of the source document (cached by source blob hash).
+   *
+   * `undefined` = not projected (structural/asset files or a caller that did not enrich); `null` =
+   * the file is XML but exposes no title. The Files table prints it instead of a bare path so a
+   * wide viewport stops being an empty path column.
+   */
+  sourceTitle?: string | null;
+  /**
+   * Phase 20: change-point scale for the row's status column.
+   *
+   * `source_delta` for `outdated` source XML (S0→S1 segment stats), `untranslated` for a file with
+   * no translation yet, `translated` for a workflow item's reuse/new-segment counters, and
+   * `structural` for renames/deletes/metadata-only/DITAVAL changes where segment counts are
+   * meaningless.
+   */
+  changeSummary?: TranslationFileChangeSummary | null;
+  /** Phase 20: QA / AI review / DITA-OT quality signals of the newest workflow item. */
+  qualitySummary?: TranslationFileQualitySummary | null;
+}
+
+/**
+ * Phase 20 — machine-readable change scale of one translation file.
+ *
+ * Never a free-form label: the UI renders `+added ~modified -deleted`, so the numbers are the
+ * contract. `undefined` counters mean "not applicable for this kind", which keeps a structural
+ * file from claiming `0` changed segments.
+ */
+export interface TranslationFileChangeSummary {
+  kind: 'untranslated' | 'source_delta' | 'translated' | 'structural';
+  totalSegments?: number;
+  unchangedSegments?: number;
+  modifiedSegments?: number;
+  addedSegments?: number;
+  deletedSegments?: number;
+  structuralDivergence?: boolean;
+  reusedSegments?: number;
+  translatedSegments?: number;
+  modeUsed?: string | null;
+}
+
+/**
+ * Phase 20 — quality card of one translation file.
+ *
+ * Everything is projected from the item's persisted reports (`qa_report_json`, `ai_review_json`,
+ * `dita_ot_report_json`) plus its `error` column, so the ledger can flag a blocked file without a
+ * second request per row.
+ */
+export interface TranslationFileQualitySummary {
+  qaErrorCount: number;
+  qaWarningCount: number;
+  qaRepairedCount: number;
+  aiReviewVerdict: TranslationAiReviewReport['verdict'] | null;
+  aiReviewErrorCount: number;
+  aiReviewWarningCount: number;
+  ditaOtStatus: TranslationDitaOtStatus | null;
+  ditaOtErrorCount: number;
+  ditaOtWarningCount: number;
+  /** `true` when something genuinely blocks check-in (QA error, AI error issue, failed DITA-OT). */
+  hasFailure: boolean;
+  errorSnippet: string | null;
 }
 
 export interface TranslationScanSummary {
@@ -751,6 +814,102 @@ export interface BatchCheckinResult {
 export interface TranslationStreamEvent {
   event: 'job.snapshot' | 'job.updated' | 'job.completed' | 'item.updated';
   data: unknown;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Phase 20 — read-only preview & source-change contracts                      */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One aligned segment of a read-only preview (never editable — the full review page owns edits).
+ *
+ * `prevSource*` is the S0 snapshot the translation was built from, `currSource*` is the current
+ * source HEAD, and `target*` is the existing translation of that segment (proposal first, then the
+ * S0-target alignment). Any of the target fields is `null` for a segment that was never translated.
+ */
+export interface TranslationPreviewSegment {
+  segmentId: string;
+  elementTag: string;
+  elementId: string | null;
+  structuralPath: string;
+  /** `'unchanged'` | `'modified'` | `'added'` | `'protected'`. */
+  changeKind: string;
+  protected: boolean;
+  protectedReason: string | null;
+  attributeName?: string | null;
+  prevSourceXml: string | null;
+  prevSourceText: string | null;
+  currSourceXml: string;
+  currSourceText: string;
+  targetXml: string | null;
+  targetText: string | null;
+  qaIssues: TranslationQaIssue[];
+  aiIssues: TranslationAiReviewIssue[];
+}
+
+/**
+ * Read-only quick-look payload for one tracked file (`GET /links/:linkId/files/preview`).
+ *
+ * `mode` tells the inspector which panes to render; only the fields relevant to that mode carry
+ * data (`assetPreview` for images, `metadataDiff` for structural files, `segments` otherwise).
+ */
+export interface TranslationFilePreviewPayload {
+  file: TranslationFileStateView;
+  mode: 'active_item' | 'checked_in_item' | 'source_delta' | 'untranslated' | 'asset' | 'structural';
+  sourceTitle: string | null;
+  targetTitle: string | null;
+  changeStats: {
+    total: number;
+    unchanged: number;
+    modified: number;
+    added: number;
+    deleted: number;
+    protected: number;
+    reused: number;
+    translated: number;
+  };
+  segments: TranslationPreviewSegment[];
+  deletedSegments: DeletedTranslationSegment[];
+  commits: GitCommitEntry[];
+  qaReport: TranslationQaReport | null;
+  aiReview: TranslationAiReviewReport | null;
+  ditaOtReport: TranslationDitaOtItemReport | null;
+  lock: TranslationLockInfo | null;
+  assetPreview?: {
+    /** Owner-scoped (`&userId=`) so a personal draft image never renders for a colleague. */
+    sourceUrl: string;
+    targetUrl: string | null;
+    sourceBytes: number | null;
+    targetBytes: number | null;
+    localizedOverride: boolean;
+    isSvg: boolean;
+  } | null;
+  metadataDiff?: string | null;
+}
+
+/** One source commit of the recent-changes drawer, with the tracked files it touched. */
+export interface TranslationSourceChangeCommit {
+  hash: string;
+  shortHash: string;
+  authorName: string;
+  date: string;
+  message: string;
+  affectedFiles: Array<{
+    path: string;
+    changeType: 'A' | 'M' | 'D' | 'R';
+    fileKind: TranslationFileKind | null;
+    translationStatus: TranslationFileStatus | null;
+  }>;
+}
+
+/** `GET /links/:linkId/changes` — source commits since the last scan watermark. */
+export interface TranslationSourceChangesPayload {
+  linkId: string;
+  sourceBranch: string;
+  sourceHead: string | null;
+  baseCommit: string | null;
+  commitsAhead: number;
+  commits: TranslationSourceChangeCommit[];
 }
 
 /* -------------------------------------------------------------------------- */

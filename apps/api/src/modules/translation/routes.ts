@@ -8,6 +8,7 @@ import type { ReviewApplyService } from './review-apply-service.js';
 import type { TranslationQueueService } from './queue-service.js';
 import type { GlossaryService } from './glossary-service.js';
 import type { TranslationLinkService } from './link-service.js';
+import type { TranslationPreviewService } from './preview-service.js';
 import type { IncrementalSyncService } from './sync-service.js';
 import {
   isTerminalJobStatus,
@@ -71,6 +72,16 @@ const fileFilterSchema = z.object({
   status: z.string().optional(),
   kind: z.string().optional(),
   q: z.string().optional(),
+});
+
+/** Phase 20: quick-look query. `path` is the tracked source path (400 when absent). */
+const filePreviewQuerySchema = z.object({
+  path: z.string().trim().min(1),
+});
+
+/** Phase 20: source-change drawer page size; clamped to `1..50` by the service. */
+const sourceChangesQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(50).optional(),
 });
 
 const syncAssetsSchema = z.object({
@@ -220,6 +231,8 @@ export interface TranslationRouteOptions {
   queue: TranslationQueueService;
   /** Phase 16 Stage 3 — bilingual review, AI refine and the Phase 13 draft bridge. */
   review: ReviewApplyService;
+  /** Phase 20 — read-only quick-look, change insight and source-change timeline. */
+  preview: TranslationPreviewService;
 }
 
 function handleError(req: FastifyRequest, reply: FastifyReply, err: unknown) {
@@ -359,7 +372,36 @@ export function registerTranslationRoutes(
           : {}),
         ...(q ? { search: q } : {}),
       }, user(req).id);
-      return { files, counts: options.sync.countLinkFiles(linkId) };
+      const link = options.sync.readLink(linkId);
+      const [counts, sourceChangesAhead] = await Promise.all([
+        Promise.resolve(options.sync.countLinkFiles(linkId)),
+        options.preview.countSourceChangesAhead(link),
+      ]);
+      return { files, counts, sourceChangesAhead };
+    } catch (err) {
+      return handleError(req, reply, err);
+    }
+  });
+
+  // Phase 20 — read-only quick-look for one tracked file (all roles, including `viewer`).
+  app.get('/api/translation/links/:linkId/files/preview', async (req, reply) => {
+    try {
+      const { linkId } = z.object({ linkId: z.string().min(1) }).parse(req.params);
+      const parsed = filePreviewQuerySchema.safeParse(req.query);
+      if (!parsed.success) return invalid(req, reply, parsed.error);
+      return await options.preview.getFilePreview(linkId, parsed.data.path, user(req).id);
+    } catch (err) {
+      return handleError(req, reply, err);
+    }
+  });
+
+  // Phase 20 — source commits since the scan watermark + affected tracked files (read-only).
+  app.get('/api/translation/links/:linkId/changes', async (req, reply) => {
+    try {
+      const { linkId } = z.object({ linkId: z.string().min(1) }).parse(req.params);
+      const parsed = sourceChangesQuerySchema.safeParse(req.query ?? {});
+      if (!parsed.success) return invalid(req, reply, parsed.error);
+      return await options.preview.getSourceChanges(linkId, parsed.data.limit ?? 20);
     } catch (err) {
       return handleError(req, reply, err);
     }
