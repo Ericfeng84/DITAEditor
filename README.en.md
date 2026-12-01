@@ -354,9 +354,10 @@ DITAEditor/
 │   ├── api/                    # @dita/api — Fastify 5 workspace, semantic index, and asset service
 │       └── src/modules/
 │           ├── files/          # safe path validation, workspace scan, file CRUD, draft overlay read view, multipart upload, diagnostics
+│           ├── indexer/        # WorkspaceSemanticIndexer and /api/semantics/* routes
 │           ├── locks/          # check-out locks and the out-of-repo per-user draft overlay
 │           ├── git/            # repository init, branches, tags, merge, restore/revert and version audit
-│           ├── indexer/        # WorkspaceSemanticIndexer and /api/semantics/* routes
+│           ├── identity/       # password-less author identity and the three role tiers
 │           ├── validate/       # /api/validate/strict DITA-OT strict validation
 │           ├── publish/        # SQLite publish jobs, snapshot builds, SSE logs, artifact downloads
 │           ├── ai/             # AI settings/usage, prompt builder, LangChain model factory, SSE orchestration
@@ -460,6 +461,7 @@ The desktop app embeds `@dita/api` inside the Electron main process (listening o
 
 - **Change default storage folder**: Open **Desktop Settings → Storage** from the header button (or `Cmd/Ctrl+,`) to reveal the active folder in Finder/Explorer or pick a new storage root. Candidate folders are inspected for writability and nested-path conflicts, with explicit modes to **migrate existing data** (checkpointing SQLite WAL, rewriting stored paths in SQLite and `workspaces.json`, and pruning stale worktree links), **use existing data** in the target folder, **start fresh**, or **restore the OS default folder**.
 - **Plugin & runtime installation guide**: Missing core tools surface a dismissible hub banner plus direct shortcuts from the Publish, Strict Validation, and Document Ingest dialogs. The **Plugins & Runtime** tab shows live readiness checks, OS-specific copyable install commands and official download links for macOS/Windows, and native folder pickers to bind an extracted `DITA_OT_HOME` or Noto CJK font directory without restarting.
+- **Windows installer wizard (data folder + optional components)**: The NSIS installer adds a page after *Choose Install Location* where you pick a **data folder** (defaults to `%APPDATA%\DITAEditor`; a short drive path is recommended to stay clear of the 260-character limit) and tick **JRE 21 / DITA-OT 4.2.1 / Noto Sans CJK SC fonts / Git for Windows (always the latest stable release) / MarkItDown (uv + Python 3.12, unlocking Word/PPT/PDF import)**. The selection is written to `installer-options.ini` and then downloaded and unpacked automatically on first launch, with a dismissible, retryable progress bar that skips components that are already installed. Git and MarkItDown resolve through GitHub `releases/latest` and fall back to the pinned built-in version when offline or rate-limited; MarkItDown is bootstrapped by `uv`, keeps every Python/uv state directory under `<toolsDir>`, and drops its CLI shim in `<toolsDir>\bin`, which is added to `PATH` automatically. Unticked components can still be installed later from **Plugins & Runtime**, and the PDF CJK plugin together with every HTML5/PDF theme always ships with the app.
 
 > For unsigned open-source builds without signing certificates: on macOS, if Gatekeeper blocks the first launch, run `xattr -cr /Applications/DITAEditor.app`; on Windows SmartScreen, choose **More info → Run anyway**.
 
