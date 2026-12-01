@@ -533,6 +533,17 @@ export interface TranslationReviewSiblingView {
   status: TranslationItemStatus;
   qaErrorCount: number;
   qaWarningCount: number;
+  /**
+   * Phase 22 review-queue badge: the reviewer verdict of the last quality pass.
+   *
+   * Optional for the same reason the whole interface is optional — an API build that predates the
+   * queue badge simply omits it, and the sidebar then renders the row without an AI dot.
+   */
+  aiVerdict?: TranslationAiReviewReport['verdict'] | null;
+  /** Phase 22 review-queue badge: per-item DITA-OT strict validation result. */
+  ditaOtStatus?: TranslationDitaOtStatus | null;
+  /** Phase 22 review-queue filter (`mine`): the assigned reviewer, when the queue exposes it. */
+  reviewerId?: string | null;
 }
 
 export interface TranslationLockInfo {

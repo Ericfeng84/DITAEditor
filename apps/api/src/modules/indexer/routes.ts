@@ -9,6 +9,12 @@ import type { IdentityService } from '../identity/identity-service.js';
 const resolveDocumentSchema = z.object({
   filePath: z.string().min(1),
   rootMapPath: z.string().nullable().optional(),
+  /**
+   * Phase 21: allow the server to pick the workspace's top-level `.ditamap` when
+   * `rootMapPath` is absent/`null`. Defaults to `false`, so every pre-Phase-21 caller keeps
+   * the old "no root map => no keyspace" behaviour.
+   */
+  autoRootMap: z.boolean().optional(),
   xml: z.string().optional(),
   branch: z.string().optional(),
 });
@@ -136,6 +142,7 @@ export function registerSemanticIndexerRoutes(
       return await (await indexerFor(req)).resolveDocument({
         filePath: parsed.data.filePath,
         rootMapPath: parsed.data.rootMapPath ?? null,
+        autoRootMap: parsed.data.autoRootMap ?? false,
         xml: parsed.data.xml,
         branch: parsed.data.branch,
         userId: userIdFor(req),

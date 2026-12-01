@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -204,5 +204,164 @@ describe('Phase 3 Semantic Indexer API (/api/semantics/* & /api/diagnostics)', (
     } finally {
       await app.close();
     }
+  });
+
+  it('autoRootMap resolves a top-level root map only when asked to', async () => {
+    const app = createServer({ workspaceDir: tempDir, importsRootDir: importsDir, logger: false });
+    await app.ready();
+
+    interface OverlayBody {
+      rootMapPath: string | null;
+      keyrefs: Record<string, { status: string; resolvedText?: string }>;
+    }
+    const resolve = async (payload: Record<string, unknown>): Promise<OverlayBody> => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/semantics/resolve-document',
+        payload: { filePath: 'concepts/single-sourcing.dita', ...payload },
+      });
+      expect(res.statusCode).toBe(200);
+      return res.json() as OverlayBody;
+    };
+
+    try {
+      // 1. Backwards compatibility: with `autoRootMap` omitted nothing is inferred, exactly like
+      //    every pre-Phase-21 caller (the overlay reports `rootMapPath: null`, keys unresolved).
+      const legacy = await resolve({ rootMapPath: null });
+      expect(legacy.rootMapPath).toBeNull();
+      expect(legacy.keyrefs['prod_name']?.status).toBe('unresolved');
+
+      const legacyNoField = await resolve({});
+      expect(legacyNoField.rootMapPath).toBeNull();
+      expect(legacyNoField.keyrefs['prod_name']?.status).toBe('unresolved');
+
+      // 2. `autoRootMap: true` picks `product-manual.ditamap`: it is the shallowest map and the
+      //    only top-level one (maps/getting-started & maps/reference-guide are sub-maps, and
+      //    maps/admin-book is deeper), so the demo key resolves to the product-manual value.
+      const auto = await resolve({ rootMapPath: null, autoRootMap: true });
+      expect(auto.rootMapPath).toBe('product-manual.ditamap');
+      expect(auto.keyrefs['prod_name']?.status).toBe('resolved');
+      expect(auto.keyrefs['prod_name']?.resolvedText).toBe('DITAEditor');
+
+      // 3. Deterministic across repeated requests (no leaking global state, no mutation).
+      const autoAgain = await resolve({ rootMapPath: null, autoRootMap: true });
+      expect(autoAgain.rootMapPath).toBe('product-manual.ditamap');
+
+      // 4. An explicit `rootMapPath` always beats `autoRootMap`.
+      const explicit = await resolve({
+        rootMapPath: 'maps/admin-book.ditamap',
+        autoRootMap: true,
+      });
+      expect(explicit.rootMapPath).toBe('maps/admin-book.ditamap');
+      expect(explicit.keyrefs['prod_name']?.resolvedText).toBe('DITAEditor（私有化部署）');
+
+      // 5. The auto-selection left the default (no root map) behaviour untouched.
+      const legacyAfter = await resolve({ rootMapPath: null });
+      expect(legacyAfter.rootMapPath).toBeNull();
+      expect(legacyAfter.keyrefs['prod_name']?.status).toBe('unresolved');
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+/**
+ * Phase 21 `autoRootMap` selection rules, exercised on purpose-built workspaces where the
+ * lexicographic / depth tie-break alone would pick the wrong map.
+ */
+describe('Phase 21 autoRootMap root-map selection', () => {
+  let root: string;
+  const apps: { close: () => Promise<void> }[] = [];
+
+  afterEach(async () => {
+    for (const app of apps.splice(0)) await app.close();
+    if (root) rmSync(root, { recursive: true, force: true });
+  });
+
+  async function startApp(files: Record<string, string>) {
+    root = mkdtempSync(path.join(os.tmpdir(), 'dita-auto-root-map-'));
+    const workspaceDir = path.join(root, 'workspace');
+    const importsRootDir = path.join(root, 'manuals');
+    mkdirSync(workspaceDir, { recursive: true });
+    mkdirSync(importsRootDir, { recursive: true });
+    for (const [relPath, content] of Object.entries(files)) {
+      const abs = path.join(workspaceDir, ...relPath.split('/'));
+      mkdirSync(path.dirname(abs), { recursive: true });
+      writeFileSync(abs, content, 'utf8');
+    }
+    const app = createServer({ workspaceDir, importsRootDir, logger: false });
+    apps.push(app as unknown as { close: () => Promise<void> });
+    await app.ready();
+    return app;
+  }
+
+  interface OverlayBody {
+    rootMapPath: string | null;
+    keyrefs: Record<string, { status: string; resolvedText?: string }>;
+  }
+
+  async function resolveAuto(
+    app: Awaited<ReturnType<typeof startApp>>,
+    filePath: string,
+  ): Promise<OverlayBody> {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/semantics/resolve-document',
+      payload: { filePath, rootMapPath: null, autoRootMap: true },
+    });
+    expect(res.statusCode).toBe(200);
+    return res.json() as OverlayBody;
+  }
+
+  it('prefers the unreferenced root map over a shallower referenced sub-map', async () => {
+    // `chapter.ditamap` is shallowest and sorts first, but `book/root.ditamap` mounts it, so the
+    // root map must win: only then does the chapter topic see the book-level keyspace.
+    const app = await startApp({
+      'chapter.ditamap': `<?xml version="1.0" encoding="UTF-8"?>
+<map id="chapter"><title>Chapter</title><topicref href="topics/t.dita"/></map>`,
+      'book/root.ditamap': `<?xml version="1.0" encoding="UTF-8"?>
+<map id="root"><title>Root</title>
+  <keydef keys="prod_name" processing-role="resource-only"><topicmeta><keywords><keyword>ROOT-BOOK</keyword></keywords></topicmeta></keydef>
+  <mapref href="../chapter.ditamap" format="ditamap"/>
+  <topicref href="../topics/t.dita"/>
+</map>`,
+      'topics/t.dita': `<?xml version="1.0" encoding="UTF-8"?>
+<topic id="t"><title>T</title><body><p><keyword keyref="prod_name"/></p></body></topic>`,
+    });
+
+    const overlay = await resolveAuto(app, 'topics/t.dita');
+    expect(overlay.rootMapPath).toBe('book/root.ditamap');
+    expect(overlay.keyrefs['prod_name']?.status).toBe('resolved');
+    expect(overlay.keyrefs['prod_name']?.resolvedText).toBe('ROOT-BOOK');
+  });
+
+  it('falls back to the shallowest, lexicographically first map when every map is referenced', async () => {
+    const app = await startApp({
+      'x/one.ditamap': `<?xml version="1.0" encoding="UTF-8"?>
+<map id="one"><title>One</title>
+  <keydef keys="prod_name" processing-role="resource-only"><topicmeta><keywords><keyword>ONE</keyword></keywords></topicmeta></keydef>
+  <mapref href="../y/two.ditamap" format="ditamap"/>
+  <topicref href="../topics/t.dita"/>
+</map>`,
+      'y/two.ditamap': `<?xml version="1.0" encoding="UTF-8"?>
+<map id="two"><title>Two</title><mapref href="../x/one.ditamap" format="ditamap"/></map>`,
+      'topics/t.dita': `<?xml version="1.0" encoding="UTF-8"?>
+<topic id="t"><title>T</title><body><p><keyword keyref="prod_name"/></p></body></topic>`,
+    });
+
+    const overlay = await resolveAuto(app, 'topics/t.dita');
+    expect(overlay.rootMapPath).toBe('x/one.ditamap');
+    expect(overlay.keyrefs['prod_name']?.resolvedText).toBe('ONE');
+  });
+
+  it('ignores a workspace with no map at all', async () => {
+    const app = await startApp({
+      'topics/t.dita': `<?xml version="1.0" encoding="UTF-8"?>
+<topic id="t"><title>T</title><body><p><keyword keyref="prod_name"/></p></body></topic>`,
+    });
+
+    const overlay = await resolveAuto(app, 'topics/t.dita');
+    expect(overlay.rootMapPath).toBeNull();
+    expect(overlay.keyrefs['prod_name']?.status).toBe('unresolved');
   });
 });

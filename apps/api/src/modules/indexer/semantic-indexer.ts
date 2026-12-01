@@ -5,6 +5,8 @@ import {
   DitaSemanticIndex,
   normalizePosixPath,
   parseDitaval,
+  parseDitaMapFromDocument,
+  resolveDitaHref,
   type DitaProfilingAttrName,
   type DocumentSemanticOverlay,
   type KeyspaceResult,
@@ -82,6 +84,61 @@ function realpathSyncOrNull(dir: string): string {
   } catch {
     return path.resolve(dir);
   }
+}
+
+/**
+ * Phase 21: deterministic default root map for `resolveDocument({ autoRootMap: true })`.
+ *
+ * Translation review only knows the topic it renders, not which `.ditamap` mounts it, so the
+ * immersive canvas asks the server to pick one. Selection is purely **read-only** — it inspects
+ * the already-built semantic index (no branch/worktree creation, no global state mutation):
+ *
+ * 1. every indexed `.ditamap` is a candidate (`classifyDitaFileKind`);
+ * 2. maps referenced by another map through `<mapref>` / `<topicref format="ditamap">` (and any
+ *    `.ditamap` `href`) are **sub-maps** and are demoted, so a book-like root map wins over the
+ *    chapters it pulls in. Self-references are ignored;
+ * 3. remaining candidates are ordered by path depth (shallowest first) then lexicographically,
+ *    which keeps the choice stable across worker restarts and index rebuilds;
+ * 4. when *every* map is referenced (mutually-linked maps), the same tie-break runs over all maps.
+ *
+ * Unparsable maps are skipped for reference collection but stay candidates. Returns `null` when
+ * the workspace holds no map at all.
+ */
+function resolveAutoRootMap(index: DitaSemanticIndex): string | null {
+  const mapPaths = index
+    .getFilePaths()
+    .filter((filePath) => classifyDitaFileKind(filePath) === 'ditamap');
+  if (mapPaths.length === 0) return null;
+  if (mapPaths.length === 1) return mapPaths[0] ?? null;
+
+  const knownMaps = new Set(mapPaths);
+  const referenced = new Set<string>();
+  for (const mapPath of mapPaths) {
+    const parsed = index.getParsedDoc(mapPath);
+    if (!parsed) continue;
+    try {
+      for (const ref of parseDitaMapFromDocument(parsed.document, parsed.doctype).references) {
+        if (!ref.isSubmapRef) continue;
+        if (ref.scope === 'external' || ref.scope === 'peer') continue;
+        const resolved = resolveDitaHref(mapPath, ref.href);
+        if (resolved.isExternal || resolved.escapesRoot || !resolved.targetPath) continue;
+        const target = normalizePosixPath(resolved.targetPath);
+        if (target === mapPath || !knownMaps.has(target)) continue;
+        referenced.add(target);
+      }
+    } catch {
+      // A malformed map cannot contribute references; it stays a (weak) candidate below.
+    }
+  }
+
+  const depthOf = (filePath: string): number =>
+    filePath.split('/').filter((part) => part.length > 0).length;
+  const byPreference = (a: string, b: string): number =>
+    depthOf(a) - depthOf(b) || a.localeCompare(b);
+
+  const topLevel = mapPaths.filter((filePath) => !referenced.has(filePath)).sort(byPreference);
+  if (topLevel.length > 0) return topLevel[0] ?? null;
+  return [...mapPaths].sort(byPreference)[0] ?? null;
 }
 
 function summarizeDitaval(posixPath: string, content: string): WorkspaceDitavalSummary {
@@ -600,13 +657,23 @@ export class WorkspaceSemanticIndexer {
   async resolveDocument(params: {
     filePath: string;
     rootMapPath: string | null;
+    /**
+     * Phase 21: when no `rootMapPath` is supplied, pick the workspace's top-level `.ditamap`
+     * automatically (read-only) so `keyref`/`conkeyref`/`conref` still resolve for callers that
+     * only know the topic they render. Defaults to `false` — identical to the pre-Phase-21
+     * behaviour, where a missing root map leaves every reference unresolved.
+     */
+    autoRootMap?: boolean;
     xml?: string;
     branch?: string;
     userId?: string;
   }): Promise<DocumentSemanticOverlay> {
     const state = await this.getEffectiveState(params.branch ?? this.defaultBranch, params.userId);
     const normMap = params.rootMapPath ? normalizePosixPath(params.rootMapPath) : null;
-    const activeMap = normMap && state.index.hasFile(normMap) ? normMap : null;
+    let activeMap = normMap && state.index.hasFile(normMap) ? normMap : null;
+    if (!params.rootMapPath && params.autoRootMap === true) {
+      activeMap = resolveAutoRootMap(state.index);
+    }
     return state.index.buildDocumentOverlay(params.filePath, activeMap, params.xml);
   }
 

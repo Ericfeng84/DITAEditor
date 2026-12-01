@@ -39,6 +39,76 @@ export function getPmNodeTagName(node: PMNode): string | null {
   return PM_NODE_TO_DITA_TAG.get(typeName) ?? null;
 }
 
+/**
+ * One entry of the ProseMirror `structuralPath` index.
+ *
+ * `pos` is the position *before* the node (what `EditorView` decorations and
+ * `doc.nodeAt()` expect), `nodeSize` its `Node.nodeSize`, and `tagName` the underlying
+ * DITA/XML tag the node serializes to (`getPmNodeTagName`).
+ */
+export interface PmStructuralPathEntry {
+  pos: number;
+  nodeSize: number;
+  tagName: string;
+}
+
+/**
+ * Build a deterministic map from a translation `structuralPath` (e.g.
+ * `/task[0]/taskbody[0]/steps[0]/step[1]/cmd[0]`) to ProseMirror node positions.
+ *
+ * The paths are produced exactly like `extractTranslatableSegments()` walks `slimdom`
+ * (`packages/dita-core/src/translation/segment-extractor.ts`):
+ * - only element children are counted, and indices are per-tag sibling counters;
+ * - XML metadata nodes (comments, PIs, CDATA, text — `getPmNodeTagName() === null`) are
+ *   skipped, so they never shift a sibling index;
+ * - the virtual `xml_text_block` wrapper emits no XML tag, so its children are flattened
+ *   into the enclosing DITA element and share that element's sibling counters;
+ * - every modeled element plus `cals_colspec` / `dita_fn_block` and all unknown or
+ *   specialized pass-through nodes (`unknown_block`, `unknown_pre_block`, …) count via
+ *   `getPmNodeTagName()`.
+ *
+ * Single O(N) pre-order walk; strictly isomorphic (no `node:*` imports, no `instanceof`).
+ */
+export function indexPmStructuralPaths(pmDoc: PMNode): Map<string, PmStructuralPathEntry> {
+  const index = new Map<string, PmStructuralPathEntry>();
+
+  const walkChildren = (
+    parent: PMNode,
+    contentStart: number,
+    parentPath: string,
+    sharedCounters?: Map<string, number>,
+  ): void => {
+    const counters = sharedCounters ?? new Map<string, number>();
+    let offset = 0;
+    for (let i = 0; i < parent.childCount; i += 1) {
+      const child = parent.child(i);
+      const childPos = contentStart + offset;
+      offset += child.nodeSize;
+
+      const tag = getPmNodeTagName(child);
+      if (tag !== null) {
+        const nth = counters.get(tag) ?? 0;
+        counters.set(tag, nth + 1);
+        const childPath = `${parentPath}/${tag}[${nth}]`;
+        index.set(childPath, { pos: childPos, nodeSize: child.nodeSize, tagName: tag });
+        if (child.childCount > 0) {
+          walkChildren(child, childPos + 1, childPath);
+        }
+        continue;
+      }
+
+      // Virtual mixed-content wrapper: no XML tag of its own, so its children are direct
+      // children of `parent` in the serialized document — same tag counters, same path.
+      if (child.type.name === 'xml_text_block' && child.childCount > 0) {
+        walkChildren(child, childPos + 1, parentPath, counters);
+      }
+    }
+  };
+
+  walkChildren(pmDoc, 0, '');
+  return index;
+}
+
 export function isUnknownPmNode(node: PMNode): boolean {
   return UNKNOWN_NODE_TYPES.has(node.type.name);
 }

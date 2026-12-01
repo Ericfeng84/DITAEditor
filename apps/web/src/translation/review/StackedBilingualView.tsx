@@ -4,6 +4,7 @@
  * The pair reads like a bilingual book page: the primary line is crisp and dark, the counterpart
  * is muted so the eye still knows which language it is reviewing.
  */
+import { Bot, Code2 } from 'lucide-react';
 import { isRtlLang } from '../target-languages.js';
 import { SegmentEditorPanel } from './SegmentEditorPanel.js';
 import { DitaInlineRenderer } from './DitaInlineRenderer.js';
@@ -36,14 +37,20 @@ export function StackedBilingualView(props: StackedBilingualViewProps) {
     targetLang,
     onStartEditing,
     onStopEditing,
+    onOpenRefine,
+    onEditXml,
   } = props;
 
   const sourceDir = isRtlLang(sourceLang) ? 'rtl' : 'ltr';
   const targetDir = isRtlLang(targetLang) ? 'rtl' : 'ltr';
 
   return (
-    <div className="review-scroll review-scroll--editorial" data-testid="review-stacked">
-      <div className="review-editorial" data-order={order}>
+    <div
+      className="dita-scroller min-h-0 flex-1 overflow-auto bg-slate-100/90 px-4"
+      data-testid="review-stacked"
+    >
+      <div className="mx-auto my-3 w-full max-w-[860px] overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-sm">
+      <div className="review-editorial divide-y divide-slate-300/60" data-order={order}>
         {segments.map((segment) => {
           const segmentId = segment.segmentId;
           const typography = resolveBlockTypography(segment);
@@ -112,7 +119,7 @@ export function StackedBilingualView(props: StackedBilingualViewProps) {
               key={segmentId}
               data-testid={`review-row-${segmentId}`}
               data-editing={editing ? 'true' : 'false'}
-              className={`review-editorial__block ${typography.rowClassName}`}
+              className={`review-editorial__block group px-4 py-3 ${typography.rowClassName}`}
             >
               <div className="review-editorial__meta">
                 {tagMode !== 'none' || segment.attributeName ? (
@@ -121,7 +128,11 @@ export function StackedBilingualView(props: StackedBilingualViewProps) {
                   </span>
                 ) : null}
                 <span
-                  className={`review-pill ${CHANGE_TONE[segment.changeKind] ?? CHANGE_TONE.modified}`}
+                  className={`review-pill review-pill--muted ${CHANGE_TONE[segment.changeKind] ?? CHANGE_TONE.modified} ${
+                    segment.changeKind === 'unchanged'
+                      ? 'opacity-35 transition-opacity group-hover:opacity-100 group-data-[editing=true]:opacity-100'
+                      : ''
+                  }`}
                 >
                   {t(`translation.changeKind.${segment.changeKind}` as never)}
                 </span>
@@ -146,6 +157,40 @@ export function StackedBilingualView(props: StackedBilingualViewProps) {
                     {t('translation.review.segmentQa', { count: segmentIssues.length })}
                   </button>
                 ) : null}
+                {/* Same two inline tools as the side-by-side row, so a stacked reviewer does not
+                    have to switch layout to refine or hand-edit one block. */}
+                <span className="review-row-actions ml-auto">
+                  {editable ? (
+                    <button
+                      type="button"
+                      className="review-icon-button"
+                      data-testid={`review-refine-${segmentId}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onStartEditing(segmentId);
+                        onOpenRefine(segmentId);
+                      }}
+                    >
+                      <Bot className="h-3 w-3" aria-hidden="true" />
+                      <span>{t('translation.review.aiRefine')}</span>
+                    </button>
+                  ) : null}
+                  {editable && !segment.protected && !editing ? (
+                    <button
+                      type="button"
+                      className="review-icon-button"
+                      data-testid={`review-row-xml-${segmentId}`}
+                      title={t('translation.review.editXml')}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onEditXml(segmentId);
+                      }}
+                    >
+                      <Code2 className="h-3 w-3" aria-hidden="true" />
+                      <span aria-hidden="true">{'</>'}</span>
+                    </button>
+                  ) : null}
+                </span>
               </div>
               {/* One indent column holds both languages, so it stays direction-neutral: each line
                   carries its own `dir`/`lang` instead. */}
@@ -155,6 +200,7 @@ export function StackedBilingualView(props: StackedBilingualViewProps) {
             </section>
           );
         })}
+      </div>
       </div>
     </div>
   );

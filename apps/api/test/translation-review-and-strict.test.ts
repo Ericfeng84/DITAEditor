@@ -442,6 +442,14 @@ interface ReviewPayload {
     stale?: boolean;
   } | null;
   segments: Array<{ segmentId: string; proposedTargetXml: string | null }>;
+  siblings: Array<{
+    itemId: string;
+    sourcePath: string;
+    status: string;
+    aiVerdict?: string | null;
+    ditaOtStatus?: string | null;
+    reviewerId?: string | null;
+  }>;
 }
 
 async function awaitJob(app: App, jobId: string, timeoutMs = 30_000): Promise<JobSnapshot> {
@@ -789,6 +797,15 @@ describe('Phase 16 — dual-AI review and targeted QA repair', () => {
     expect(payload.aiReview?.reviewRounds).toBe(2);
     expect(payload.aiReview?.qaRepairRounds).toBe(1);
 
+    // Phase 22 — the review queue rail gets quality/ownership signals without extra requests.
+    const sibling = payload.siblings.find((entry) => entry.itemId === item.id);
+    expect(sibling).toBeDefined();
+    expect(sibling?.sourcePath).toBe(TASK);
+    expect(sibling?.aiVerdict).toBe('pass');
+    expect(sibling?.ditaOtStatus).toBe('skipped');
+    // Opening the proposal claimed it for the writer, so the queue shows the same reviewer.
+    expect(sibling?.reviewerId).toBe('u-writer-lin');
+
     const usage = sqliteRows<{ task_type: string; sub_action: string }>(
       fixture.dbPath,
       'SELECT task_type, sub_action FROM ai_usage_logs ORDER BY created_at ASC',
@@ -1022,6 +1039,17 @@ describe('Phase 16 — job-level DITA-OT strict validation', () => {
     expect(repaired.ditaOtReport?.repaired).toBe(true);
     expect(repaired.aiReview?.verdict).toBe('pass');
     expect(repaired.aiReview?.reviewRounds).toBe(1);
+    // Phase 22 — every reviewable sibling carries the same quality/ownership metadata.
+    expect(repaired.siblings.map((entry) => entry.sourcePath).sort()).toEqual([CONCEPT, TASK].sort());
+    for (const entry of repaired.siblings) {
+      expect(entry.aiVerdict).toBe('pass');
+      expect(entry.ditaOtStatus).toBe('passed');
+    }
+    expect(repaired.siblings.find((entry) => entry.sourcePath === TASK)?.reviewerId).toBe(
+      'u-writer-lin',
+    );
+    // The untouched sibling was never opened, so nobody is on it yet.
+    expect(repaired.siblings.find((entry) => entry.sourcePath === CONCEPT)?.reviewerId).toBeNull();
     // The unrelated baseline error never reached the panel of a file this job owns.
     expect(repaired.ditaOtReport?.diagnostics).toEqual([]);
     const untouched = await review(app, concept.id);

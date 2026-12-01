@@ -692,6 +692,10 @@ export interface TranslationReviewSiblingView {
   status: TranslationItemStatus;
   qaErrorCount: number;
   qaWarningCount: number;
+  /** Phase 22 — optional quality & ownership signals for the review queue rail. */
+  aiVerdict?: TranslationAiReviewReport['verdict'] | null;
+  ditaOtStatus?: TranslationDitaOtStatus | null;
+  reviewerId?: string | null;
 }
 
 /** Full bilingual review payload for one item. */

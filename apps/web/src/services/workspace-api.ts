@@ -359,14 +359,31 @@ export function fetchTopicIndices(): Promise<{ topics: TopicIdIndexEntry[] }> {
   return requestJson<{ topics: TopicIdIndexEntry[] }>('/api/semantics/ids');
 }
 
-export function resolveDocumentSemantics(payload: {
-  filePath: string;
-  rootMapPath: string | null;
-  xml?: string;
-}): Promise<DocumentSemanticOverlay> {
+/** Explicit manual/branch scope for one request (bilingual review reads two manuals at once). */
+export interface RequestScope {
+  manualId?: string | null;
+  branch?: string | null;
+}
+
+/**
+ * Phase 21: `autoRootMap` lets the server pick the owning map; `scope` pins the request to the
+ * source or the target manual instead of the workbench's currently active scope.
+ */
+export function resolveDocumentSemantics(
+  payload: {
+    filePath: string;
+    rootMapPath: string | null;
+    xml?: string;
+    autoRootMap?: boolean;
+  },
+  scope?: RequestScope,
+): Promise<DocumentSemanticOverlay> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (scope?.manualId) headers['x-dita-manual-id'] = scope.manualId;
+  if (scope?.branch) headers['x-dita-branch'] = scope.branch;
   return requestJson<DocumentSemanticOverlay>('/api/semantics/resolve-document', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(payload),
   });
 }
@@ -443,6 +460,7 @@ export function resolveWorkspaceAssetUrl(
   href: string,
   mode: 'api' | 'memory',
   memoryAssets?: Record<string, string>,
+  scope?: RequestScope,
 ): string | null {
   const trimmed = href.trim();
   if (!trimmed) return null;
@@ -456,8 +474,12 @@ export function resolveWorkspaceAssetUrl(
 
   if (mode === 'api') {
     if (trimmed.startsWith('/api/')) return apiUrl(trimmed);
-    const params = withAssetScope(new URLSearchParams({ from: docPath, href: trimmed }));
-    return apiUrl(`/api/assets/resolve?${params.toString()}`);
+    const params = new URLSearchParams({ from: docPath, href: trimmed });
+    // An explicit scope (source-vs-target manual) is applied first so `withAssetScope` keeps it
+    // while it only adds the missing active-scope values and the draft-overlay `userId`.
+    if (scope?.manualId) params.set('manualId', scope.manualId);
+    if (scope?.branch) params.set('branch', scope.branch);
+    return apiUrl(`/api/assets/resolve?${withAssetScope(params).toString()}`);
   }
 
   const resolved = resolveDitaHref(docPath, trimmed);

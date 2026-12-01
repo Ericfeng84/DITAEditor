@@ -1,95 +1,18 @@
 /**
- * Bilingual review workbench (Phase 16).
+ * Bilingual review workbench — residual stylesheet.
  *
- * Design intent: the review surface is a *document*, not a form. Prose gets real editorial rhythm,
- * chrome (tags, pills, toolbars) stays tiny and quiet, and every layout decision keeps source and
- * target visually locked together. All colours come from the app's slate/blue scale.
+ * Phase 22 moved the review shell (header, queue, inspector, dialogs, filter bar, XML diff) to
+ * Tailwind utilities next to the components that own them, so what is left here is the part
+ * Tailwind cannot express cleanly: DITA prose typography, inline DITA semantics, the hover/reading
+ * surfaces, and the few `data-*` state hooks the views share.
+ *
+ * Everything is slate/blue, one accent (blue 600) and one dirty accent (amber 500) — no teal left
+ * over from Phase 21.
  */
 
 /* --------------------------------------------------------------- page shell */
 
-.review-page {
-  display: flex;
-  min-height: 100vh;
-  flex-direction: column;
-  background: var(--review-canvas, #f8fafc);
-  color: #0f172a;
-}
-
-.review-page--loading,
-.review-page--empty {
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  font-size: 12px;
-  color: #64748b;
-}
-
-.review-header {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  border-bottom: 1px solid #e2e8f0;
-  background: rgba(255, 255, 255, 0.95);
-  backdrop-filter: blur(8px);
-}
-
-.review-header__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.review-subbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
-  border-top: 1px solid #f1f5f9;
-  padding: 0.25rem 1rem 0.3rem;
-  font-size: 10.5px;
-}
-
-.review-subbar__divider {
-  width: 1px;
-  height: 0.9rem;
-  background: #e2e8f0;
-}
-
-.review-subbar__lock {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  border: 1px solid #a7f3d0;
-  border-radius: 4px;
-  background: #ecfdf5;
-  padding: 1px 6px;
-  font-weight: 500;
-  color: #047857;
-}
-
-.review-subbar__lock[data-mine='false'] {
-  border-color: #fcd34d;
-  background: #fffbeb;
-  color: #92400e;
-}
-
-.review-subbar__progress {
-  font-variant-numeric: tabular-nums;
-  color: #94a3b8;
-}
-
-.review-subbar__spacer {
-  flex: 1;
-}
-
-.review-subbar__message {
-  color: #047857;
-}
-
-/* ------------------------------------------------------------------- atoms */
-
+/* Layout lives in `BilingualReviewPage`'s Tailwind flex shell — no page-level BEM rules left. */
 .review-button,
 .review-toggle,
 .review-icon-button,
@@ -106,17 +29,6 @@
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
   cursor: pointer;
 }
-
-.review-button:focus-visible,
-.review-toggle:focus-visible,
-.review-icon-button:focus-visible,
-.review-filter-pill:focus-visible,
-.review-switcher__trigger:focus-visible,
-.review-segmented__item:focus-visible {
-  outline: 2px solid #2563eb;
-  outline-offset: 1px;
-}
-
 .review-button {
   border: 1px solid #e2e8f0;
   background: #fff;
@@ -151,17 +63,6 @@
   color: #fff;
 }
 
-.review-button--quiet {
-  border-color: transparent;
-  background: transparent;
-  color: #64748b;
-}
-
-.review-button--quiet:hover:not(:disabled) {
-  background: #f1f5f9;
-  color: #0f172a;
-}
-
 .review-icon-button {
   border: 1px solid transparent;
   background: transparent;
@@ -185,58 +86,6 @@
 
 .review-link-button:hover {
   text-decoration: underline;
-}
-
-.review-toggle {
-  border: 1px solid #e2e8f0;
-  background: #fff;
-  padding: 0.15rem 0.45rem;
-  color: #475569;
-}
-
-.review-toggle:hover:not(:disabled) {
-  background: #f8fafc;
-  color: #0f172a;
-}
-
-.review-toggle[aria-pressed='true'] {
-  border-color: #93c5fd;
-  background: #eff6ff;
-  color: #1d4ed8;
-}
-
-.review-segmented {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  background: rgba(241, 245, 249, 0.9);
-  padding: 2px;
-}
-
-.review-segmented--sm .review-segmented__item {
-  font-size: 10.5px;
-  padding: 0.15rem 0.45rem;
-}
-
-.review-segmented__item {
-  border: 0;
-  background: transparent;
-  padding: 0.2rem 0.6rem;
-  font-size: 11.5px;
-  color: #475569;
-}
-
-.review-segmented__item:hover:not([aria-pressed='true']) {
-  background: rgba(255, 255, 255, 0.7);
-  color: #0f172a;
-}
-
-.review-segmented__item[aria-pressed='true'] {
-  background: #fff;
-  color: #0f172a;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
 
 .review-pill {
@@ -326,37 +175,6 @@
   background: #fef3c7;
 }
 
-.review-qa-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  border: 1px solid #e2e8f0;
-  border-radius: 4px;
-  background: #fff;
-  padding: 1px 6px;
-  font-size: 10px;
-  font-weight: 500;
-  color: #64748b;
-  cursor: pointer;
-}
-
-.review-qa-badge--error {
-  border-color: #fecdd3;
-  background: #fff1f2;
-  color: #be123c;
-}
-
-.review-qa-badge--warning {
-  border-color: #fde68a;
-  background: #fffbeb;
-  color: #b45309;
-}
-
-.review-inline-error {
-  font-size: 11px;
-  color: #be123c;
-}
-
 .review-empty {
   padding: 2rem;
   text-align: center;
@@ -364,67 +182,12 @@
   color: #94a3b8;
 }
 
-/* ---------------------------------------------------------- filter bar */
-
-.review-filter-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  border-bottom: 1px solid #e2e8f0;
-  background: #fff;
-  padding: 0.3rem 1rem;
-}
-
-.review-filter-group {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-}
-
-.review-filter-group:last-child {
-  margin-left: auto;
-}
-
-.review-filter-pill {
-  border: 1px solid transparent;
-  background: transparent;
-  padding: 0.1rem 0.45rem;
+/* `unchanged` is information, not a call to action: keep it quieter than a real status pill. */
+.review-pill--muted {
+  border-color: #e2e8f0;
+  background: #f8fafc;
   color: #64748b;
 }
-
-.review-filter-pill:hover {
-  background: #f1f5f9;
-}
-
-.review-filter-pill[aria-pressed='true'] {
-  border-color: #bfdbfe;
-  background: #eff6ff;
-  color: #1d4ed8;
-}
-
-.review-filter-pill__count {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  font-variant-numeric: tabular-nums;
-  color: #94a3b8;
-}
-
-/* --------------------------------------------------------- workbench shell */
-
-.review-workbench {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-}
-
-.review-content {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-}
-
 .review-scroll {
   position: relative;
   min-height: 0;
@@ -433,70 +196,56 @@
   padding: 0.75rem 1.25rem 4rem;
 }
 
-.review-scroll--editorial,
+/* The desk: one slate surface for every reading mode, so the white paper card below has something
+   to sit on. Without this the reading text floated straight on the page background and
+   `<shortdesc>` melted into it. */
 .review-scroll--reading {
   display: flex;
   justify-content: center;
+  background: rgba(241, 245, 249, 0.9);
+  padding: 0.75rem 1rem 3rem;
 }
 
-.review-column-head {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 0;
-  border-bottom: 1px solid #e2e8f0;
-  background: rgba(248, 250, 252, 0.95);
-  padding: 0.25rem 0;
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #94a3b8;
-}
-
-@media (min-width: 1024px) {
-  .review-column-head {
-    grid-template-columns: 1fr 1fr;
-  }
-}
-
-.review-column-head > span {
-  padding: 0 0.65rem;
-}
-
-/* ------------------------------------------------------ side-by-side rows */
-
+/* Rows sit inside one white "sheet" (see `SideBySideView`), so they only own their own state look. */
 .review-row {
   position: relative;
-  margin-top: 0.5rem;
-  overflow: hidden;
-  border: 1px solid #dce3ec;
-  border-radius: 8px;
-  background: #ffffff;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  transition: background-color 120ms ease;
 }
 
+/* The cells own opaque backgrounds, so a row-level hover tint is invisible: the band has to be
+ * painted on the cells themselves. This is the reviewer's only "which pair am I on" cue while a long
+ * paragraph wraps over four or five lines. */
 .review-row:hover {
-  border-color: #94a3b8;
-  box-shadow: 0 2px 6px -2px rgba(15, 23, 42, 0.08);
+  background: #fbfdff;
+}
+
+.review-row:hover .review-cell--source {
+  background: #f1f6fd;
+}
+
+.review-row:hover .review-cell--target {
+  background: #fafcff;
+}
+
+.review-row:hover .review-row-index {
+  background: #dbeafe;
+  color: #1d4ed8;
 }
 
 .review-row[data-editing='true'] {
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.14);
+  background: #f5f9ff;
+  box-shadow: inset 2px 0 0 #3b82f6;
 }
 
 .review-cell {
   min-width: 0;
-  padding: 0.45rem 0.65rem 0.55rem;
   cursor: text;
 }
 
+/* Half-transparent on purpose: the row's own zebra band has to show through, otherwise every row
+ * looks identical and the eye loses its place in a column of wrapped paragraphs. */
 .review-cell--source {
-  background: #f8fafc;
+  background: rgba(248, 250, 252, 0.6);
 }
 
 .review-cell--target {
@@ -585,6 +334,222 @@
   border-inline-start: 2px solid #eef2f7;
 }
 
+/* ------------------------------------------------ CAT side-by-side grid (Phase 23) */
+
+/* One grid template for the sticky header *and* every row, driven by `--review-split` on the
+   sheet: the draggable divider can only stay honest if both share the exact same tracks. */
+.review-sbs-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 1024px) {
+  .review-sbs-grid {
+    grid-template-columns: 92px minmax(0, var(--review-split, 50%)) minmax(0, 1fr);
+  }
+}
+
+/* The gutter: a thin strip above the pair on narrow screens, a fixed 92px rail on desktop. It owns
+   every per-row affordance so neither prose column stacks anything above its first line. */
+.review-gutter {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+  border-bottom: 1px solid #eef2f7;
+  background: #f8fafc;
+  padding: 0.3rem 0.6rem;
+  cursor: default;
+}
+
+@media (min-width: 1024px) {
+  .review-sbs-grid > .review-gutter {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 0.15rem;
+    border-bottom: 0;
+    border-inline-end: 1px solid #eef2f7;
+    padding: 0.4rem 0.35rem 0.4rem 0.55rem;
+  }
+}
+
+/* 3px accent stripe: change kind is the one piece of semantics a reviewer scans for while
+   scrolling, so it lives on the outer edge where it can never be mistaken for prose. */
+.review-gutter::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 3px;
+  background: transparent;
+}
+
+.review-gutter[data-change-kind='added']::before {
+  background: #10b981;
+}
+
+.review-gutter[data-change-kind='modified']::before {
+  background: #f59e0b;
+}
+
+.review-gutter[data-change-kind='deleted']::before {
+  background: #f43f5e;
+}
+
+.review-gutter[data-change-kind='protected']::before {
+  background: #8b5cf6;
+}
+
+/* A 92px rail cannot grow: the wording ellipsises rather than bloating the track. */
+.review-kind-chip {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0 4px;
+  font-size: 9.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The cells own opaque backgrounds (they have to, for zebra bands elsewhere), so the unified
+   hover band has to be painted on all three grid children at once — a row-level tint would sit
+   underneath the cells and never be seen. */
+.review-row.review-sbs-grid:hover,
+.review-row.review-sbs-grid:hover > .review-gutter,
+.review-row.review-sbs-grid:hover > .review-cell--source,
+.review-row.review-sbs-grid:hover > .review-cell--target {
+  background: #f2f7fe;
+}
+
+.review-row.review-sbs-grid[data-editing='true'] > .review-gutter,
+.review-row.review-sbs-grid[data-editing='true'] > .review-cell--source,
+.review-row.review-sbs-grid[data-editing='true'] > .review-cell--target {
+  background: #f5f9ff;
+}
+
+.review-sbs-grid > .review-cell--source,
+.review-sbs-grid > .review-cell--target {
+  background: transparent;
+}
+
+.review-sbs-grid > .review-cell--target {
+  border-top: 0;
+}
+
+@media (min-width: 1024px) {
+  /* One hairline divider between the languages, and no second one from the old two-column rule. */
+  .review-sbs-grid > .review-cell--target {
+    border-left: 0;
+    border-inline-start: 1px solid #e8eef6;
+  }
+}
+
+/* Source keeps a *subtle* structural indent: hierarchy stays readable without pushing prose away
+   from the gutter. The target suppresses it entirely — a blank channel right after the divider is
+   the exact wasted width this layout exists to remove. */
+.review-sbs-grid .review-cell--source .review-indent-0 {
+  padding-inline-start: 0;
+}
+
+.review-sbs-grid .review-cell--source .review-indent-1 {
+  padding-inline-start: 0.45rem;
+}
+
+.review-sbs-grid .review-cell--source .review-indent-2 {
+  padding-inline-start: 0.9rem;
+}
+
+.review-sbs-grid .review-cell--target .review-indent-1,
+.review-sbs-grid .review-cell--target .review-indent-2 {
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+
+/* QA / protected badges sit in flow, but they are not a full meta row: pin the actions clear of
+   them and keep the strip only as tall as its chips. */
+.review-target-meta {
+  min-height: 0;
+  margin-bottom: 0.15rem;
+}
+
+.review-sbs-grid .review-row-actions {
+  margin-left: 0;
+  z-index: 3;
+}
+
+/* `对照 S0` — a genuine alternative reading of the source, so it appears on demand in the corner
+   instead of consuming a whole meta row on every row that happens to have a previous revision. */
+.review-s0-toggle {
+  position: absolute;
+  top: 0.25rem;
+  inset-inline-end: 0.4rem;
+  z-index: 2;
+  border: 1px solid #e2e8f0;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.95);
+  padding: 0 4px;
+  font-size: 9.5px;
+  line-height: 1.5;
+  color: #2563eb;
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+
+.review-s0-toggle:hover {
+  background: #eff6ff;
+}
+
+.review-row:hover .review-s0-toggle,
+.review-row:focus-within .review-s0-toggle,
+.review-row[data-editing='true'] .review-s0-toggle,
+.review-s0-toggle[data-open='true'],
+.review-s0-toggle:focus-visible {
+  opacity: 1;
+}
+
+/* Column divider the reviewer can drag. Below `lg` the grid is one column, so there is nothing to
+   split and the handle is not rendered as a hit target at all. */
+.review-split-handle {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .review-split-handle {
+    position: absolute;
+    inset-block: -0.35rem;
+    inset-inline-end: -6px;
+    z-index: 4;
+    display: block;
+    width: 12px;
+    background: transparent;
+    cursor: col-resize;
+    touch-action: none;
+  }
+
+  .review-split-handle::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 5px;
+    width: 2px;
+    border-radius: 2px;
+    background: #dbe3ee;
+    transition: background-color 120ms ease;
+  }
+
+  .review-split-handle:hover::after,
+  .review-split-handle:focus-visible::after {
+    background: #3b82f6;
+  }
+
+  .review-split-handle:focus-visible {
+    outline: none;
+  }
+}
+
 .review-prose {
   margin: 0;
   font-size: 13.5px;
@@ -646,8 +611,9 @@
   border-end-end-radius: 6px;
   border-end-start-radius: 0;
   background: #f8fbff;
-  padding: 0.4rem 0.6rem;
+  padding: 0.45rem 0.6rem;
   font-size: 12.5px;
+  line-height: 1.75;
   color: #334155;
 }
 
@@ -1217,15 +1183,19 @@
 
 /* ------------------------------------------------------ stacked editorial */
 
+/* The stacked sheet is a full-width white card, so its blocks own the comfortable paper margin
+   (2rem) themselves: unlayered CSS wins over Tailwind's `@layer utilities`, which is exactly how
+   `.review-editorial__block { padding: 0.6rem 0 }` used to zero out the `px-4 py-3` on the block and
+   pin the text to the card's left border. */
 .review-editorial {
   width: 100%;
-  max-width: 56rem;
-  padding: 1.25rem 0 4rem;
+  max-width: none;
+  padding: 0.5rem 0 1.5rem;
 }
 
 .review-editorial__block {
   position: relative;
-  padding: 0.6rem 0;
+  padding: 0.9rem 2rem;
   border-bottom: 1px solid #f1f5f9;
 }
 
@@ -1275,12 +1245,18 @@
 
 /* --------------------------------------------------------- hover reading */
 
+/* Outline fallback: the same crisp white sheet as the visual paper below, plus the wide left
+   padding its hover gutter needs. */
 .review-reading {
   position: relative;
   width: 100%;
   max-width: 48rem;
+  background: #ffffff;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
   /* Room for the hover-only gutter (status dots or tag chip) to sit outside the text column. */
-  padding: 1.5rem 0 5rem 5rem;
+  padding: 1.75rem 2.25rem 3.5rem 5.25rem;
 }
 
 /* Outline containers rebuilt from `structuralPath`: keep them rhythmically invisible. */
@@ -1577,375 +1553,6 @@
   color: #475569;
 }
 
-/* --------------------------------------------------------------- xml diff */
-
-.review-xml-hint {
-  margin: 0 0 0.5rem;
-  font-size: 11px;
-  color: #64748b;
-}
-
-.review-xml-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 0.75rem;
-}
-
-@media (min-width: 1024px) {
-  .review-xml-grid {
-    grid-template-columns: 1fr 1fr;
-  }
-}
-
-.review-xml-column {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.review-xml-label {
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #94a3b8;
-}
-
-.review-xml-textarea {
-  width: 100%;
-  resize: vertical;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-  background: #fff;
-  padding: 0.5rem 0.6rem;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  line-height: 1.65;
-  color: #0f172a;
-  outline: none;
-}
-
-.review-xml-textarea:focus {
-  border-color: #93c5fd;
-}
-
-.review-xml-textarea--readonly {
-  background: #f8fafc;
-  color: #475569;
-}
-
-/* -------------------------------------------------------------- inspector */
-
-.review-inspector {
-  display: flex;
-  width: 20rem;
-  flex-shrink: 0;
-  flex-direction: column;
-  gap: 0.3rem;
-  border-left: 1px solid #e2e8f0;
-  background: #fff;
-  padding: 0.6rem 0.7rem 1rem;
-  overflow-y: auto;
-}
-
-.review-inspector__head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.4rem;
-  margin-top: 0.2rem;
-}
-
-.review-inspector__head--qa {
-  margin-top: 0.8rem;
-  border-top: 1px solid #f1f5f9;
-  padding-top: 0.5rem;
-}
-
-.review-inspector__title {
-  margin: 0;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #64748b;
-}
-
-.review-inspector__summary,
-.review-inspector__counts {
-  margin: 0;
-  font-size: 10px;
-  color: #94a3b8;
-}
-
-.review-inspector__empty {
-  margin: 0;
-  border: 1px dashed #e2e8f0;
-  border-radius: 6px;
-  padding: 0.5rem;
-  font-size: 10.5px;
-  color: #94a3b8;
-}
-
-.review-inspector__terms,
-.review-inspector__issues {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.review-term-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-  padding: 0.35rem 0.45rem;
-}
-
-.review-term-card__head {
-  display: flex;
-  align-items: baseline;
-  gap: 0.25rem;
-  font-size: 11.5px;
-}
-
-.review-term-card__source {
-  color: #64748b;
-}
-
-.review-term-card__arrow {
-  color: #cbd5e1;
-}
-
-.review-term-card__target {
-  font-weight: 600;
-  color: #0f172a;
-}
-
-.review-term-card__note {
-  margin: 0;
-  font-size: 10px;
-  color: #94a3b8;
-}
-
-.review-term-card__flags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.2rem;
-}
-
-.review-issue {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.3rem;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-  background: #fff;
-  padding: 0.3rem 0.4rem;
-  text-align: left;
-  font-size: 10.5px;
-  line-height: 1.45;
-  cursor: pointer;
-}
-
-.review-issue--error {
-  border-color: #fecdd3;
-  background: #fff8f8;
-  color: #9f1239;
-}
-
-.review-issue--warning {
-  border-color: #fde68a;
-  background: #fffdf5;
-  color: #92400e;
-}
-
-.review-issue:disabled {
-  cursor: default;
-}
-
-.review-issue__message {
-  flex: 1;
-}
-
-.review-issue__jump {
-  flex-shrink: 0;
-  font-size: 9px;
-  color: #2563eb;
-}
-
-/* ------------------------------------------------------- switcher & dialogs */
-
-.review-switcher {
-  position: relative;
-}
-
-.review-switcher__trigger {
-  border: 0;
-  background: transparent;
-  padding: 0.15rem 0.4rem;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-  color: #334155;
-}
-
-.review-switcher__trigger:hover {
-  background: #f1f5f9;
-  color: #0f172a;
-}
-
-.review-switcher__panel {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 4px);
-  z-index: 40;
-  width: 21rem;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  background: #fff;
-  padding: 0.35rem;
-  box-shadow: 0 18px 40px -24px rgba(15, 23, 42, 0.55);
-}
-
-.review-switcher__filter {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  border-bottom: 1px solid #f1f5f9;
-  padding: 0.25rem 0.3rem 0.35rem;
-  font-size: 10.5px;
-  color: #475569;
-  cursor: pointer;
-}
-
-.review-switcher__list {
-  display: flex;
-  max-height: 18rem;
-  flex-direction: column;
-  gap: 1px;
-  overflow-y: auto;
-  padding-top: 0.2rem;
-}
-
-.review-switcher__option {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  padding: 0.3rem 0.35rem;
-  text-align: left;
-  cursor: pointer;
-}
-
-.review-switcher__option:hover {
-  background: #f8fafc;
-}
-
-.review-switcher__option[aria-selected='true'] {
-  background: #eff6ff;
-}
-
-.review-switcher__option-path {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: #334155;
-}
-
-.review-switcher__empty {
-  margin: 0;
-  padding: 0.5rem;
-  font-size: 10.5px;
-  color: #94a3b8;
-}
-
-.review-dialog-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(15, 23, 42, 0.42);
-  padding: 1rem;
-}
-
-.review-dialog {
-  width: 100%;
-  max-width: 26rem;
-  border-radius: 10px;
-  background: #fff;
-  padding: 1rem 1.1rem;
-  box-shadow: 0 24px 60px -30px rgba(15, 23, 42, 0.7);
-}
-
-.review-dialog__title {
-  margin: 0 0 0.35rem;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: #0f172a;
-}
-
-.review-dialog__body {
-  margin: 0 0 0.8rem;
-  font-size: 11.5px;
-  line-height: 1.6;
-  color: #475569;
-}
-
-.review-dialog__actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.35rem;
-}
-
-.review-checkin-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem;
-  border-top: 1px solid #f1f5f9;
-  padding: 0.35rem 1.25rem 0.4rem;
-  font-size: 10.5px;
-  color: #64748b;
-}
-
-.review-checkin-bar input {
-  min-width: 15rem;
-  flex: 1;
-  border: 1px solid #e2e8f0;
-  border-radius: 5px;
-  padding: 0.15rem 0.35rem;
-  font-size: 11px;
-  outline: none;
-}
-
-.review-checkin-bar input:focus {
-  border-color: #93c5fd;
-}
-
-@media (max-width: 1023px) {
-  .review-inspector {
-    position: fixed;
-    right: 0;
-    top: 0;
-    bottom: 0;
-    z-index: 50;
-    width: min(22rem, 92vw);
-    box-shadow: -18px 0 40px -30px rgba(15, 23, 42, 0.6);
-  }
-}
-
-/* ------------------------------------------- Phase 16 gates: pills & cards */
-
 .review-pill--pass,
 .review-pill--ditaot-passed {
   border-color: #a7f3d0;
@@ -1996,185 +1603,151 @@ button.review-pill:hover {
   background: #f8fafc;
 }
 
-.review-ai-card,
-.review-ditaot-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-  background: #fff;
-  padding: 0.45rem 0.5rem;
+/* ------------------------------------------- Phase 21 immersive visual reading */
+
+/*
+ * The paper *is* the document: the reading surface reuses the visual editor's read-only
+ * ProseMirror paper, so headings, lists, merged CALS tables, `<dl>`, `<codeblock>` and a collapsed
+ * `<prolog>` behave exactly as they publish. Nothing here adds tag chrome (Q2).
+ */
+.review-reading-canvas {
+  position: relative;
+  margin: 0 auto;
+  width: 100%;
+  max-width: 56rem;
+  padding: 0.5rem 0 4rem;
 }
 
-.review-ai-card {
-  border-color: #ddd6fe;
-  background: #fcfbff;
+/* The paper matches the visual editor's document card (`VisualEditor.tsx`: rounded-xl border
+   border-slate-200/90 bg-white shadow-sm), so Focus Reading reads as a printed sheet on a desk
+   rather than text floating on the slate backdrop. Anchoring still works: the hover card and the
+   pinned popover are positioned from live `getBoundingClientRect()` deltas against this canvas. */
+.review-reading-paper {
+  margin: 0 auto;
+  /* Escape the reading measure so wide CALS tables can use the extra room. */
+  max-width: 100%;
+  min-height: calc(100% - 1rem);
+  background: #ffffff;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  padding: 1.75rem 2.25rem 3rem;
 }
 
-.review-ai-card__model,
-.review-ai-card__stats {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  margin: 0;
-  font-size: 10px;
-  color: #475569;
+.review-reading-paper .ProseMirror,
+.review-reading-paper.dita-prosemirror-doc {
+  outline: none;
 }
 
-.review-ai-card__scope {
-  color: #7c3aed;
-  font-weight: 500;
+/* A decorated segment is a real document block: relative only, so `::before` never reflows it. */
+.review-doc-seg {
+  position: relative;
+  border-radius: 4px;
+  transition: opacity 120ms ease, background-color 120ms ease;
+  scroll-margin-block: 6rem;
 }
 
-.review-ai-card__label {
-  margin: 0 0 0.15rem;
+/* Q5 — a filter keeps the whole document and fades what does not match. */
+.review-doc-seg[data-review-dimmed='true'] {
+  opacity: 0.34;
+}
+
+.review-doc-seg[data-review-hovered='true'] {
+  background-color: rgba(37, 99, 235, 0.06);
+}
+
+.review-doc-seg[data-review-pinned='true'],
+.review-doc-seg[data-editing='true'] {
+  background-color: rgba(37, 99, 235, 0.12);
+}
+
+/*
+ * Q7 — status is an inset left edge, 2px wide and absolutely positioned, so an `<h1>`, `<p>`, `<li>`
+ * or `<td>` gains the marker without any padding change (and `<td>` never widens a column).
+ */
+.review-doc-seg[data-review-qa='error']::before,
+.review-doc-seg[data-review-qa='warning']::before,
+.review-doc-seg[data-review-dirty='true']::before {
+  content: '';
+  position: absolute;
+  inset-block: 0.1em;
+  inset-inline-start: 0;
+  width: 2px;
+  border-radius: 2px;
+}
+
+.review-doc-seg[data-review-qa='error']::before {
+  background-color: #dc2626;
+}
+
+.review-doc-seg[data-review-qa='warning']::before {
+  background-color: #d97706;
+}
+
+.review-doc-seg[data-review-dirty='true']::before {
+  background-color: #f59e0b;
+}
+
+/* Q6 — hover counterpart card anchored to the hovered block (never reflows the text). */
+.review-hover-card--anchored {
+  right: auto;
+  bottom: auto;
+  width: min(34rem, calc(100% - 1rem));
+  max-width: calc(100% - 1rem);
+  direction: ltr;
+  text-align: start;
+}
+
+.review-hover-card--anchored[data-placement='above'] {
+  bottom: auto;
+  transform: translateY(-100%);
+}
+
+.review-hover-card--anchored[data-placement='below'] {
+  top: 0;
+}
+
+.review-hover-card__hint {
+  display: block;
+  margin-top: 0.15rem;
   font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #94a3b8;
+  color: #cbd5e1;
 }
 
-.review-ai-card__summary p:last-child {
-  margin: 0;
-  font-size: 10.5px;
-  line-height: 1.5;
-  color: #334155;
-  white-space: pre-wrap;
-}
-
-.review-ai-card__issues,
-.review-ditaot-card__diagnostics {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-}
-
-.review-ai-card,
-.review-ditaot-card > * {
-  min-width: 0;
-}
-
-.review-ai-issue {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
+/* Q6 — the pinned editor popover is always LTR: its toolbar is UI, the text keeps its own `dir`. */
+.review-pinned-popover {
+  position: absolute;
+  z-index: 40;
+  direction: ltr;
+  text-align: start;
+  width: min(44rem, calc(100% - 1rem));
+  max-width: calc(100% - 1rem);
   border: 1px solid #e2e8f0;
-  border-radius: 6px;
+  border-radius: 10px;
   background: #fff;
-  padding: 0.3rem 0.4rem;
-  text-align: left;
-  font-family: inherit;
-  font-size: 10.5px;
-  line-height: 1.45;
-  cursor: pointer;
+  padding: 0.6rem 0.75rem;
+  box-shadow: 0 20px 44px -22px rgba(15, 23, 42, 0.55);
 }
 
-.review-ai-issue:hover {
-  border-color: #c4b5fd;
-  background: #faf5ff;
+.review-pinned-popover[data-placement='above'] {
+  transform: translateY(-100%);
 }
 
-.review-ai-issue--error {
-  border-color: #fecdd3;
-  background: #fff8f8;
-  color: #9f1239;
+.review-pinned-popover__reference {
+  margin-bottom: 0.45rem;
+  border-inline-start: 2px solid #e2e8f0;
+  padding-inline-start: 0.55rem;
 }
 
-.review-ai-issue--warning {
-  border-color: #fde68a;
-  background: #fffdf5;
-  color: #92400e;
-}
-
-.review-ai-issue__head,
-.review-ditaot-diagnostic__head {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.review-ai-issue__category {
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
-
-.review-ai-issue__jump {
-  margin-left: auto;
-  font-size: 9px;
-  color: #2563eb;
-}
-
-.review-ai-issue__suggestion {
-  font-size: 10px;
+/* The filter banner sits above a still-visible paper: compact, not an empty state. */
+.review-empty--banner {
+  margin: 0 0 0.75rem;
+  border: 1px dashed #cbd5e1;
+  border-radius: 6px;
+  padding: 0.35rem 0.6rem;
+  font-size: 11px;
   color: #64748b;
-}
-
-.review-ditaot-card__flags {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.review-ditaot-card__counts {
-  font-size: 9.5px;
-  color: #64748b;
-}
-
-.review-ditaot-card__reason {
-  margin: 0;
-  font-size: 10px;
-  color: #92400e;
-}
-
-.review-ditaot-diagnostic {
-  display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
-  border-left: 2px solid #e2e8f0;
-  padding: 0.15rem 0.35rem;
-  font-size: 10.5px;
-  line-height: 1.45;
-}
-
-.review-ditaot-diagnostic--error {
-  border-left-color: #fda4af;
-  background: #fff8f8;
-  color: #9f1239;
-}
-
-.review-ditaot-diagnostic--warning {
-  border-left-color: #fcd34d;
-  background: #fffdf5;
-  color: #92400e;
-}
-
-.review-ditaot-diagnostic--info {
-  border-left-color: #bfdbfe;
-  background: #f8fbff;
-  color: #1e40af;
-}
-
-.review-ditaot-diagnostic__code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 9px;
-  font-weight: 600;
-}
-
-.review-ditaot-diagnostic__path {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 9px;
-  color: #94a3b8;
-}
-
-.review-ditaot-diagnostic__message {
-  flex: 1;
-}
-
-.review-ditaot-card .review-button {
-  align-self: flex-start;
+  background: #f8fafc;
 }

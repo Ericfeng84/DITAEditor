@@ -32,13 +32,28 @@ import { useGitStore } from '../store/git-store';
 import { useEditorStore } from '../store/editor-store';
 import { useTranslationStore } from '../store/translation-store.js';
 import { HoverReadingView } from './review/HoverReadingView.js';
+import {
+  ReviewCheckinDialog,
+  ReviewUnsavedDialog,
+  defaultCheckinMessage,
+} from './review/ReviewDialogs.js';
 import { ReviewHeader } from './review/ReviewHeader.js';
 import { ReviewInspectorPanel } from './review/ReviewInspectorPanel.js';
+import { ReviewQueueSidebar } from './review/ReviewQueueSidebar.js';
+import { ReviewReadOnlyBanner, type ReviewReadOnlyReason } from './review/ReviewReadOnlyBanner.js';
+import { ReviewStatusBar } from './review/ReviewStatusBar.js';
 import { SegmentFilterBar } from './review/SegmentFilterBar.js';
 import { SideBySideView } from './review/SideBySideView.js';
 import { StackedBilingualView } from './review/StackedBilingualView.js';
 import { XmlDiffView } from './review/XmlDiffView.js';
-import type { RefineState, ReviewViewMode, SegmentFilter } from './review/review-shared.js';
+import {
+  isPendingStatus,
+  type QueueFilterMode,
+  type RefineState,
+  type ReviewInspectorTab,
+  type ReviewViewMode,
+  type SegmentFilter,
+} from './review/review-shared.js';
 import type { SegmentInsertRequest } from './review/RichInlineSegmentEditor.js';
 import type { MissingInlineTag } from './review/segment-xml-utils.js';
 import {
@@ -58,6 +73,14 @@ const OFFLINE = import.meta.env.VITE_STATIC_DEMO === 'true';
 
 const VIEW_STORAGE_KEY = 'ditaeditor.review.view';
 const INSPECTOR_STORAGE_KEY = 'ditaeditor.review.inspector';
+const INSPECTOR_WIDTH_STORAGE_KEY = 'ditaeditor.review.inspector.width';
+const QUEUE_STORAGE_KEY = 'ditaeditor.review.queue';
+const INSPECTOR_MIN_WIDTH = 300;
+const INSPECTOR_MAX_WIDTH = 560;
+/** Below this width the inspector floats over the columns instead of shrinking them. */
+const INSPECTOR_OVERLAY_QUERY = 1024;
+/** Below this width a multi-file queue is worth less than the text columns. */
+const QUEUE_AUTO_OPEN_QUERY = 1280;
 const VIEW_MODES: ReviewViewMode[] = ['sideBySide', 'stacked', 'hoverReading', 'xmlDiff'];
 
 function safeRead(key: string): string | null {
@@ -86,6 +109,23 @@ function readStoredInspector(): boolean | null {
   if (stored === 'open') return true;
   if (stored === 'closed') return false;
   return null;
+}
+
+function readStoredInspectorWidth(): number {
+  const stored = Number(safeRead(INSPECTOR_WIDTH_STORAGE_KEY));
+  if (!Number.isFinite(stored) || stored <= 0) return 340;
+  return Math.min(Math.max(Math.round(stored), INSPECTOR_MIN_WIDTH), INSPECTOR_MAX_WIDTH);
+}
+
+function readStoredQueue(): boolean | null {
+  const stored = safeRead(QUEUE_STORAGE_KEY);
+  if (stored === 'open') return true;
+  if (stored === 'collapsed') return false;
+  return null;
+}
+
+function viewportWidth(): number {
+  return typeof window === 'undefined' ? 1280 : window.innerWidth;
 }
 
 function issueKey(issue: TranslationQaIssue): string {
@@ -128,7 +168,6 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
   const setTagDisplayMode = useEditorStore((state) => state.setTagDisplayMode);
   const [order, setOrder] = useState<'targetTop' | 'sourceTop'>('targetTop');
   const [primary, setPrimary] = useState<'target' | 'source'>('target');
-  const [pendingOnly, setPendingOnly] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [dirtySegments, setDirtySegments] = useState<Set<string>>(() => new Set());
   const [xmlDraft, setXmlDraft] = useState('');
@@ -141,16 +180,41 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
   const [refineInstruction, setRefineInstruction] = useState('');
   const [refinePreview, setRefinePreview] = useState<RefineTranslationSegmentResult | null>(null);
   const [inspectorPref, setInspectorPref] = useState<boolean | null>(() => readStoredInspector());
+  /**
+   * `null` means "follow the payload": the panel opens on whatever the reviewer most needs to see
+   * (`quality` when a gate is red, otherwise `glossary` when terms matched, otherwise `info`). An
+   * explicit click pins the tab until the file changes.
+   */
+  const [inspectorTab, setInspectorTab] = useState<ReviewInspectorTab | null>(null);
+  const [inspectorWidth, setInspectorWidth] = useState<number>(() => readStoredInspectorWidth());
+  const [narrow, setNarrow] = useState<boolean>(() => viewportWidth() < INSPECTOR_OVERLAY_QUERY);
+  // The left queue remembers an explicit choice; until then a single file or a 13" screen keeps it
+  // collapsed, because a one-item list is chrome, not navigation.
+  const [queuePref, setQueuePref] = useState<boolean | null>(() => readStoredQueue());
+  const [queueFilter, setQueueFilter] = useState<QueueFilterMode>('all');
+  const [queueQuery, setQueueQuery] = useState('');
   const [switchPrompt, setSwitchPrompt] = useState<string | null>(null);
   const [applyResultPath, setApplyResultPath] = useState<string | null>(null);
   const [checkinOpen, setCheckinOpen] = useState(false);
   const [checkinMessage, setCheckinMessage] = useState('');
+  const [checkinAutoNext, setCheckinAutoNext] = useState(true);
   const [checkingIn, setCheckingIn] = useState(false);
   const [checkedInHash, setCheckedInHash] = useState<string | null>(null);
+  // Dismissal is per *message*, not per state: a new error re-opens the strip on its own.
+  const [dismissedError, setDismissedError] = useState<string | null>(null);
+  const [dismissedMessage, setDismissedMessage] = useState<string | null>(null);
 
   useEffect(() => {
     setActiveItemId(itemId);
   }, [itemId]);
+
+  // Two responsive decisions are *state*, not media queries: the inspector needs a real `overlay`
+  // flag (it renders as a drawer), and the queue default depends on the viewport at open time.
+  useEffect(() => {
+    const onResize = () => setNarrow(window.innerWidth < INSPECTOR_OVERLAY_QUERY);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     void loadReview(activeItemId);
@@ -218,6 +282,9 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
       setApplyResultPath(null);
       setCheckinOpen(false);
       setCheckinMessage('');
+      setInspectorTab(null);
+      setDismissedError(null);
+      setDismissedMessage(null);
     }
 
     const next: Record<string, string> = {};
@@ -297,6 +364,31 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
 
   const errorCount = mergedIssues.filter((issue) => issue.severity === 'error').length;
   const warningCount = mergedIssues.filter((issue) => issue.severity === 'warning').length;
+  /**
+   * Non-blocking check-in pre-flight: the three gates summarised as one line so the commit dialog can
+   * say "this is not green" without ever disabling the confirm button.
+   */
+  const gateWarningParts: string[] = [];
+  if (errorCount > 0 || warningCount > 0) {
+    gateWarningParts.push(
+      t('translation.review.qualitySummary.issues', { errors: errorCount, warnings: warningCount }),
+    );
+  }
+  if (review?.aiReview?.verdict === 'revise') {
+    gateWarningParts.push(t('translation.review.qualityGateAiRevise'));
+  } else if (review?.aiReview?.verdict === 'error') {
+    gateWarningParts.push(t('translation.review.qualityGateAiError'));
+  }
+  if (review?.ditaOtReport?.status === 'failed') {
+    gateWarningParts.push(t('translation.review.qualityGateDitaOtFailed'));
+  }
+  const gateWarningSummary = gateWarningParts.length > 0 ? gateWarningParts.join(' · ') : null;
+  const gateWarningTone: 'error' | 'warn' | null =
+    errorCount > 0 || review?.aiReview?.verdict === 'error' || review?.ditaOtReport?.status === 'failed'
+      ? 'error'
+      : gateWarningSummary
+        ? 'warn'
+        : null;
   // The inspector lists *matched* terms, so aggregate the per-segment hits (a term matched by three
   // blocks is still one card).
   const glossaryHits = useMemo(() => {
@@ -308,7 +400,24 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
     }
     return [...seen.values()];
   }, [review]);
-  const inspectorOpen = inspectorPref ?? (errorCount > 0 || warningCount > 0 || glossaryHits.length > 0);
+  /**
+   * Smart default: a reviewer opens the panel to fix something, so a red gate wins over a gloss, and
+   * a gloss wins over static metadata. An explicit tab click (`inspectorTab`) overrides this until
+   * the file changes.
+   */
+  const aiNeedsAttention =
+    review?.aiReview?.verdict === 'revise' || review?.aiReview?.verdict === 'error';
+  const ditaOtFailed = review?.ditaOtReport?.status === 'failed';
+  const defaultInspectorTab: ReviewInspectorTab =
+    errorCount > 0 || warningCount > 0 || aiNeedsAttention || ditaOtFailed
+      ? 'quality'
+      : glossaryHits.length > 0
+        ? 'glossary'
+        : 'info';
+  const activeInspectorTab: ReviewInspectorTab = inspectorTab ?? defaultInspectorTab;
+  const inspectorOpen =
+    inspectorPref ??
+    (errorCount > 0 || warningCount > 0 || glossaryHits.length > 0 || aiNeedsAttention || ditaOtFailed);
 
   const activeSegments = useMemo(() => {
     return segments.filter((segment) => {
@@ -483,9 +592,9 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
     }
   };
 
-  const checkIn = async () => {
+  const checkIn = async (commitMessage: string, autoNext: boolean) => {
     if (!review) return;
-    const message = checkinMessage.trim();
+    const message = commitMessage.trim();
     if (!message) return;
     setCheckingIn(true);
     try {
@@ -511,6 +620,14 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
       await loadReview(activeItemId);
       // Set after the reload: the seeding effect only clears the hash on a file switch.
       setCheckedInHash(result.commit?.shortHash ?? '');
+      // "Check in and continue": the next *pending* file is only chosen after the commit landed, so
+      // a failure above never skips a file the reviewer still had to deliver.
+      if (autoNext) {
+        const next = siblings.find(
+          (entry) => entry.itemId !== review.item.id && isPendingStatus(entry.status),
+        );
+        if (next) goToItem(next.itemId);
+      }
     } finally {
       setCheckingIn(false);
     }
@@ -534,9 +651,20 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
     ];
   }, [review]);
 
-  const visibleSiblings = pendingOnly
-    ? siblings.filter((entry) => entry.status !== 'checked_in')
-    : siblings;
+  const queueOpen = queuePref ?? (siblings.length > 1 && viewportWidth() >= QUEUE_AUTO_OPEN_QUERY);
+  /** The queue's filter also drives `prev`/`next`, so stepping never lands on a filtered-out file. */
+  const visibleSiblings = useMemo(() => {
+    const query = queueQuery.trim().toLowerCase();
+    return siblings.filter((entry) => {
+      if (queueFilter === 'pending' && !isPendingStatus(entry.status)) return false;
+      if (queueFilter === 'mine' && (!currentUser || entry.reviewerId !== currentUser.id)) return false;
+      if (!query) return true;
+      return (
+        entry.targetPath.toLowerCase().includes(query) ||
+        entry.sourcePath.toLowerCase().includes(query)
+      );
+    });
+  }, [siblings, queueFilter, queueQuery, currentUser]);
   const activeSiblingIndex = Math.max(
     visibleSiblings.findIndex((entry) => entry.itemId === activeItemId),
     0,
@@ -676,11 +804,44 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
     const next = !inspectorOpen;
     setInspectorPref(next);
     safeWrite(INSPECTOR_STORAGE_KEY, next ? 'open' : 'closed');
+    // Closing forgets the pinned tab, so the next open re-derives it from the payload.
+    if (!next) setInspectorTab(null);
+  };
+
+  const openInspectorTab = (tab: ReviewInspectorTab) => {
+    setInspectorTab(tab);
+    setInspectorPref(true);
+    safeWrite(INSPECTOR_STORAGE_KEY, 'open');
+  };
+
+  const toggleQueue = () => {
+    const next = !queueOpen;
+    setQueuePref(next);
+    safeWrite(QUEUE_STORAGE_KEY, next ? 'open' : 'collapsed');
+  };
+
+  const changeInspectorWidth = (width: number) => {
+    const clamped = Math.min(Math.max(Math.round(width), INSPECTOR_MIN_WIDTH), INSPECTOR_MAX_WIDTH);
+    setInspectorWidth(clamped);
+    safeWrite(INSPECTOR_WIDTH_STORAGE_KEY, String(clamped));
+  };
+
+  /**
+   * "Refine this AI issue": jump to the block and *prefill* the instruction. Sending stays a human
+   * decision — an AI suggestion is a starting point, and the refine call costs a model round trip.
+   */
+  const refineWithAiIssue = (segmentId: string, instruction: string) => {
+    scrollToRow(segmentId);
+    openRefine(segmentId);
+    setRefineInstruction(instruction);
   };
 
   if (reviewLoading && !review) {
     return (
-      <div className="review-page review-page--loading" data-testid="bilingual-review-page">
+      <div
+        className="flex h-screen items-center justify-center gap-2 bg-slate-100/90 text-[12px] text-slate-500"
+        data-testid="bilingual-review-page"
+      >
         <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
         {t('translation.review.loadingReview')}
       </div>
@@ -689,7 +850,7 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
 
   if (!review) {
     return (
-      <div className="review-page review-page--empty" data-testid="bilingual-review-page">
+      <div className="min-h-screen bg-slate-100/90 text-slate-900" data-testid="bilingual-review-page">
         <div className="mx-auto max-w-3xl px-5 py-10">
           <button type="button" className="review-button" onClick={() => navigate(translationCenterPath(manualId, { branch }))}>
             <ArrowLeft className="h-3 w-3" aria-hidden="true" />
@@ -706,6 +867,20 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
   }
 
   const lock = review.lock;
+  const lockForeign = Boolean(lock && !lock.isMine);
+  /**
+   * One strip explains every inert surface, in the order a reviewer can act on it: a finished commit
+   * cannot be undone here, a foreign lock can be released by its owner, and a viewer has no rights at
+   * all. Action feedback rides the same strip instead of pushing the columns down.
+   */
+  const readOnlyReason: ReviewReadOnlyReason | null = editable
+    ? null
+    : review.item.status === 'checked_in' || checkedInHash !== null
+      ? 'checked_in'
+      : lockForeign
+        ? 'locked'
+        : 'viewer';
+
   const lockConflict = Boolean(actionError && /lock|409/i.test(actionError));
   const errorText = actionError
     ? lockConflict
@@ -718,6 +893,31 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
     applyResultPath !== null
       ? t('translation.review.appliedHint', { path: applyResultPath })
       : actionMessage;
+
+  const segmentProgressLabel = t('translation.review.segmentProgress', {
+    visible: activeSegments.length,
+    total: segments.length,
+  });
+  const selectedSegment =
+    segments.find((segment) => segment.segmentId === selectedSegmentId) ?? null;
+  const selectedSegmentLabel = selectedSegment
+    ? selectedSegment.attributeName
+      ? `@${selectedSegment.attributeName}`
+      : `<${selectedSegment.elementTag}>`
+    : null;
+  const nextPendingSibling =
+    siblings.find((entry) => entry.itemId !== activeItemId && isPendingStatus(entry.status)) ?? null;
+
+  const openCheckin = () => {
+    if (checkinOpen) {
+      setCheckinOpen(false);
+      return;
+    }
+    // Prefill the house style once; a reviewer may still rewrite it.
+    if (!checkinMessage.trim()) setCheckinMessage(defaultCheckinMessage(review.targetPath));
+    setCheckinAutoNext(Boolean(nextPendingSibling));
+    setCheckinOpen(true);
+  };
 
   const listProps = {
     t,
@@ -753,7 +953,10 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
   };
 
   return (
-    <div className="review-page" data-testid="bilingual-review-page">
+    <div
+      className="flex h-screen min-h-0 w-full max-w-full flex-col overflow-hidden overflow-x-hidden bg-slate-100/90 text-slate-900"
+      data-testid="bilingual-review-page"
+    >
       <ReviewHeader
         t={t}
         sourcePath={review.sourcePath}
@@ -761,8 +964,10 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
         status={review.item.status as TranslationItemStatus}
         siblings={siblings}
         activeItemId={activeItemId}
-        pendingOnly={pendingOnly}
-        onTogglePendingOnly={() => setPendingOnly((value) => !value)}
+        pendingOnly={queueFilter === 'pending'}
+        onTogglePendingOnly={() =>
+          setQueueFilter((current) => (current === 'pending' ? 'all' : 'pending'))
+        }
         onSelectItem={requestSwitch}
         onPrevItem={() => stepItem(-1)}
         onNextItem={() => stepItem(1)}
@@ -782,17 +987,14 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
         draftApplied={draftApplied}
         onSave={() => void saveRevisions()}
         onApply={() => void applyToDraft()}
-        onCheckin={() => setCheckinOpen((open) => !open)}
+        onCheckin={openCheckin}
         inspectorOpen={inspectorOpen}
         onToggleInspector={toggleInspector}
         errorCount={errorCount}
         warningCount={warningCount}
         glossaryCount={glossaryHits.length}
         lock={lock}
-        segmentProgress={t('translation.review.segmentProgress', {
-          visible: activeSegments.length,
-          total: segments.length,
-        })}
+        segmentProgress={segmentProgressLabel}
         actionMessage={messageText}
         actionError={errorText}
         readOnly={!editable}
@@ -802,16 +1004,19 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
         reviewerId={review.item.reviewerId}
         reviewerOptions={identity?.users ?? []}
         canAssignReviewer={currentUser?.role !== 'viewer'}
-        onAssignReviewer={(nextReviewerId) =>
-          void assignReviewer(review.item.id, nextReviewerId)
-        }
+        onAssignReviewer={(nextReviewerId) => void assignReviewer(review.item.id, nextReviewerId)}
         currentUser={currentUser}
         onSwitchIdentity={(userId) => void switchUser(userId)}
         onBack={() =>
-          navigate(translationCenterPath(manualId, { branch: review.link.sourceBranch, linkId: review.link.id }))
+          navigate(
+            translationCenterPath(manualId, {
+              branch: review.link.sourceBranch,
+              linkId: review.link.id,
+            }),
+          )
         }
         onOpenTargetEditor={
-          applyResultPath
+          applyResultPath || draftApplied || checkedInHash !== null || review.item.status === 'checked_in'
             ? () =>
                 navigate(
                   editorPath(review.link.targetManualId, {
@@ -821,74 +1026,120 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
                 )
             : null
         }
+        queueOpen={queueOpen}
+        onToggleQueue={toggleQueue}
+        sourceLang={review.link.sourceLang}
+        targetLang={review.link.targetLang}
       />
 
-      {checkinOpen ? (
-        <div className="review-checkin-bar">
-          <span>{t('translation.review.checkinHint')}</span>
-          <input
-            value={checkinMessage}
-            aria-label={t('translation.review.checkinMessage')}
-            placeholder={t('translation.review.checkinPlaceholder')}
-            onChange={(event) => setCheckinMessage(event.currentTarget.value)}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {queueOpen ? (
+          <ReviewQueueSidebar
+            t={t}
+            siblings={siblings}
+            activeItemId={activeItemId}
+            filter={queueFilter}
+            onFilterChange={setQueueFilter}
+            query={queueQuery}
+            onQueryChange={setQueueQuery}
+            onSelectItem={requestSwitch}
+            onPrevItem={() => stepItem(-1)}
+            onNextItem={() => stepItem(1)}
+            hasPrevItem={activeSiblingIndex > 0}
+            hasNextItem={activeSiblingIndex < visibleSiblings.length - 1}
+            onCollapse={toggleQueue}
+            currentUserId={currentUser?.id ?? null}
           />
-          <button
-            type="button"
-            className="review-button review-button--primary"
-            data-testid="review-checkin-confirm"
-            disabled={checkingIn || !checkinMessage.trim()}
-            onClick={() => void checkIn()}
-          >
-            {t('translation.review.checkinConfirm')}
-          </button>
-          <button type="button" className="review-button" onClick={() => setCheckinOpen(false)}>
-            {t('translation.review.checkinCancel')}
-          </button>
-        </div>
-      ) : null}
+        ) : null}
 
-      <SegmentFilterBar
-        t={t}
-        filter={filter}
-        counts={filterCounts}
-        tagMode={tagMode}
-        viewMode={viewMode}
-        order={order}
-        primary={primary}
-        onFilterChange={setFilter}
-        onTagModeChange={changeTagMode}
-        onOrderChange={setOrder}
-        onPrimaryChange={setPrimary}
-      />
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          {/* The banner belongs to the document, not to the shell: a foreign lock or a checked-in
+              record only disables *this* pane, so it must not stretch over the queue and inspector. */}
+          <ReviewReadOnlyBanner
+            t={t}
+            reason={readOnlyReason}
+            lock={lock}
+            checkedInHash={checkedInHash}
+            error={errorText && errorText !== dismissedError ? errorText : null}
+            message={messageText && messageText !== dismissedMessage ? messageText : null}
+            onDismissError={() => setDismissedError(errorText)}
+            onDismissMessage={() => setDismissedMessage(messageText)}
+          />
 
-      <div className="review-workbench">
-        <div className="review-content">
-          {viewMode === 'sideBySide' ? (
-            <SideBySideView {...listProps} rawRequestFor={rawRequestFor} />
-          ) : null}
-          {viewMode === 'stacked' ? (
-            <StackedBilingualView {...listProps} order={order} rawRequestFor={rawRequestFor} />
-          ) : null}
-          {viewMode === 'hoverReading' ? (
-            <HoverReadingView {...listProps} primary={primary} rawRequestFor={rawRequestFor} />
-          ) : null}
-          {viewMode === 'xmlDiff' ? (
-            <XmlDiffView
-              t={t}
-              xmlDraft={xmlDraft}
-              baselineXml={review.targetBaselineXml ?? ''}
-              editable={editable}
-              onXmlDraftChange={(value) => {
-                setXmlDraft(value);
-                setXmlDirty(value !== (review.proposedXml ?? ''));
-              }}
-            />
-          ) : null}
-          {viewMode !== 'xmlDiff' && activeSegments.length === 0 ? (
-            <p className="review-empty" data-testid="review-filter-empty">
-              {t('translation.review.filterEmpty')}
-            </p>
-          ) : null}
+          <SegmentFilterBar
+            t={t}
+            filter={filter}
+            counts={filterCounts}
+            tagMode={tagMode}
+            viewMode={viewMode}
+            order={order}
+            primary={primary}
+            onFilterChange={setFilter}
+            onTagModeChange={changeTagMode}
+            onOrderChange={setOrder}
+            onPrimaryChange={setPrimary}
+            lock={lock}
+            errorCount={errorCount}
+            warningCount={warningCount}
+            aiVerdict={review.aiReview?.verdict ?? null}
+            ditaOtStatus={review.ditaOtReport?.status ?? null}
+            onOpenInspectorTab={openInspectorTab}
+          />
+
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            {viewMode === 'sideBySide' ? (
+              <SideBySideView {...listProps} rawRequestFor={rawRequestFor} />
+            ) : null}
+            {viewMode === 'stacked' ? (
+              <StackedBilingualView {...listProps} order={order} rawRequestFor={rawRequestFor} />
+            ) : null}
+            {viewMode === 'hoverReading' ? (
+              <HoverReadingView
+                {...listProps}
+                primary={primary}
+                rawRequestFor={rawRequestFor}
+                allSegments={segments}
+                filterActive={filter !== 'all'}
+                sourceXml={review.sourceXml}
+                proposedXml={review.proposedXml ?? ''}
+                xmlDraft={xmlDraft}
+                xmlDirty={xmlDirty}
+                link={review.link}
+                sourcePath={review.sourcePath}
+                targetPath={review.targetPath}
+              />
+            ) : null}
+            {viewMode === 'xmlDiff' ? (
+              <XmlDiffView
+                t={t}
+                xmlDraft={xmlDraft}
+                baselineXml={review.targetBaselineXml ?? ''}
+                editable={editable}
+                onXmlDraftChange={(value) => {
+                  setXmlDraft(value);
+                  setXmlDirty(value !== (review.proposedXml ?? ''));
+                }}
+              />
+            ) : null}
+            {/* The immersive reading surface owns its own banner: it keeps the whole document on
+                screen, so the page-level "nothing matches" box would contradict the dimmed paper. */}
+            {viewMode !== 'xmlDiff' &&
+            viewMode !== 'hoverReading' &&
+            activeSegments.length === 0 ? (
+              <p className="mx-auto my-6 max-w-md rounded-xl border border-slate-200/90 bg-white px-4 py-6 text-center text-[12px] text-slate-500" data-testid="review-filter-empty">
+                {t('translation.review.filterEmpty')}
+              </p>
+            ) : null}
+          </div>
+
+          <ReviewStatusBar
+            t={t}
+            structuralPath={selectedSegment?.structuralPath ?? null}
+            segmentLabel={selectedSegmentLabel}
+            segmentProgress={segmentProgressLabel}
+            dirtyCount={dirtySegments.size}
+            xmlDirty={xmlDirty}
+          />
         </div>
 
         {inspectorOpen ? (
@@ -905,41 +1156,62 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
             ditaOtReport={review.ditaOtReport ?? null}
             validatingStrict={validatingStrict}
             onRerunStrict={() => void validateActiveItemStrict(review.item.id)}
+            tab={activeInspectorTab}
+            onTabChange={openInspectorTab}
+            width={inspectorWidth}
+            onWidthChange={changeInspectorWidth}
+            overlay={narrow}
+            onRefineIssue={refineWithAiIssue}
+            reviewerId={review.item.reviewerId}
+            reviewerOptions={identity?.users ?? []}
+            canAssignReviewer={currentUser?.role !== 'viewer'}
+            onAssignReviewer={(nextReviewerId) => void assignReviewer(review.item.id, nextReviewerId)}
+            lock={lock}
+            sourceLang={review.link.sourceLang}
+            targetLang={review.link.targetLang}
+            branch={branch ?? review.link.sourceBranch}
+            sourcePath={review.sourcePath}
+            targetPath={review.targetPath}
+            onOpenTargetEditor={
+              applyResultPath || draftApplied || checkedInHash !== null || review.item.status === 'checked_in'
+                ? () =>
+                    navigate(
+                      editorPath(review.link.targetManualId, {
+                        branch: review.link.targetBranch,
+                        topicPath: review.targetPath,
+                      }),
+                    )
+                : null
+            }
           />
         ) : null}
       </div>
 
+      {checkinOpen ? (
+        <ReviewCheckinDialog
+          t={t}
+          fileName={review.targetPath}
+          message={checkinMessage}
+          autoNext={checkinAutoNext}
+          busy={checkingIn}
+          hasNextItem={Boolean(nextPendingSibling)}
+          qualityWarningSummary={gateWarningSummary}
+          qualityWarningTone={gateWarningTone}
+          onMessageChange={setCheckinMessage}
+          onAutoNextChange={setCheckinAutoNext}
+          onConfirm={() => void checkIn(checkinMessage, checkinAutoNext)}
+          onCancel={() => setCheckinOpen(false)}
+        />
+      ) : null}
+
       {switchPrompt ? (
-        <div className="review-dialog-backdrop" role="presentation">
-          <div
-            className="review-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="review-unsaved-title"
-            data-testid="review-unsaved-dialog"
-          >
-            <h2 className="review-dialog__title" id="review-unsaved-title">
-              {t('translation.review.unsavedTitle')}
-            </h2>
-            <p className="review-dialog__body">{t('translation.review.unsavedBody')}</p>
-            <div className="review-dialog__actions">
-              <button type="button" className="review-button" onClick={() => setSwitchPrompt(null)} data-testid="review-unsaved-cancel">
-                {t('translation.review.cancel')}
-              </button>
-              <button type="button" className="review-button" onClick={discardAndSwitch} data-testid="review-unsaved-discard">
-                {t('translation.review.discardAndSwitch')}
-              </button>
-              <button
-                type="button"
-                className="review-button review-button--primary"
-                onClick={() => void saveAndSwitch()}
-                data-testid="review-unsaved-save"
-              >
-                {t('translation.review.saveAndSwitch')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ReviewUnsavedDialog
+          t={t}
+          saving={reviewSaving}
+          onCancel={() => setSwitchPrompt(null)}
+          onDiscard={discardAndSwitch}
+          onSave={() => void saveAndSwitch()}
+        />
       ) : null}
     </div>
   );

@@ -172,6 +172,31 @@ describe('ReviewHeader step hand-off', () => {
     expect(caption.textContent).toBe(translate('translation.review.stepCaption.checkin'));
   });
 
+  it('keeps the four view labels reachable as button names', () => {
+    renderHeader();
+
+    for (const [id, key] of [
+      ['sideBySide', 'translation.review.viewSideBySide'],
+      ['stacked', 'translation.review.viewStacked'],
+      ['hoverReading', 'translation.review.viewHover'],
+      ['xmlDiff', 'translation.review.xmlDiff'],
+    ] as const) {
+      const button = screen.getByTestId(`review-view-${id}`);
+      // the Phase 22 header shows the label beside the icon, so a role query works as well
+      expect(button.textContent).toBeTruthy();
+      expect(screen.getByRole('button', { name: translate(key) })).toBe(button);
+    }
+  });
+
+  it('only offers the queue expander while the queue is collapsed', () => {
+    const { unmount } = render(<ReviewHeader {...baseProps({ queueOpen: false, onToggleQueue: () => {} })} />);
+    expect(screen.getByTestId('review-expand-queue')).toBeTruthy();
+    unmount();
+
+    render(<ReviewHeader {...baseProps({ queueOpen: true, onToggleQueue: () => {} })} />);
+    expect(screen.queryByTestId('review-expand-queue')).toBeNull();
+  });
+
   it('reads the hand-off as finished when nothing can be saved, applied or checked in', () => {
     const { save, apply, checkin, caption } = renderHeader({
       status: 'checked_in',

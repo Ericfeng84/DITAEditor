@@ -515,6 +515,10 @@ export class ReviewApplyService {
     row: TranslationItemRow,
     qaReport: TranslationQaReport | null = parseQaReport(row.qaReportJson),
   ): TranslationReviewSiblingView {
+    // Phase 22 — the queue rail needs the quality/ownership signals too. Both reports are already
+    // stored on the row, so this is pure projection (no extra DB or Git I/O).
+    const aiReview = parseAiReviewReport(row.aiReviewJson);
+    const ditaOt = parseDitaOtItemReport(row.ditaOtReportJson);
     return {
       itemId: row.id,
       jobId: row.jobId,
@@ -523,6 +527,9 @@ export class ReviewApplyService {
       status: row.status as TranslationItemStatus,
       qaErrorCount: qaReport?.errorCount ?? 0,
       qaWarningCount: qaReport?.warningCount ?? 0,
+      aiVerdict: aiReview?.verdict ?? null,
+      ditaOtStatus: ditaOt?.status ?? null,
+      reviewerId: row.reviewerId ?? null,
     };
   }
 

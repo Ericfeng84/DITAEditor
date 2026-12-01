@@ -14,6 +14,7 @@ import type {
   TranslationAiReviewReport,
   TranslationDitaOtStatus,
   TranslationItemStatus,
+  TranslationReviewSiblingView,
   TranslationSegmentReviewView,
 } from '../../services/translation-api.js';
 import type { SegmentInsertRequest } from './RichInlineSegmentEditor.js';
@@ -22,6 +23,18 @@ import type { MissingInlineTag } from './segment-xml-utils.js';
 export type ReviewViewMode = 'sideBySide' | 'stacked' | 'hoverReading' | 'xmlDiff';
 
 export type SegmentFilter = 'all' | 'changed' | 'qa' | 'edited';
+
+/**
+ * Phase 22 inspector tabs.
+ *
+ * The right rail used to stack glossary, QA, AI review and DITA-OT cards in one very long column,
+ * so every gate competed for the same attention. Three tabs give each question its own surface and
+ * let the page pick the one the reviewer needs first (`quality` when a gate is red).
+ */
+export type ReviewInspectorTab = 'quality' | 'glossary' | 'info';
+
+/** Phase 22 left queue scope: every reviewable file, only pending files, or only mine to review. */
+export type QueueFilterMode = 'all' | 'pending' | 'mine';
 
 export type Translator = (key: MessageKey, params?: MessageParams) => string;
 
@@ -32,11 +45,18 @@ export interface RefineState {
   busy: boolean;
 }
 
+/**
+ * Change-kind tones.
+ *
+ * One palette for every surface that names a change kind (row pill, queue dot, status bar), so
+ * `added` can never be blue in one view and green in another. Colours are semantic, not decorative:
+ * `modified` is the only amber row tone because amber is also the dirty/attention colour.
+ */
 export const CHANGE_TONE: Record<string, string> = {
-  unchanged: 'border-emerald-200 bg-emerald-50 text-emerald-700',
-  modified: 'border-amber-200 bg-amber-50 text-amber-700',
-  added: 'border-blue-200 bg-blue-50 text-blue-700',
-  protected: 'border-slate-300 bg-slate-100 text-slate-600',
+  unchanged: 'border-slate-200 bg-slate-50 text-slate-500',
+  modified: 'border-amber-200 bg-amber-50 text-amber-800',
+  added: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+  protected: 'border-violet-200 bg-violet-50 text-violet-700',
   deleted: 'border-rose-200 bg-rose-50 text-rose-700',
 };
 
@@ -47,7 +67,7 @@ export const ITEM_TONE: Record<string, string> = {
   validating: 'border-blue-200 bg-blue-50 text-blue-700',
   ready_for_review: 'border-amber-200 bg-amber-50 text-amber-700',
   in_review: 'border-amber-300 bg-amber-100 text-amber-800',
-  approved_draft: 'border-amber-200 bg-amber-50 text-amber-700',
+  approved_draft: 'border-indigo-200 bg-indigo-50 text-indigo-800',
   checked_in: 'border-emerald-200 bg-emerald-50 text-emerald-700',
   failed: 'border-rose-200 bg-rose-50 text-rose-700',
   cancelled: 'border-slate-200 bg-white text-slate-500',
@@ -56,6 +76,38 @@ export const ITEM_TONE: Record<string, string> = {
 /** A file still needs work until its translation is checked in. */
 export function isPendingStatus(status: TranslationItemStatus): boolean {
   return status !== 'checked_in';
+}
+
+/**
+ * Phase 22: does this queue row carry a quality alert worth a dot in the sidebar?
+ *
+ * The dot is deliberately the *only* queue decoration: a reviewer walking 60 files can see at a
+ * glance which ones a gate flagged without opening each of them, and it stays silent when the file
+ * is merely pending (pending is the normal state of a review queue).
+ */
+export function hasSiblingQualityAlert(entry: TranslationReviewSiblingView): boolean {
+  if (entry.qaErrorCount > 0 || entry.qaWarningCount > 0) return true;
+  if (entry.aiVerdict === 'revise' || entry.aiVerdict === 'error') return true;
+  return entry.ditaOtStatus === 'failed';
+}
+
+/**
+ * Phase 22: structural path -> breadcrumb segments.
+ *
+ * `SegmentReviewView.structuralPath` is an XPath-like string (`task[0]/taskbody[0]/steps[0]/…`).
+ * The status bar shows the element chain without indices so it reads like a DITA content model
+ * rather than a debug string, and keeps `@attribute` segments recognisable.
+ */
+export function formatStructuralBreadcrumb(path: string): string[] {
+  return path
+    .split('/')
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0)
+    .map((part) => {
+      if (part.startsWith('@')) return part;
+      const bracket = part.indexOf('[');
+      return bracket > 0 ? part.slice(0, bracket) : part;
+    });
 }
 
 /**

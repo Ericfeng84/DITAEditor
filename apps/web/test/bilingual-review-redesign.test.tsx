@@ -11,6 +11,7 @@
  * real kernel, so a regression in the kernel surfaces here too.
  */
 import { useState } from 'react';
+import { EditorView } from '@codemirror/view';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -30,6 +31,7 @@ import type {
 import type { IdentityResponse, IdentityUser } from '../src/services/identity-api.js';
 import { BilingualReviewPage } from '../src/translation/BilingualReviewPage';
 import { isRtlLang } from '../src/translation/target-languages.js';
+import { defaultSplitPercent } from '../src/translation/review/SideBySideView.js';
 import { DitaInlineRenderer } from '../src/translation/review/DitaInlineRenderer.js';
 import { RichInlineSegmentEditor } from '../src/translation/review/RichInlineSegmentEditor.js';
 import {
@@ -331,6 +333,8 @@ interface FetchCall {
   path: string;
   search: string;
   body: unknown;
+  /** Lower-cased request headers: scope assertions (Phase 21) need the `x-dita-*` values. */
+  headers: Record<string, string>;
 }
 
 type FetchHandler = (call: FetchCall) => Response | Promise<Response>;
@@ -370,11 +374,16 @@ function installFetch(handler: FetchHandler): FetchCall[] {
     const queryIndex = raw.indexOf('?');
     const path = queryIndex === -1 ? raw : raw.slice(0, queryIndex);
     const search = queryIndex === -1 ? '' : raw.slice(queryIndex);
+    const headers: Record<string, string> = {};
+    new Headers(init?.headers ?? undefined).forEach((value, key) => {
+      headers[key.toLowerCase()] = value;
+    });
     const call: FetchCall = {
       method: (init?.method ?? 'GET').toUpperCase(),
       path,
       search,
       body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : null,
+      headers,
     };
     calls.push(call);
     return handler(call);
@@ -446,6 +455,17 @@ afterEach(() => {
   vi.restoreAllMocks();
   window.localStorage.clear();
 });
+
+/**
+ * Phase 22 renders the XML diff with CodeMirror's `MergeView`, so a pane is no longer a textarea.
+ * `EditorView.findFromDOM` keeps the tests honest: they read and dispatch against the real editor
+ * state instead of poking at rendered markup.
+ */
+function cmPane(testId: string): EditorView {
+  const view = EditorView.findFromDOM(screen.getByTestId(testId) as HTMLElement);
+  if (!view) throw new Error(`no CodeMirror view mounted in ${testId}`);
+  return view;
+}
 
 function renderReview(itemId = 'item-1') {
   return render(<BilingualReviewPage manualId="manual-src" itemId={itemId} branch="main" />);
@@ -887,13 +907,19 @@ describe('BilingualReviewPage views', () => {
     // Default `none`: no gutter tag chips anywhere in the reading surface.
     expect(view.querySelectorAll('.review-tag')).toHaveLength(0);
 
-    // Opting into `tags` restores the gutter chip without changing the document structure.
+    // Phase 21 Q2 — the reading surface has no tag disclosure at all (it prints the published
+    // document); the switch comes back in the grid views, where tag chrome is an editing aid.
+    expect(
+      screen.queryByRole('combobox', { name: translate('visual.tagModeGroupAria') }),
+    ).toBeNull();
+
+    fireEvent.click(screen.getByTestId('review-view-sideBySide'));
     const select = screen.getByRole('combobox', {
       name: translate('visual.tagModeGroupAria'),
     }) as HTMLSelectElement;
     fireEvent.change(select, { target: { value: 'tags' } });
-    expect(view.querySelectorAll('.review-tag').length).toBeGreaterThan(0);
-    expect(view.querySelector('ul.review-reading__list')).not.toBeNull();
+    expect(select.value).toBe('tags');
+    expect(useEditorStore.getState().readOnlyTagDisplayMode).toBe('tags');
   });
 
   it('keeps the XML diff read-only baseline beside an editable proposal', async () => {
@@ -902,16 +928,23 @@ describe('BilingualReviewPage views', () => {
     await screen.findByTestId('bilingual-review-page');
 
     fireEvent.click(screen.getByTestId('review-view-xmlDiff'));
-    const baseline = screen.getByLabelText(
-      translate('translation.review.targetT0'),
-    ) as HTMLTextAreaElement;
-    expect(baseline.readOnly).toBe(true);
-    expect(baseline.value).toContain('小组件');
+    expect(screen.getByTestId('review-xml-diff')).toBeTruthy();
 
-    const editor = screen.getByTestId('review-xml-editor') as HTMLTextAreaElement;
-    expect(editor.readOnly).toBe(false);
-    fireEvent.change(editor, { target: { value: '<p>手动修订</p>' } });
-    expect(editor.value).toBe('<p>手动修订</p>');
+    // Left pane: the T0 baseline the reviewer must not touch.
+    const baseline = cmPane('review-xml-baseline');
+    expect(baseline.state.doc.toString()).toContain('小组件');
+    expect(baseline.state.facet(EditorView.editable)).toBe(false);
+
+    // Right pane: the T1 proposal, editable and wired back into the page draft.
+    const editor = cmPane('review-xml-editor');
+    expect(editor.state.facet(EditorView.editable)).toBe(true);
+    editor.dispatch({
+      changes: { from: 0, to: editor.state.doc.length, insert: '<p>手动修订</p>' },
+    });
+    await waitFor(() =>
+      expect(cmPane('review-xml-editor').state.doc.toString()).toBe('<p>手动修订</p>'),
+    );
+    expect(screen.getByTestId('review-xml-wellformed').getAttribute('data-state')).toBe('ok');
     expect(window.localStorage.getItem('ditaeditor.review.view')).toBe('xmlDiff');
   });
 
@@ -964,6 +997,172 @@ describe('BilingualReviewPage views', () => {
 });
 
 /* -------------------------------------------------------------------------- */
+/* 4b. Page: CAT side-by-side grid                                             */
+/* -------------------------------------------------------------------------- */
+
+describe('side-by-side CAT grid', () => {
+  it('derives the default split from each side’s script instead of a fixed 50/50', () => {
+    expect(defaultSplitPercent('zh-CN', 'ru-RU')).toBe(42);
+    expect(defaultSplitPercent('en-US', 'zh-CN')).toBe(58);
+    expect(defaultSplitPercent('en-US', 'de-DE')).toBe(50);
+    // CJK is a script family, not a region: Japanese and Korean sources behave like Chinese.
+    expect(defaultSplitPercent('ja-JP', 'en-US')).toBe(42);
+    expect(defaultSplitPercent('ko', 'fr-FR')).toBe(42);
+    // Same family (or an unknown side) stays balanced so no column gets an arbitrary bias.
+    expect(defaultSplitPercent('zh-CN', 'zh-TW')).toBe(50);
+    expect(defaultSplitPercent(null, 'zh-CN')).toBe(58);
+    expect(defaultSplitPercent(null, null)).toBe(50);
+  });
+
+  it('opens the compact sheet with a smart --review-split and one gutter per row', async () => {
+    const base = makeReview();
+    installFetch(
+      reviewHandler({
+        review: () => ({
+          ...base,
+          link: { ...base.link, sourceLang: 'zh-CN', targetLang: 'en-US' },
+        }),
+      }),
+    );
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+
+    const sheet = screen.getByTestId('review-sbs-sheet');
+    expect(sheet.style.getPropertyValue('--review-split')).toBe('42%');
+    expect(sheet.className).toContain('max-w-[1140px]');
+
+    const handle = screen.getByTestId('review-split-handle');
+    expect(handle.getAttribute('role')).toBe('separator');
+    expect(handle.getAttribute('aria-orientation')).toBe('vertical');
+    expect(handle.getAttribute('aria-valuenow')).toBe('42');
+
+    const row = screen.getByTestId('review-row-seg-inline');
+    expect(row.className).toContain('review-sbs-grid');
+    // Index, tag chip and change-kind pill live in the gutter instead of above the prose.
+    const gutter = within(row).getByTestId('review-gutter-seg-inline');
+    expect(within(gutter).getByTestId('review-row-index-seg-inline').textContent).toBe('#1');
+    expect(gutter.getAttribute('data-change-kind')).toBe('modified');
+    expect(within(gutter).getByText(translate('translation.changeKind.modified'))).toBeTruthy();
+
+    // Neither prose column stacks a metadata row: both start on the shared top baseline.
+    const sourceCell = within(row).getByTestId('review-source-seg-inline');
+    const targetCell = within(row).getByTestId('review-target-seg-inline');
+    expect(sourceCell.querySelector('.review-cell__meta')).toBeNull();
+    expect(targetCell.querySelector('.review-cell__meta')).toBeNull();
+    expect(sourceCell.querySelector('[dir]')?.textContent).toContain('widget');
+    expect(targetCell.querySelector('[dir]')?.getAttribute('dir')).toBe('ltr');
+  });
+
+  it('keeps the gutter to two compact lines when tag mode is on', async () => {
+    installFetch(reviewHandler());
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+
+    const select = screen.getByRole('combobox', {
+      name: translate('visual.tagModeGroupAria'),
+    }) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: 'tags' } });
+
+    const gutter = screen.getByTestId('review-gutter-seg-inline');
+    // `#n`, the dirty flag and the change-kind pill share ONE inline row; the tag chip is the only
+    // second line, so a one-line segment stays ~2 lines tall instead of 3 stacked rows.
+    expect(gutter.children).toHaveLength(2);
+    const head = gutter.firstElementChild as HTMLElement;
+    expect(head.className).toContain('items-center');
+    const index = within(head).getByTestId('review-row-index-seg-inline');
+    expect(index.textContent).toBe('#1');
+    expect(index.className).toContain('shrink-0');
+    expect(within(head).getByText(translate('translation.changeKind.modified'))).toBeTruthy();
+
+    const tag = within(gutter).getByTestId('review-tag-seg-inline');
+    expect(head.contains(tag)).toBe(false);
+    expect(tag.className).toContain('truncate');
+    expect(tag.className).toContain('max-w-full');
+  });
+
+  it('drops the row actions into flow while the segment editor is open', async () => {
+    installFetch(reviewHandler());
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+
+    // Idle rows float the cluster in the top-right corner, over the prose.
+    const idleActions = screen.getByTestId('review-refine-seg-inline')
+      .parentElement as HTMLElement;
+    expect(idleActions.className).toContain('absolute');
+    expect(idleActions.className).toContain('border-slate-200/80');
+
+    fireEvent.click(screen.getByTestId('review-target-seg-inline'));
+    const row = screen.getByTestId('review-row-seg-inline');
+    expect(row.getAttribute('data-editing')).toBe('true');
+
+    // Editing hands the top-right corner to `SegmentEditorPanel`'s own rich-text / XML toggle, so
+    // the cluster must stop floating and sit in flow above the editor instead of covering it.
+    const editingActions = within(row).getByTestId('review-refine-seg-inline')
+      .parentElement as HTMLElement;
+    expect(editingActions.className).toContain('mb-1');
+    expect(editingActions.className).toContain('justify-end');
+    expect(editingActions.className).not.toContain('absolute');
+    expect(within(row).getByTestId('review-refine-seg-inline')).toBeTruthy();
+  });
+
+  it('applies a stored split only until the divider is double-clicked', async () => {
+    window.localStorage.setItem('ditaeditor.review.split', '66');
+    installFetch(reviewHandler());
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+
+    const sheet = screen.getByTestId('review-sbs-sheet');
+    expect(sheet.style.getPropertyValue('--review-split')).toBe('66%');
+
+    // Double-click forgets the override and re-derives from the pair (en-US → zh-CN = 58%).
+    fireEvent.doubleClick(screen.getByTestId('review-split-handle'));
+    expect(sheet.style.getPropertyValue('--review-split')).toBe('58%');
+    expect(window.localStorage.getItem('ditaeditor.review.split')).toBeNull();
+  });
+
+  it('persists a dragged split and clamps it to the 30–70% band', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('1024'),
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }));
+    installFetch(reviewHandler());
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+
+    const sheet = screen.getByTestId('review-sbs-sheet') as HTMLElement;
+    sheet.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        width: 1140,
+        height: 800,
+        right: 1140,
+        bottom: 800,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    const handle = screen.getByTestId('review-split-handle');
+
+    // 92px gutter + 60% of the sheet → a 60% source track.
+    fireEvent.pointerDown(handle, { pointerId: 1, clientX: 92 + 684 });
+    expect(sheet.style.getPropertyValue('--review-split')).toBe('60%');
+    expect(window.localStorage.getItem('ditaeditor.review.split')).toBe('60');
+
+    // Dragging past the edge must never let one language collapse to nothing.
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 92 + 1130 });
+    expect(sheet.style.getPropertyValue('--review-split')).toBe('70%');
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+  });
+});
+
+/* -------------------------------------------------------------------------- */
 /* 5. Page: navigation, filters and guards                                     */
 /* -------------------------------------------------------------------------- */
 
@@ -983,7 +1182,10 @@ describe('BilingualReviewPage navigation', () => {
     renderReview();
     await screen.findByTestId('bilingual-review-page');
 
-    expect(screen.getByTestId('review-file-switcher').textContent).toContain('1 / 3');
+    // Single-row header, so file navigation lives in the left queue; jsdom's 1024px viewport
+    // starts it collapsed.
+    fireEvent.click(screen.getByTestId('review-expand-queue'));
+    expect(screen.getByTestId('review-queue-progress').textContent).toContain('1 / 3');
     expect((screen.getByTestId('review-prev-item') as HTMLButtonElement).disabled).toBe(true);
 
     fireEvent.click(screen.getByTestId('review-next-item'));
@@ -993,7 +1195,7 @@ describe('BilingualReviewPage navigation', () => {
     await waitFor(() =>
       expect(window.location.pathname).toContain('/translation/review/item-2'),
     );
-    expect(screen.getByTestId('review-file-switcher').textContent).toContain('2 / 3');
+    expect(screen.getByTestId('review-queue-progress').textContent).toContain('2 / 3');
 
     fireEvent.click(screen.getByTestId('review-prev-item'));
     await waitFor(() =>
@@ -1006,15 +1208,16 @@ describe('BilingualReviewPage navigation', () => {
     renderReview();
     await screen.findByTestId('bilingual-review-page');
 
-    fireEvent.click(screen.getByTestId('review-file-switcher'));
-    expect(screen.getByTestId('review-file-option-item-1')).toBeTruthy();
-    expect(screen.getByTestId('review-file-option-item-3')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('review-expand-queue'));
+    expect(screen.getByTestId('review-queue-item-item-1')).toBeTruthy();
+    expect(screen.getByTestId('review-queue-item-item-3')).toBeTruthy();
 
-    fireEvent.click(screen.getByTestId('review-pending-only'));
-    expect(screen.getByTestId('review-file-option-item-1')).toBeTruthy();
-    expect(screen.queryByTestId('review-file-option-item-3')).toBeNull();
+    // `pending` drops the already checked-in appendix, and `prev`/`next` follow the same list.
+    fireEvent.click(screen.getByTestId('review-queue-filter-pending'));
+    expect(screen.getByTestId('review-queue-item-item-1')).toBeTruthy();
+    expect(screen.queryByTestId('review-queue-item-item-3')).toBeNull();
 
-    fireEvent.click(screen.getByTestId('review-file-option-item-2'));
+    fireEvent.click(screen.getByTestId('review-queue-item-item-2'));
     await waitFor(() =>
       expect(window.location.pathname).toContain('/translation/review/item-2'),
     );
@@ -1031,6 +1234,7 @@ describe('BilingualReviewPage navigation', () => {
     );
     renderReview();
     await screen.findByTestId('bilingual-review-page');
+    fireEvent.click(screen.getByTestId('review-expand-queue'));
 
     const raw = await rawSegmentXml('seg-inline');
     fireEvent.change(raw, { target: { value: `${INLINE_TARGET_INNER}已更新` } });
@@ -1237,6 +1441,8 @@ describe('BilingualReviewPage apply, check-in & filters', () => {
     await waitFor(() =>
       expect(screen.getByTestId('review-checkin').textContent).toContain('abc1234'),
     );
+    // The hash also lands in the header pill — once, next to the status badge.
+    expect(screen.getByTestId('review-checked-in-pill').textContent).toContain('abc1234');
     expect(screen.queryByTestId('review-checkin-confirm')).toBeNull();
   });
 
@@ -1589,10 +1795,12 @@ describe('BilingualReviewPage inspector — Phase 16 gates', () => {
     updatedAt: '2026-01-05T00:00:00.000Z',
   };
 
-  function openInspector(): void {
+  /** Phase 22 splits the panel into tabs; the gate cards all live behind `quality`. */
+  function openInspector(tab: 'quality' | 'glossary' | 'info' = 'quality'): void {
     if (!screen.queryByTestId('review-inspector')) {
       fireEvent.click(screen.getByTestId('review-toggle-inspector'));
     }
+    fireEvent.click(screen.getByTestId(`review-inspector-tab-${tab}`));
   }
 
   it('labels an inherited reviewer model and marks both reports stale', async () => {
@@ -1670,6 +1878,14 @@ describe('BilingualReviewPage reviewer assignment and unsaved guard', () => {
     return { currentUser: USER, users: [USER, REVIEWER] };
   }
 
+  /** Reviewer assignment lives in the inspector's `info` tab; a matched glossary opens it first. */
+  function openInspectorInfo(): void {
+    if (!screen.queryByTestId('review-inspector')) {
+      fireEvent.click(screen.getByTestId('review-toggle-inspector'));
+    }
+    fireEvent.click(screen.getByTestId('review-inspector-tab-info'));
+  }
+
   /** Adds `/api/identity` with a second user and the queue-style assign endpoint. */
   function assignHandler(): FetchHandler {
     const base = reviewHandler();
@@ -1683,12 +1899,13 @@ describe('BilingualReviewPage reviewer assignment and unsaved guard', () => {
     };
   }
 
-  it('assigns the reviewer from the header and patches the open review item', async () => {
+  it('assigns the reviewer from the inspector and patches the open review item', async () => {
     const identity = identityWithReviewer();
     useGitStore.setState({ identity, currentUser: USER });
     const calls = installFetch(assignHandler());
     renderReview();
     await screen.findByTestId('bilingual-review-page');
+    openInspectorInfo();
 
     const select = (await screen.findByTestId('review-assign-reviewer')) as HTMLSelectElement;
     expect(select.value).toBe('');
@@ -1741,6 +1958,7 @@ describe('BilingualReviewPage reviewer assignment and unsaved guard', () => {
     );
     renderReview();
     await screen.findByTestId('bilingual-review-page');
+    openInspectorInfo();
 
     const badge = screen.getByTestId('review-assign-reviewer');
     expect(badge.tagName).toBe('SPAN');
@@ -1784,5 +2002,804 @@ describe('BilingualReviewPage reviewer assignment and unsaved guard', () => {
     expect(
       removeSpy.mock.calls.filter(([type]) => type === 'beforeunload').length,
     ).toBeGreaterThan(0);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* 9. Phase 21 — immersive visual reading parity                               */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * A complete DITA concept: real `<title>`/`<shortdesc>`/`<prolog>`, inline content with a `keyref`,
+ * a block `<image>`, a `<note>`, `<steps>`, a CALS table with two rows, a `<dl>`, a `<codeblock>`.
+ * Every structural path below must exist in `indexPmStructuralPaths()`, otherwise the paper degrades
+ * to the tagless outline (that gate is what the fallback tests below assert).
+ */
+const VISUAL_TABLE_EN = `<table>
+      <tgroup cols="2">
+        <colspec colname="c1"/>
+        <colspec colname="c2"/>
+        <tbody>
+          <row><entry>Port</entry><entry>8080</entry></row>
+          <row><entry>Protocol</entry><entry>HTTPS</entry></row>
+        </tbody>
+      </tgroup>
+    </table>`;
+const VISUAL_TABLE_ZH = `<table>
+      <tgroup cols="2">
+        <colspec colname="c1"/>
+        <colspec colname="c2"/>
+        <tbody>
+          <row><entry>端口</entry><entry>8080</entry></row>
+          <row><entry>协议</entry><entry>HTTPS</entry></row>
+        </tbody>
+      </tgroup>
+    </table>`;
+const VISUAL_IMAGE_EN = '<image href="images/gateway.png" placement="break"><alt>Gateway panel</alt></image>';
+const VISUAL_IMAGE_ZH = '<image href="images/gateway.png" placement="break"><alt>网关面板</alt></image>';
+
+const VISUAL_SOURCE_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="gateway-setup" xml:lang="en-US">
+  <title>Gateway setup</title>
+  <shortdesc>Three steps to configure the gateway.</shortdesc>
+  <conbody>
+    ${INLINE_SOURCE}
+    ${VISUAL_IMAGE_EN}
+    <note type="tip"><p>Stop the service first.</p></note>
+    <steps>
+      <step><cmd>Stop the gateway.</cmd></step>
+      <step><cmd>Start the gateway.</cmd></step>
+    </steps>
+    ${VISUAL_TABLE_EN}
+    <dl><dlentry><dt>Gateway</dt><dd>The API entry point.</dd></dlentry></dl>
+    <codeblock>ditaeditor gateway --start</codeblock>
+    <p id="p-2">Restart the service.</p>
+  </conbody>
+</concept>`;
+
+const VISUAL_TARGET_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="gateway-setup" xml:lang="zh-CN">
+  <title>网关设置</title>
+  <shortdesc>配置网关的三个步骤。</shortdesc>
+  <prolog>
+    <author>林知远</author>
+  </prolog>
+  <conbody>
+    <p id="p-1">使用 <b>小组件</b>，参见 <xref href="../references/publish-themes.dita" scope="local" format="dita">主题</xref>，<keyword keyref="prod_name"/>。</p>
+    ${VISUAL_IMAGE_ZH}
+    <note type="tip"><p>先停服务。</p></note>
+    <steps>
+      <step><cmd>停止网关。</cmd></step>
+      <step><cmd>启动网关。</cmd></step>
+    </steps>
+    ${VISUAL_TABLE_ZH}
+    <dl><dlentry><dt>网关</dt><dd>API 入口。</dd></dlentry></dl>
+    <codeblock>ditaeditor gateway --start</codeblock>
+    <p id="p-2">重启服务。</p>
+  </conbody>
+</concept>`;
+
+function visualSegment(
+  segmentId: string,
+  elementTag: string,
+  structuralPath: string,
+  sourceXml: string,
+  targetXml: string,
+  changeKind = 'unchanged',
+): TranslationSegmentReviewView {
+  return {
+    ...inlineSegment(),
+    segmentId,
+    elementTag,
+    elementId: null,
+    structuralPath,
+    changeKind,
+    protected: false,
+    protectedReason: null,
+    currSourceXml: sourceXml,
+    sourceText: fragmentToPlainText(sourceXml),
+    prevSourceText: null,
+    prevTargetText: null,
+    proposedTargetXml: targetXml,
+    proposedTargetText: fragmentToPlainText(targetXml),
+    glossaryHits: [],
+    qaIssues: [],
+  };
+}
+
+function visualSegments(): TranslationSegmentReviewView[] {
+  return [
+    visualSegment('seg-title', 'title', '/concept[0]/title[0]', '<title>Gateway setup</title>', '<title>网关设置</title>'),
+    visualSegment(
+      'seg-shortdesc',
+      'shortdesc',
+      '/concept[0]/shortdesc[0]',
+      '<shortdesc>Three steps to configure the gateway.</shortdesc>',
+      '<shortdesc>配置网关的三个步骤。</shortdesc>',
+    ),
+    visualSegment('seg-body', 'p', '/concept[0]/conbody[0]/p[0]', INLINE_SOURCE, `<p id="p-1">${INLINE_TARGET_INNER}</p>`, 'modified'),
+    visualSegment('seg-image', 'image', '/concept[0]/conbody[0]/image[0]', VISUAL_IMAGE_EN, VISUAL_IMAGE_ZH),
+    visualSegment(
+      'seg-note',
+      'note',
+      '/concept[0]/conbody[0]/note[0]',
+      '<note type="tip"><p>Stop the service first.</p></note>',
+      '<note type="tip"><p>先停服务。</p></note>',
+    ),
+    visualSegment(
+      'seg-step-1',
+      'cmd',
+      '/concept[0]/conbody[0]/steps[0]/step[0]/cmd[0]',
+      '<cmd>Stop the gateway.</cmd>',
+      '<cmd>停止网关。</cmd>',
+      'modified',
+    ),
+    visualSegment(
+      'seg-step-2',
+      'cmd',
+      '/concept[0]/conbody[0]/steps[0]/step[1]/cmd[0]',
+      '<cmd>Start the gateway.</cmd>',
+      '<cmd>启动网关。</cmd>',
+    ),
+    visualSegment('seg-table', 'table', '/concept[0]/conbody[0]/table[0]', VISUAL_TABLE_EN, VISUAL_TABLE_ZH),
+    visualSegment(
+      'seg-dl',
+      'dl',
+      '/concept[0]/conbody[0]/dl[0]',
+      '<dl><dlentry><dt>Gateway</dt><dd>The API entry point.</dd></dlentry></dl>',
+      '<dl><dlentry><dt>网关</dt><dd>API 入口。</dd></dlentry></dl>',
+    ),
+    visualSegment(
+      'seg-code',
+      'codeblock',
+      '/concept[0]/conbody[0]/codeblock[0]',
+      '<codeblock>ditaeditor gateway --start</codeblock>',
+      '<codeblock>ditaeditor gateway --start</codeblock>',
+    ),
+    visualSegment(
+      'seg-tail',
+      'p',
+      '/concept[0]/conbody[0]/p[1]',
+      '<p id="p-2">Restart the service.</p>',
+      '<p id="p-2">重启服务。</p>',
+    ),
+  ];
+}
+
+function visualReview(
+  overrides: Partial<TranslationReviewPayload> = {},
+): TranslationReviewPayload {
+  const base = makeReview();
+  return {
+    ...base,
+    sourceXml: VISUAL_SOURCE_XML,
+    targetBaselineXml: VISUAL_TARGET_XML,
+    proposedXml: VISUAL_TARGET_XML,
+    segments: visualSegments(),
+    ...overrides,
+  };
+}
+
+const RESOLVED_PROD_NAME = {
+  keyref: 'prod_name',
+  keyName: 'prod_name',
+  status: 'resolved' as const,
+  resolvedText: 'DITAEditor',
+  definition: {
+    key: 'prod_name',
+    qualifiedKey: 'prod_name',
+    sourceMapPath: 'maps/root.ditamap',
+    elementPath: [1],
+    tagName: 'keyword',
+    line: 12,
+    column: 4,
+    isExternal: false,
+  },
+};
+
+/** Serves the review payload plus the Phase 21 semantic overlay (`autoRootMap` request). */
+function visualHandler(options: {
+  review?: () => TranslationReviewPayload;
+  keyrefs?: Record<string, unknown>;
+} = {}): FetchHandler {
+  const base = reviewHandler({ review: options.review ?? (() => visualReview()) });
+  return (call) => {
+    if (call.path === '/api/semantics/resolve-document') {
+      const body = (call.body ?? {}) as { filePath?: string };
+      return json({
+        filePath: body.filePath ?? TARGET_PATH,
+        rootMapPath: null,
+        keyrefs: options.keyrefs ?? {},
+        conrefs: {},
+        diagnostics: [],
+      });
+    }
+    return base(call);
+  };
+}
+
+function readingPaper(): HTMLElement {
+  return screen.getByTestId('review-reading-paper');
+}
+
+describe('Phase 21 — immersive visual reading', () => {
+  beforeEach(() => {
+    /*
+     * Every test here simulates the *live reload* of a review route: the workspace has not booted,
+     * so the editor store still reports `memory` with no in-memory assets. The reading paper must
+     * resolve assets through `/api/assets/resolve` regardless (that was the image bug).
+     */
+    useEditorStore.setState({ workspaceMode: 'memory', memoryAssets: {} });
+  });
+
+  it('renders the whole topic as a tagless paper with real DITA structures', async () => {
+    installFetch(visualHandler());
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+    fireEvent.click(screen.getByTestId('review-view-hoverReading'));
+
+    const paper = await screen.findByTestId('review-reading-paper');
+    expect(paper.classList.contains('dita-paper')).toBe(true);
+    expect(paper.classList.contains('dita-tag-mode-none')).toBe(true);
+    expect(paper.classList.contains('review-reading-paper')).toBe(true);
+    expect(paper.querySelector('.dita-prosemirror-doc')).not.toBeNull();
+    expect(paper.getAttribute('dir')).toBe('ltr');
+    expect(paper.getAttribute('lang')).toBe('zh-CN');
+
+    // Title, shortdesc, inline content resolution targets, image, note, steps, table, dl, code.
+    expect(paper.querySelector('h1')?.textContent).toBe('网关设置');
+    expect(paper.textContent).toContain('配置网关的三个步骤。');
+    expect(paper.querySelector('img')?.getAttribute('src')).toContain('gateway.png');
+    expect(paper.querySelector('.dita-nv-note')?.textContent).toContain('先停服务');
+    expect(paper.querySelectorAll('ol > li')).toHaveLength(2);
+    expect(paper.querySelector('ol > li p')?.textContent).toBe('停止网关。');
+    expect(paper.querySelectorAll('table td')).toHaveLength(4);
+    expect(paper.querySelector('table td')?.textContent).toBe('端口');
+    expect(paper.querySelector('dl dt')?.textContent).toBe('网关');
+    expect(paper.querySelector('pre')?.textContent).toContain('ditaeditor gateway --start');
+    // `<prolog>` keeps its collapsed header instead of leaking metadata into the prose.
+    expect(paper.querySelector('.dita-nv-prolog-header')).not.toBeNull();
+    // The `<keyword keyref>` renders as an inline node view; with no overlay it never claims to be
+    // resolved (that badge only appears once `/api/semantics/resolve-document` answers).
+    expect(paper.querySelector('.dita-nv-keyword')).not.toBeNull();
+    expect(paper.querySelector('[data-keyref-status]')).toBeNull();
+
+    // Every segment is a decorated document node, so QA jumps and Alt+↑/↓ still land on it.
+    const decorated = paper.querySelectorAll('.review-doc-seg');
+    expect(decorated).toHaveLength(11);
+    const titleNode = paper.querySelector('[data-testid="review-row-seg-title"]');
+    expect(titleNode?.getAttribute('data-review-segment-id')).toBe('seg-title');
+    expect(titleNode?.getAttribute('data-change-kind')).toBe('unchanged');
+    expect(paper.querySelector('[data-testid="review-row-seg-body"]')?.getAttribute('data-change-kind')).toBe('modified');
+  });
+
+  it('resolves images through the API after a direct reload, then falls back to the source manual', async () => {
+    // Direct load / refresh of `/manuals/:id/translation/review/:reviewId`: no workspace boot, so
+    // `workspaceMode` is still `memory` and `memoryAssets` is empty. That used to yield `null` for
+    // every asset and left the naked `IMG · …` chip with no `<img>`.
+    expect(useEditorStore.getState().workspaceMode).toBe('memory');
+    installFetch(visualHandler());
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+    fireEvent.click(screen.getByTestId('review-view-hoverReading'));
+
+    const paper = await screen.findByTestId('review-reading-paper');
+    const img = paper.querySelector('img') as HTMLImageElement;
+    expect(img).not.toBeNull();
+    expect(img.getAttribute('src')).toContain('/api/assets/resolve?');
+    // The target manual owns the paper, so its draft-overlay asset scope is asked first.
+    expect(img.getAttribute('src')).toContain('manualId=manual-zh');
+    expect(img.getAttribute('src')).toContain('branch=main');
+
+    fireEvent.error(img);
+    // One fallback: the source manual still has the committed image.
+    expect(img.getAttribute('src')).toContain('manualId=manual-src');
+
+    fireEvent.load(img);
+    expect(img.closest('.dita-nv-image-block')?.classList.contains('dita-nv-image-loaded')).toBe(true);
+
+    // A second failure must not loop: the paper shows the missing-image chip instead.
+    fireEvent.error(img);
+    expect(paper.querySelectorAll('img')).toHaveLength(0);
+
+    // Flipping the primary side re-points the reused `<image>` node view at the source manual's
+    // committed assets, still through the API (no stale target URL survives the switch).
+    fireEvent.click(screen.getByTestId('review-primary-source'));
+    await waitFor(() => {
+      const sourceImg = readingPaper().querySelector('img');
+      expect(sourceImg).not.toBeNull();
+      expect(sourceImg?.getAttribute('src')).toContain('manualId=manual-src');
+    });
+  });
+
+  it('resolves the semantic overlay with the reviewed manual scope and renders keyref text', async () => {
+    const calls = installFetch(
+      visualHandler({ keyrefs: { prod_name: RESOLVED_PROD_NAME } }),
+    );
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+    fireEvent.click(screen.getByTestId('review-view-hoverReading'));
+
+    const paper = await screen.findByTestId('review-reading-paper');
+    await waitFor(() => {
+      const badge = paper.querySelector('[data-keyref-status="resolved"]');
+      expect(badge).not.toBeNull();
+      expect(badge?.textContent).toContain('DITAEditor');
+    });
+
+    const semanticCall = calls.find((call) => call.path === '/api/semantics/resolve-document');
+    expect(semanticCall).toBeTruthy();
+    expect(semanticCall?.body).toMatchObject({
+      filePath: TARGET_PATH,
+      rootMapPath: null,
+      autoRootMap: true,
+    });
+    // The target manual is asked with its own scope, never the caller's active branch.
+    expect(semanticCall?.headers['x-dita-manual-id']).toBe('manual-zh');
+    expect(semanticCall?.headers['x-dita-branch']).toBe('main');
+
+    // Flipping the primary side re-resolves against the source manual.
+    fireEvent.click(screen.getByTestId('review-primary-source'));
+    await waitFor(() => {
+      const scoped = calls.filter(
+        (call) =>
+          call.path === '/api/semantics/resolve-document' &&
+          call.headers['x-dita-manual-id'] === 'manual-src',
+      );
+      expect(scoped.length).toBeGreaterThan(0);
+    });
+  });
+
+  it('keeps the document intact under a filter and only dims non-matching blocks', async () => {
+    installFetch(visualHandler());
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+    fireEvent.click(screen.getByTestId('review-view-hoverReading'));
+
+    const paper = await screen.findByTestId('review-reading-paper');
+    expect(paper.querySelectorAll('[data-review-dimmed="true"]')).toHaveLength(0);
+
+    fireEvent.click(screen.getByTestId('review-filter-changed'));
+    const titleNode = paper.querySelector('[data-testid="review-row-seg-title"]');
+    const bodyNode = paper.querySelector('[data-testid="review-row-seg-body"]');
+    expect(titleNode?.getAttribute('data-review-dimmed')).toBe('true');
+    expect(bodyNode?.getAttribute('data-review-dimmed')).toBe('false');
+    // Non-destructive: the heading is still on the paper (Q5), just faded.
+    expect(paper.querySelector('h1')?.textContent).toBe('网关设置');
+    expect(screen.queryByTestId('review-filter-empty')).toBeNull();
+
+    // The QA filter keeps the paper too, whatever it matches: the reviewer never loses context.
+    fireEvent.click(screen.getByTestId('review-filter-qa'));
+    await waitFor(() => expect(screen.queryByTestId('review-reading-paper')).not.toBeNull());
+    expect(readingPaper().querySelector('h1')?.textContent).toBe('网关设置');
+
+    // Nothing is edited yet, so the "edited" filter honestly reports an empty set — with the whole
+    // dimmed paper still on screen and a compact banner instead of an empty-state page.
+    fireEvent.click(screen.getByTestId('review-filter-edited'));
+    expect(await screen.findByTestId('review-filter-empty')).toBeTruthy();
+    expect(readingPaper().querySelector('h1')?.textContent).toBe('网关设置');
+    expect(readingPaper().querySelectorAll('[data-review-dimmed="true"]').length).toBe(11);
+  });
+
+  it('anchors the hover card, opens a pinned editor popover and re-renders the paper live', async () => {
+    installFetch(visualHandler());
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+    fireEvent.click(screen.getByTestId('review-view-hoverReading'));
+
+    const paper = await screen.findByTestId('review-reading-paper');
+    const row = paper.querySelector('[data-testid="review-row-seg-body"]') as HTMLElement;
+    expect(row).not.toBeNull();
+
+    fireEvent.mouseMove(row);
+    const card = await screen.findByTestId('review-hover-card-seg-body');
+    expect(card.className).toContain('review-hover-card--anchored');
+    expect(card.textContent).toContain('widget');
+    expect(row.getAttribute('data-review-hovered')).toBe('true');
+
+    fireEvent.mouseLeave(paper);
+    await waitFor(() => expect(screen.queryByTestId('review-hover-card-seg-body')).toBeNull());
+
+    fireEvent.click(row);
+    const popover = await screen.findByTestId('review-edit-popover-seg-body');
+    expect(popover.getAttribute('dir')).toBe('ltr');
+    expect(within(popover).getByTestId('review-source-seg-body').textContent).toContain('widget');
+    expect(row.getAttribute('data-review-pinned')).toBe('true');
+
+    // Raw XML editing inside the popover feeds the same drafts the paper is assembled from.
+    fireEvent.click(within(popover).getByTestId('review-xml-toggle-seg-body'));
+    const raw = await screen.findByTestId('review-segment-xml-seg-body');
+    fireEvent.change(raw, { target: { value: '改过的正文。' } });
+
+    await waitFor(() => expect(readingPaper().textContent).toContain('改过的正文。'));
+    // The dirty block gains its edge marker (Q7) and the popover survives the re-render.
+    expect(
+      readingPaper().querySelector('[data-testid="review-row-seg-body"]')?.getAttribute('data-review-dirty'),
+    ).toBe('true');
+    expect(screen.getByTestId('review-edit-popover-seg-body')).toBeTruthy();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('review-edit-popover-seg-body')).toBeNull());
+    expect(
+      readingPaper().querySelector('[data-testid="review-row-seg-body"]')?.getAttribute('data-review-pinned'),
+    ).toBe('false');
+
+    // Outside clicks close it too.
+    fireEvent.click(readingPaper().querySelector('[data-testid="review-row-seg-body"]') as HTMLElement);
+    expect(await screen.findByTestId('review-edit-popover-seg-body')).toBeTruthy();
+    fireEvent.mouseDown(document.body);
+    await waitFor(() => expect(screen.queryByTestId('review-edit-popover-seg-body')).toBeNull());
+  });
+
+  it('mirrors the paper for an RTL target while the edit popover stays LTR', async () => {
+    installFetch(
+      visualHandler({
+        review: () => visualReview({ link: { ...makeReview().link, targetLang: 'ar-SA' } }),
+      }),
+    );
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+    fireEvent.click(screen.getByTestId('review-view-hoverReading'));
+
+    const paper = await screen.findByTestId('review-reading-paper');
+    expect(paper.getAttribute('dir')).toBe('rtl');
+    expect(paper.getAttribute('lang')).toBe('ar-SA');
+
+    const row = paper.querySelector('[data-testid="review-row-seg-body"]') as HTMLElement;
+    fireEvent.click(row);
+    const popover = await screen.findByTestId('review-edit-popover-seg-body');
+    expect(popover.getAttribute('dir')).toBe('ltr');
+    // The counterpart text keeps its own direction inside the LTR chrome.
+    expect(
+      within(popover).getByTestId('review-source-seg-body').getAttribute('dir'),
+    ).toBe('ltr');
+  });
+
+  it('falls back to the tagless outline for maps and for XML that cannot render', async () => {
+    installFetch(
+      visualHandler({
+        review: () =>
+          visualReview({
+            sourcePath: 'maps/gateway.ditamap',
+            targetPath: 'maps/gateway.ditamap',
+          }),
+      }),
+    );
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+    fireEvent.click(screen.getByTestId('review-view-hoverReading'));
+
+    await waitFor(() =>
+      expect(screen.queryByTestId('review-reading-canvas')).toBeNull(),
+    );
+    const reading = document.querySelector('.review-reading') as HTMLElement;
+    expect(reading.getAttribute('data-tag-mode')).toBe('none');
+    expect(reading.getAttribute('data-document-fallback')).toBe('map-file');
+    expect(screen.getByTestId('review-hover-view')).toBeTruthy();
+  });
+
+  it('falls back for malformed target XML but keeps the segment outline reviewable', async () => {
+    installFetch(
+      visualHandler({
+        review: () =>
+          visualReview({
+            proposedXml: '<p id="p-1">使用小组件</p><p>未闭合',
+          }),
+      }),
+    );
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+    fireEvent.click(screen.getByTestId('review-view-hoverReading'));
+
+    await waitFor(() => expect(screen.queryByTestId('review-reading-canvas')).toBeNull());
+    const reading = document.querySelector('.review-reading') as HTMLElement;
+    expect(reading.getAttribute('data-document-fallback')).toBe('malformed-xml');
+    // Q2 also holds for the outline fallback: no tag switch, no gutter chip.
+    expect(screen.queryByRole('combobox', { name: translate('visual.tagModeGroupAria') })).toBeNull();
+    expect(reading.querySelectorAll('.review-tag')).toHaveLength(0);
+  });
+});
+
+/**
+ * Phase 22 aligned the review shell with the rest of the workbench: a single-row header, a
+ * collapsible queue, a three-tab inspector, the shared filter bar and a `BreadcrumbBar`-style
+ * status strip. These tests pin the new affordances that no Phase 16/21 suite touched.
+ */
+describe('BilingualReviewPage — Phase 22 shell', () => {
+  it('mirrors the selected segment in the structural status bar', async () => {
+    installFetch(reviewHandler());
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+
+    expect(screen.getByTestId('review-segment-progress').textContent).toBe(
+      translate('translation.review.segmentProgress', { visible: 3, total: 3 }),
+    );
+    expect(screen.getByTestId('review-lossless').textContent).toContain(
+      translate('translation.review.lossless'),
+    );
+
+    fireEvent.click(screen.getByTestId('review-source-seg-inline'));
+    const crumbs = screen.getByTestId('review-structural-breadcrumb');
+    expect(crumbs.textContent).toContain('concept');
+    expect(crumbs.textContent).toContain('conbody');
+    // the leaf crumb keeps the element name the QA report uses (index suffix dropped)
+    expect(crumbs.textContent).toContain('p');
+    expect(screen.getByTestId('review-segment-label').textContent).toBe('<p>');
+  });
+
+  it('collapses the queue by default and filters it by pending status', async () => {
+    installFetch(reviewHandler());
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+
+    // jsdom's 1024px viewport is below the 1280px auto-open threshold
+    expect(screen.queryByTestId('review-queue-sidebar')).toBeNull();
+    fireEvent.click(screen.getByTestId('review-expand-queue'));
+    const queue = await screen.findByTestId('review-queue-sidebar');
+    expect(within(queue).getByTestId('review-queue-count').textContent).toContain('3');
+
+    fireEvent.click(within(queue).getByTestId('review-queue-filter-pending'));
+    // item-3 is checked in, so the pending filter drops it from the list
+    expect(within(queue).queryByTestId('review-queue-item-item-3')).toBeNull();
+    expect(within(queue).getByTestId('review-queue-item-item-2')).toBeTruthy();
+
+    fireEvent.click(within(queue).getByTestId('review-queue-filter-mine'));
+    // no sibling carries a reviewerId in this fixture
+    expect(within(queue).getByTestId('review-queue-empty')).toBeTruthy();
+  });
+
+  it('opens the inspector on the tab the quality gate points at', async () => {
+    installFetch(reviewHandler());
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+
+    const pill = await screen.findByTestId('review-quality-pill');
+    expect(pill.getAttribute('data-state')).toBe('pass');
+    // the fixture carries one glossary hit, so the inspector opens itself on that tab
+    expect((await screen.findByTestId('review-inspector')).getAttribute('data-tab')).toBe(
+      'glossary',
+    );
+    fireEvent.click(screen.getByTestId('review-inspector-close'));
+    expect(screen.queryByTestId('review-inspector')).toBeNull();
+
+    fireEvent.click(pill);
+    expect((await screen.findByTestId('review-inspector')).getAttribute('data-tab')).toBe(
+      'quality',
+    );
+    // the compact gate summaries replace the old long stack of cards
+    expect(screen.getByTestId('review-quality-summary-qa').getAttribute('data-tone')).toBe('ok');
+    expect(screen.getByTestId('review-quality-summary-ai').getAttribute('data-tone')).toBe(
+      'muted',
+    );
+
+    fireEvent.click(screen.getByTestId('review-inspector-tab-glossary'));
+    expect(screen.getByTestId('review-inspector').getAttribute('data-tab')).toBe('glossary');
+    expect(screen.getByTestId('review-glossary-hits').textContent).toContain('网关');
+  });
+
+  it('prefills the check-in dialog and offers to advance to the next pending item', async () => {
+    installFetch(reviewHandler());
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+
+    fireEvent.click(screen.getByTestId('review-checkin'));
+    const dialog = await screen.findByTestId('review-checkin-dialog');
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect((within(dialog).getByLabelText(
+      translate('translation.review.checkinMessage'),
+    ) as HTMLInputElement).value).toBe('chore(i18n): review gateway-setup.dita');
+    // item-2 is still pending, so the "go to the next item" box starts ticked
+    expect(
+      (within(dialog).getByTestId('review-checkin-auto-next') as HTMLInputElement).checked,
+    ).toBe(true);
+
+    fireEvent.click(within(dialog).getByTestId('review-checkin-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('review-checkin-dialog')).toBeNull());
+  });
+
+  /** Minimal reviewer report — the gate aggregation is what these tests pin, not the report body. */
+  function aiReport(overrides: Partial<TranslationAiReviewReport> = {}): TranslationAiReviewReport {
+    return {
+      verdict: 'revise',
+      model: 'claude-sonnet-reviewer',
+      isDedicatedModel: true,
+      summary: 'The approved term is missing.',
+      reviewRounds: 1,
+      qaRepairRounds: 0,
+      repairedSegments: 0,
+      initialQaErrors: 0,
+      remainingQaErrors: 0,
+      issues: [],
+      ...overrides,
+    };
+  }
+
+  function strictReport(
+    overrides: Partial<TranslationDitaOtItemReport> = {},
+  ): TranslationDitaOtItemReport {
+    return {
+      status: 'failed',
+      repaired: false,
+      repairAttempts: 1,
+      errorCount: 1,
+      warningCount: 0,
+      diagnostics: [
+        {
+          severity: 'error',
+          code: 'DITAOT001',
+          message: 'Element "ph" not allowed here.',
+          filePath: TARGET_PATH,
+          line: 12,
+          column: 5,
+        },
+      ],
+      updatedAt: '2026-01-05T00:00:00.000Z',
+      ...overrides,
+    };
+  }
+
+  it('turns the quality gate red when live QA is clean but DITA-OT failed', async () => {
+    installFetch(reviewHandler({ review: () => makeReview({ ditaOtReport: strictReport() }) }));
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+
+    // the fixture's live QA really is clean: the gate may not read green anyway
+    await waitFor(() => expect(screen.getByTestId('review-qa-errors').textContent).toContain('0'));
+    const pill = screen.getByTestId('review-quality-pill');
+    expect(pill.getAttribute('data-state')).toBe('error');
+    expect(pill.textContent).toContain(
+      translate('translation.review.qualityGateDitaOtFailed'),
+    );
+    expect(pill.textContent).not.toContain(translate('translation.review.qualityGateClean'));
+    // the inspector tab badge and the collapsed-toggle dot agree with the pill
+    expect(screen.getByTestId('review-inspector-quality-badge').getAttribute('data-tone')).toBe(
+      'error',
+    );
+  });
+
+  it('turns the quality gate amber (or red) from the AI verdict alone', async () => {
+    installFetch(
+      reviewHandler({ review: () => makeReview({ aiReview: aiReport({ verdict: 'revise' }) }) }),
+    );
+    const first = renderReview();
+    await screen.findByTestId('bilingual-review-page');
+    const amber = screen.getByTestId('review-quality-pill');
+    expect(amber.getAttribute('data-state')).toBe('warn');
+    expect(amber.textContent).toContain(translate('translation.review.qualityGateAiRevise'));
+    first.unmount();
+    cleanup();
+
+    installFetch(
+      reviewHandler({ review: () => makeReview({ aiReview: aiReport({ verdict: 'error' }) }) }),
+    );
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+    const rose = screen.getByTestId('review-quality-pill');
+    expect(rose.getAttribute('data-state')).toBe('error');
+    expect(rose.textContent).toContain(translate('translation.review.qualityGateAiError'));
+  });
+
+  it('keeps the target editor and next-file CTAs on an applied draft', async () => {
+    installFetch(
+      reviewHandler({
+        review: () => makeReview({ item: makeItem({ status: 'approved_draft' }) }),
+      }),
+    );
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+
+    expect(await screen.findByTestId('review-open-target-editor')).toBeTruthy();
+    const next = screen.getByTestId('review-next-after-apply');
+    expect(next.textContent).toBeTruthy();
+    expect(next.className).not.toContain('review-button--primary');
+
+    fireEvent.click(next);
+    await waitFor(() => expect(window.location.pathname).toContain('/review/item-2'));
+  });
+
+  it('keeps both CTAs on a checked-in record and promotes next-file to primary', async () => {
+    installFetch(
+      reviewHandler({
+        review: () =>
+          makeReview({ item: makeItem({ status: 'checked_in' }), canReview: false }),
+      }),
+    );
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+
+    expect(await screen.findByTestId('review-open-target-editor')).toBeTruthy();
+    const next = screen.getByTestId('review-next-after-apply');
+    expect(next.className).toContain('review-button--primary');
+  });
+
+  it('never doubles the checked-in pill and keeps the hand-off caption as the only done marker', async () => {
+    installFetch(
+      reviewHandler({
+        review: () => makeReview({ item: makeItem({ status: 'checked_in' }), canReview: false }),
+      }),
+    );
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+
+    // `review-item-status` already spells the status out, so without a commit hash there is nothing
+    // for the mono pill to add — rendering it printed 已签入 twice and crowded the right edge.
+    expect(screen.getByTestId('review-item-status').textContent).toBe(
+      translate('translation.itemStatus.checked_in'),
+    );
+    expect(screen.queryByTestId('review-checked-in-pill')).toBeNull();
+
+    // Zone 3 states the finished hand-off exactly once, via the truncated caption: the old green
+    // pill cost ~130px there and is exactly what pushed the buttons past the viewport edge.
+    const done = screen.getAllByText(translate('translation.review.stepCaption.done'));
+    expect(done).toHaveLength(1);
+    expect(screen.getByTestId('review-step-caption').contains(done[0] ?? null)).toBe(true);
+
+    // Header geometry: three grid tracks keep the view switcher dead-centre and give zone 3 its own
+    // bounded track, while the un-runnable step buttons collapse to icon chips.
+    expect(screen.getByTestId('review-header').className).toContain(
+      'grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]',
+    );
+    expect(
+      screen.getByRole('group', { name: translate('translation.review.viewSwitchAria') }).className,
+    ).toContain('justify-self-center');
+    for (const testId of ['review-save', 'review-apply-draft', 'review-checkin']) {
+      const button = screen.getByTestId(testId);
+      // The accessible name survives (`sr-only`), the visible width does not.
+      expect(button.querySelector('span.sr-only')).not.toBeNull();
+      expect(button.querySelector('span.hidden')).toBeNull();
+    }
+  });
+
+  it('warns without blocking in the check-in dialog and commits on Cmd/Ctrl+Enter', async () => {
+    installFetch(
+      reviewHandler({ review: () => makeReview({ aiReview: aiReport({ verdict: 'revise' }) }) }),
+    );
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+
+    fireEvent.click(screen.getByTestId('review-checkin'));
+    const dialog = await screen.findByTestId('review-checkin-dialog');
+    const warning = within(dialog).getByTestId('review-checkin-quality-warning');
+    expect(warning.textContent).toContain(translate('translation.review.checkinWarningTitle'));
+    expect(warning.textContent).toContain(translate('translation.review.qualityGateAiRevise'));
+    // non-blocking: the confirm button stays enabled despite the amber gate
+    expect(
+      (within(dialog).getByTestId('review-checkin-confirm') as HTMLButtonElement).disabled,
+    ).toBe(false);
+
+    const message = within(dialog).getByLabelText(
+      translate('translation.review.checkinMessage'),
+    ) as HTMLTextAreaElement;
+    expect(document.activeElement).toBe(message);
+    fireEvent.keyDown(message, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(screen.queryByTestId('review-checkin-dialog')).toBeNull());
+  });
+
+  it('explains a foreign lock in the read-only banner', async () => {
+    installFetch(
+      reviewHandler({
+        review: () =>
+          makeReview({
+            canReview: false,
+            lock: {
+              userId: 'u-other',
+              userName: 'Ada Lovelace',
+              lockedAt: '2026-01-05T00:00:00.000Z',
+              updatedAt: '2026-01-05T00:00:00.000Z',
+              isMine: false,
+            },
+          }),
+      }),
+    );
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+
+    const banner = await screen.findByTestId('review-readonly-banner');
+    expect(banner.getAttribute('data-reason')).toBe('locked');
+    expect(banner.textContent).toContain('Ada Lovelace');
+    // a read-only reviewer cannot check the file in
+    expect((screen.getByTestId('review-checkin') as HTMLButtonElement).disabled).toBe(true);
   });
 });

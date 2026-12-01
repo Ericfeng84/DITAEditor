@@ -48,7 +48,7 @@
 
 ## 五、阶段规划与专项方案归档
 
-位于 [`plans/`](./plans/)，记录各阶段落地前的详细设计蓝图与专项方案。其中 Phase 6–20 **均已实现**（细节演进以源码与上方「现行架构与设计」为准），Phase 21 处于规划待实施阶段；另附 1 份已完成的性能专项方案（P0–P4 全部实施）：
+位于 [`plans/`](./plans/)，记录各阶段落地前的详细设计蓝图与专项方案。其中 Phase 6–21 **均已实现**（细节演进以源码与上方「现行架构与设计」为准），Phase 22 为已确认待实施规划；另附 1 份已完成的性能专项方案（P0–P4 全部实施）：
 
 | 文档 | 状态 | 覆盖范围 |
 | :--- | :--- | :--- |
@@ -74,6 +74,7 @@
 | [plans/phase18-manual-export-and-purge.md](./plans/phase18-manual-export-and-purge.md) | ✅ 已实现 | Phase 18：管理员物理删除手册与多语言源文件 ZIP 导出 |
 | [plans/phase19-markitdown-media-extraction.md](./plans/phase19-markitdown-media-extraction.md) | ✅ 已实现 | Phase 19：文档导入（MarkItDown）Word / PDF 图片提取与全链路资产修复 |
 | [plans/phase20-translation-center-ia-redesign.md](./plans/phase20-translation-center-ia-redesign.md) | ✅ 已实现 | Phase 20：翻译中心信息架构重构、变更点洞察与全 Tab 快速阅览工作台 |
-| [plans/phase21-review-immersive-visual-parity.md](./plans/phase21-review-immersive-visual-parity.md) | 📋 规划中 | Phase 21：双语审校「沉浸对照」复用可视化编辑器无标签渲染（ProseMirror 只读纸面、图片回退、语义解析与悬浮按段编辑） |
+| [plans/phase21-review-immersive-visual-parity.md](./plans/phase21-review-immersive-visual-parity.md) | ✅ 已实现 | Phase 21：双语审校「沉浸对照」复用可视化编辑器无标签渲染（ProseMirror 只读纸面、图片回退、语义解析与悬浮按段编辑） |
+| [plans/phase22-bilingual-review-ui-alignment.md](./plans/phase22-bilingual-review-ui-alignment.md) | ✅ 已实现 | Phase 22：双语审校工作台 UI/UX 规范统一与场景化重构（视口锁定三栏、单行三段顶栏、3-Tab 检查器、标准签入弹窗与 CodeMirror XML 对比） |
 | [plans/map-load-performance-optimization.md](./plans/map-load-performance-optimization.md) | ✅ 已实现（P0–P4） | v1.13.x 性能专项：启动编排、会话快路径、Map 闭包批量加载、解析缓存、冷索引/语义上下文 |
 | [plans/release-version-and-desktop-update.md](./plans/release-version-and-desktop-update.md) | ✅ 已实现 | Release 版本号展示、发版自动同步（CI + 脚本）与桌面端更新下载提醒 |

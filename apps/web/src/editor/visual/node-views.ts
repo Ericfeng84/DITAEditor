@@ -367,6 +367,7 @@ class DitaImageNodeView implements NodeView {
   private view: EditorView;
   private getPos: () => number | undefined;
   private resolveImageSrc?: (href: string) => string | null;
+  private resolveFallbackImageSrc?: (href: string) => string | null;
   private getSemanticOverlay?: () => DocumentSemanticOverlay | null;
   private isReadOnly?: () => boolean;
   private onEditImage?: (nodePos: number) => void;
@@ -380,6 +381,7 @@ class DitaImageNodeView implements NodeView {
     isBlock: boolean,
     options: {
       resolveImageSrc?: (href: string) => string | null;
+      resolveFallbackImageSrc?: (href: string) => string | null;
       getSemanticOverlay?: () => DocumentSemanticOverlay | null;
       semanticRegistry?: SemanticViewRegistry;
       isReadOnly?: () => boolean;
@@ -391,6 +393,7 @@ class DitaImageNodeView implements NodeView {
     this.getPos = getPos;
     this.isBlock = isBlock;
     this.resolveImageSrc = options.resolveImageSrc;
+    this.resolveFallbackImageSrc = options.resolveFallbackImageSrc;
     this.getSemanticOverlay = options.getSemanticOverlay;
     this.isReadOnly = options.isReadOnly;
     this.onEditImage = options.onEditImage;
@@ -498,8 +501,24 @@ class DitaImageNodeView implements NodeView {
       img.onload = () => {
         if (img.isConnected) this.dom.classList.add('dita-nv-image-loaded');
       };
+      /*
+       * Phase 21 Q8: a bilingual review reads the target manual first. When that manual has no
+       * committed copy of the image (still untranslated / not checked in), fall back exactly once
+       * to the source manual instead of showing a missing-image chip.
+       */
+      let fallbackTried = false;
       img.onerror = () => {
         if (!img.isConnected) return;
+        if (!fallbackTried && this.resolveFallbackImageSrc) {
+          fallbackTried = true;
+          const fallbackSrc = this.resolveFallbackImageSrc(effectiveHref);
+          const currentSrc = img.getAttribute('src') ?? '';
+          if (fallbackSrc && fallbackSrc !== currentSrc && fallbackSrc !== img.src) {
+            this.dom.classList.remove('dita-nv-image-loaded');
+            img.src = fallbackSrc;
+            return;
+          }
+        }
         img.remove();
         this.dom.classList.remove('dita-nv-image-loaded');
         chip.textContent = `${translate(getCurrentLocale(), 'nodeView.imageMissing')} · ${target}${altSuffix}`;
@@ -949,6 +968,11 @@ class XmlCommentNodeView implements NodeView {
 
 export interface CreateDitaNodeViewsOptions {
   resolveImageSrc?: (href: string) => string | null;
+  /**
+   * Phase 21 Q8: one-shot fallback for `<image>` (target manual → source manual) used only when the
+   * primary resolution fails to load.
+   */
+  resolveFallbackImageSrc?: (href: string) => string | null;
   getSemanticOverlay?: () => DocumentSemanticOverlay | null;
   semanticRegistry?: SemanticViewRegistry;
   /** True while the document is not editable (not checked out / viewer / foreign lock). */
@@ -973,6 +997,7 @@ export function createDitaNodeViews(
     dita_image_block: (node, view, getPos) =>
       new DitaImageNodeView(node, view, getPos, true, {
         resolveImageSrc: options.resolveImageSrc,
+        resolveFallbackImageSrc: options.resolveFallbackImageSrc,
         getSemanticOverlay: options.getSemanticOverlay,
         semanticRegistry: options.semanticRegistry,
         isReadOnly: options.isReadOnly,
@@ -981,6 +1006,7 @@ export function createDitaNodeViews(
     dita_image_inline: (node, view, getPos) =>
       new DitaImageNodeView(node, view, getPos, false, {
         resolveImageSrc: options.resolveImageSrc,
+        resolveFallbackImageSrc: options.resolveFallbackImageSrc,
         getSemanticOverlay: options.getSemanticOverlay,
         semanticRegistry: options.semanticRegistry,
         isReadOnly: options.isReadOnly,

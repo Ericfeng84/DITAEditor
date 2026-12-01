@@ -6,6 +6,7 @@
  * the component) and a stubbed `fetch` that mimics the Stage 2/3 `@dita/api` wire shapes, so a
  * drift in either the REST contract or the UI wiring fails here.
  */
+import { EditorView } from '@codemirror/view';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -2966,20 +2967,27 @@ describe('BilingualReviewPage', () => {
   });
 
   it('switches to the XML diff view with T0 and T1 panes', async () => {
+    const cmPane = (testId: string): EditorView => {
+      const view = EditorView.findFromDOM(screen.getByTestId(testId) as HTMLElement);
+      if (!view) throw new Error(`no CodeMirror view mounted in ${testId}`);
+      return view;
+    };
     installFetch(reviewHandler());
     renderReview();
 
     await screen.findByTestId('bilingual-review-page');
     fireEvent.click(screen.getByRole('button', { name: translate('translation.review.xmlDiff') }));
 
-    const editor = (await screen.findByTestId('review-xml-editor')) as HTMLTextAreaElement;
-    const t0 = screen.getByLabelText(
-      translate('translation.review.targetT0'),
-    ) as HTMLTextAreaElement;
-    expect(t0.readOnly).toBe(true);
-    expect(t0.value).toContain('部署前先配置');
-    expect(editor.readOnly).toBe(false);
-    expect(editor.value).toContain('Deploy the gateway first.');
+    /* Phase 22 upgraded the diff to a CodeMirror MergeView, so the panes are read through their
+     * EditorView instead of a textarea's `value`/`readOnly`. */
+    await screen.findByTestId('review-xml-diff');
+    const t0 = cmPane('review-xml-baseline');
+    const editor = cmPane('review-xml-editor');
+    expect(t0.state.facet(EditorView.editable)).toBe(false);
+    expect(t0.state.doc.toString()).toContain('部署前先配置');
+    expect(editor.state.facet(EditorView.editable)).toBe(true);
+    expect(editor.state.doc.toString()).toContain('Deploy the gateway first.');
+    expect(screen.getByTestId('review-xml-wellformed').getAttribute('data-state')).toBe('ok');
   });
 });
 
@@ -3944,12 +3952,13 @@ describe('Phase 16 dual-AI and strict gates', () => {
 
     await screen.findByTestId('bilingual-review-page');
 
-    // header pills mirror the inspector verdicts
-    expect(screen.getByTestId('review-header-ai-review').textContent).toContain(
-      translate('translation.review.pillAiReview'),
-    );
-    expect(screen.getByTestId('review-header-ditaot').textContent).toContain(
-      translate('translation.ditaOt.status.failed'),
+    // Phase 22 replaced the two header pills with one unified quality gate in the filter bar, and
+    // the inspector opens on its quality tab because that gate is red.
+    expect(screen.getByTestId('review-quality-pill').getAttribute('data-state')).toBe('error');
+    expect(screen.getByTestId('review-inspector').getAttribute('data-tab')).toBe('quality');
+    expect(screen.getByTestId('review-quality-summary-ai').getAttribute('data-tone')).toBe('warn');
+    expect(screen.getByTestId('review-quality-summary-ditaot').getAttribute('data-tone')).toBe(
+      'error',
     );
 
     const aiCard = await screen.findByTestId('review-ai-review');
@@ -4010,9 +4019,7 @@ describe('Phase 16 dual-AI and strict gates', () => {
         translate('translation.ditaOt.status.passed'),
       ),
     );
-    expect(screen.getByTestId('review-header-ditaot').textContent).toContain(
-      translate('translation.ditaOt.status.passed'),
-    );
+    expect(screen.getByTestId('review-quality-summary-ditaot').getAttribute('data-tone')).toBe('ok');
   });
 
   it('switches the reviewer card between inherited and dedicated models', async () => {
