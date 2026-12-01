@@ -798,6 +798,108 @@ describe('TranslationCenterPage', () => {
     });
   });
 
+  it('asks before a full re-translation and only enqueues after confirmation', async () => {
+    // `retranslate` only exists on a synced topic: a full pass redoes every segment.
+    const synced = makeFiles().map((file) =>
+      file.id === 'f-1' ? { ...file, status: 'synced' as const, activeItem: null } : file,
+    );
+    const calls = installFetch((call) => {
+      if (call.path === '/api/translation/links/link-1/files') {
+        return json({ files: synced, counts: makeLink().counts });
+      }
+      return baseHandler(call);
+    });
+    renderCenter();
+
+    const tab = await screen.findByTestId('translation-files-tab');
+    const rowAction = await within(tab).findByTestId('translation-row-action-retranslate-f-1');
+    const jobPosts = () =>
+      calls.filter((call) => call.path === '/api/translation/jobs' && call.method === 'POST');
+
+    fireEvent.click(rowAction);
+    const confirm = await within(tab).findByTestId('translation-files-retranslate-confirm');
+    expect(confirm.textContent).toContain(
+      translate('translation.files.retranslateConfirmBody', { count: 1 }),
+    );
+    // The expensive action must not have reached the queue yet.
+    expect(jobPosts()).toHaveLength(0);
+
+    // Cancel closes the row without a request.
+    fireEvent.click(
+      within(confirm).getByRole('button', { name: translate('translation.batch.checkinCancel') }),
+    );
+    expect(within(tab).queryByTestId('translation-files-retranslate-confirm')).toBeNull();
+    expect(jobPosts()).toHaveLength(0);
+
+    // Escape dismisses it too.
+    fireEvent.click(within(tab).getByTestId('translation-row-action-retranslate-f-1'));
+    await within(tab).findByTestId('translation-files-retranslate-confirm');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() =>
+      expect(within(tab).queryByTestId('translation-files-retranslate-confirm')).toBeNull(),
+    );
+    expect(jobPosts()).toHaveLength(0);
+
+    // Confirming is the only path that enqueues the full job.
+    fireEvent.click(within(tab).getByTestId('translation-row-action-retranslate-f-1'));
+    const confirmed = await within(tab).findByTestId('translation-files-retranslate-confirm');
+    fireEvent.click(within(confirmed).getByTestId('translation-files-retranslate-confirm-button'));
+
+    await waitFor(() => expect(jobPosts()).toHaveLength(1));
+    expect(jobPosts()[0]?.body).toEqual({
+      linkId: 'link-1',
+      paths: [SOURCE_PATH],
+      mode: 'full',
+    });
+    expect(within(tab).queryByTestId('translation-files-retranslate-confirm')).toBeNull();
+  });
+
+  it('asks before the batch full re-translation as well', async () => {
+    const pending = makeFiles().map((file) =>
+      file.id === 'f-1'
+        ? { ...file, status: 'untranslated' as const, activeItem: null, localizedAssetOverride: false }
+        : file,
+    );
+    const calls = installFetch((call) => {
+      if (call.path === '/api/translation/links/link-1/files') {
+        return json({ files: pending, counts: makeLink().counts });
+      }
+      return baseHandler(call);
+    });
+    renderCenter();
+
+    const tab = await screen.findByTestId('translation-files-tab');
+    await waitFor(() => expect(within(tab).getAllByText(SOURCE_PATH).length).toBeGreaterThan(0));
+    fireEvent.click(
+      within(tab).getByLabelText(translate('translation.files.selectRow', { path: SOURCE_PATH })),
+    );
+
+    fireEvent.click(
+      within(tab).getByRole('button', {
+        name: translate('translation.batch.translateFull', { count: 1 }),
+      }),
+    );
+    const confirm = await within(tab).findByTestId('translation-files-retranslate-confirm');
+    expect(
+      calls.filter((call) => call.path === '/api/translation/jobs' && call.method === 'POST'),
+    ).toHaveLength(0);
+
+    fireEvent.click(within(confirm).getByTestId('translation-files-retranslate-confirm-button'));
+    await waitFor(() =>
+      expect(
+        calls.filter((call) => call.path === '/api/translation/jobs' && call.method === 'POST'),
+      ).toHaveLength(1),
+    );
+    const enqueueCall = calls.find(
+      (call) => call.path === '/api/translation/jobs' && call.method === 'POST',
+    );
+    expect(enqueueCall?.body).toEqual({
+      linkId: 'link-1',
+      paths: [SOURCE_PATH],
+      mode: 'full',
+    });
+  });
+
   it('batch applies the selected files to target drafts and shows the summary', async () => {
     const handler: FetchHandler = (call) => {
       if (call.path === '/api/translation/links/link-1/files') {
@@ -968,10 +1070,58 @@ describe('TranslationCenterPage', () => {
         translate('translation.scenario.foreignDraft.title', { count: 1, owners: 'Admin' }),
       ),
     ).toBeTruthy();
+    const primary = within(banner).getByTestId('translation-scenario-primary');
+    expect(primary.textContent).toContain(translate('translation.scenario.foreignDraft.cta'));
+    // Preview-only: the card stays neutral and the single button must not wear the primary fill.
+    expect(primary.getAttribute('data-quiet')).toBe('true');
+    expect(within(banner).queryByTestId('translation-scenario-secondary')).toBeNull();
+  });
+
+  it('demotes a foreign draft to a footnote when reviewable work exists', async () => {
+    installFetch((call) => {
+      if (call.path === '/api/translation/links/link-1/files') {
+        return json({
+          files: [
+            { ...makeFiles()[0]!, status: 'in_review' as const },
+            {
+              ...makeFiles()[1]!,
+              id: 'f-foreign',
+              status: 'draft_ready' as const,
+              draftOwner: { userId: 'u-admin', userName: 'Admin', isMine: false },
+            },
+          ],
+          counts: makeLink().counts,
+        });
+      }
+      if (call.path === '/api/translation/jobs' && call.method === 'GET') return json({ jobs: [] });
+      return baseHandler(call);
+    });
+    renderCenter();
+
+    const banner = await screen.findByTestId('translation-scenario-banner');
+    await waitFor(() => expect(banner.getAttribute('data-scenario')).toBe('in_review'));
+    // The primary action is the work this user can finish, not someone else's draft.
     expect(within(banner).getByTestId('translation-scenario-primary').textContent).toContain(
+      translate('translation.scenario.inReview.cta'),
+    );
+    expect(within(banner).queryByTestId('translation-scenario-primary').textContent).not.toContain(
       translate('translation.scenario.foreignDraft.cta'),
     );
-    expect(within(banner).queryByTestId('translation-scenario-secondary')).toBeNull();
+    // …but the blocker is still stated, one line down.
+    expect(
+      within(banner).getByTestId('translation-scenario-foreign-note').textContent,
+    ).toContain('Admin');
+  });
+
+  it('renders the lifecycle as one proportional rail instead of a second tab strip', async () => {
+    installFetch(baseHandler);
+    renderCenter();
+
+    const rail = await screen.findByTestId('translation-pipeline-rail');
+    // Docs scope holds exactly one draft-ready topic, so a single segment is painted.
+    expect(rail.querySelectorAll('[data-stage]')).toHaveLength(1);
+    expect(rail.querySelector('[data-stage="checkin"]')).toBeTruthy();
+    expect(screen.getByTestId('translation-pipeline-all').textContent).toContain('1');
   });
 
   it('shows the queue tab for the selected language pair', async () => {

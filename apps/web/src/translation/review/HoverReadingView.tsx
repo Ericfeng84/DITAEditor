@@ -12,6 +12,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pin, X } from 'lucide-react';
 import type { TagDisplayMode } from '../../editor/visual/tag-display-mode.js';
+import { isRtlLang } from '../target-languages.js';
 import { DitaInlineRenderer } from './DitaInlineRenderer.js';
 import { SegmentEditorPanel } from './SegmentEditorPanel.js';
 import { buildReadingOutline, type ReadingNode } from './reading-outline.js';
@@ -22,6 +23,10 @@ import { extractInnerXml } from './segment-xml-utils.js';
 export interface HoverReadingViewProps extends SegmentListProps {
   primary: 'target' | 'source';
   rawRequestFor: string | null;
+  /** Source language tag: drives `dir`/`lang` when the source is the primary text. */
+  sourceLang: string | null;
+  /** Target language tag: drives `dir`/`lang` when the translation is the primary text. */
+  targetLang: string | null;
 }
 
 /** Containers whose children are list items (`<li>`), so a leaf must render as one too. */
@@ -46,12 +51,22 @@ export function HoverReadingView(props: HoverReadingViewProps) {
     editingSegmentId,
     primary,
     rawRequestFor,
+    sourceLang,
+    targetLang,
     onStartEditing,
     onStopEditing,
   } = props;
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+
+  // The reading surface prints one language at a time, so the whole block (heading, list marker,
+  // indent) follows the *primary* language's direction. The two-language drawers below re-assert
+  // their own direction per language.
+  const primaryLang = primary === 'target' ? targetLang : sourceLang;
+  const primaryDir = isRtlLang(primaryLang) ? 'rtl' : 'ltr';
+  const sourceDir = isRtlLang(sourceLang) ? 'rtl' : 'ltr';
+  const targetDir = isRtlLang(targetLang) ? 'rtl' : 'ltr';
 
   useEffect(() => {
     if (!pinnedId) return;
@@ -161,6 +176,8 @@ export function HoverReadingView(props: HoverReadingViewProps) {
         data-change-kind={segment.changeKind}
         className={`${className} ${typography.proseClassName}`}
         data-placement={placement}
+        dir={primaryDir}
+        lang={primaryLang || undefined}
         onMouseEnter={() => setHoveredId(segmentId)}
         onMouseLeave={() => setHoveredId((current) => (current === segmentId ? null : current))}
       >
@@ -195,7 +212,11 @@ export function HoverReadingView(props: HoverReadingViewProps) {
                   <X className="h-3 w-3" aria-hidden="true" />
                 </button>
               </div>
-              <div className={`${typography.proseClassName} ${typography.mutedClassName}`}>
+              <div
+                className={`${typography.proseClassName} ${typography.mutedClassName}`}
+                dir={sourceDir}
+                lang={sourceLang || undefined}
+              >
                 <DitaInlineRenderer
                   innerXml={sourceInner}
                   glossaryHits={segment.glossaryHits}
@@ -229,6 +250,8 @@ export function HoverReadingView(props: HoverReadingViewProps) {
               innerXml={primary === 'target' ? sourceInner : draftInner}
               tagMode={tagMode}
               className="review-hover-card__text"
+              dir={primary === 'target' ? sourceDir : targetDir}
+              lang={(primary === 'target' ? sourceLang : targetLang) || undefined}
             />
           </div>
         ) : null}
@@ -294,11 +317,21 @@ export function HoverReadingView(props: HoverReadingViewProps) {
     }
 
     if (node.tag === 'section' || node.tag === 'example') {
-      return <section className="review-reading__group review-reading__group--section">{children}</section>;
+      return (
+        <section className="review-reading__group review-reading__group--section" dir={primaryDir}>
+          {children}
+        </section>
+      );
     }
 
+    // Container groups (note, lq, …) draw an accent border and padding: they hold primary-language
+    // prose, so they follow the same direction as their leaves.
     return (
-      <div className={`review-reading__group review-reading__group--${node.tag}`} data-dita-group={node.tag}>
+      <div
+        className={`review-reading__group review-reading__group--${node.tag}`}
+        data-dita-group={node.tag}
+        dir={primaryDir}
+      >
         {children}
       </div>
     );

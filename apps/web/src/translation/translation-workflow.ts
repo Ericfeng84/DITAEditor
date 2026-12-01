@@ -194,9 +194,12 @@ export interface RecommendedScenario {
   /**
    * Display names of users who own the `draft_ready` drafts of this link (`draft_ready` only).
    * When every draft belongs to someone else the banner must explain that instead of offering a
-   * check-in that Phase 13 would reject.
+   * check-in that Phase 13 would reject. On other scenarios the pair is reported as a footnote:
+   * another user's draft blocks this one further down the line, so it may never win the CTA.
    */
   foreignDraftOwners?: string[];
+  /** How many of this link's drafts belong to other users. Pairs with `foreignDraftOwners`. */
+  foreignDraftCount?: number;
   /** `true` when the link only has `draft_ready` drafts owned by other users. */
   foreignOnly?: boolean;
   /**
@@ -235,12 +238,17 @@ function firstReviewItemId(files: readonly TranslationFileStateView[]): string |
  * matrix always see the same recommendation:
  *
  * 1. an in-flight job (never start a second one underneath it),
- * 2. drafts waiting to be checked in,
- * 3. files waiting for review,
- * 4. the very first translation of a pair,
- * 5. incremental updates once a baseline exists,
- * 6. leftover assets / structure changes,
- * 7. everything synced.
+ * 2. drafts waiting to be checked in by *this* user,
+ * 3. files waiting for review — actionable work,
+ * 4. drafts held by other users — a blocker this user can only preview, never the main CTA,
+ * 5. the very first translation of a pair,
+ * 6. incremental updates once a baseline exists,
+ * 7. leftover assets / structure changes,
+ * 8. everything synced.
+ *
+ * Rule of thumb: an action this user can complete always outranks a notice about someone else's
+ * unfinished work. A foreign draft used to reach the banner before `review`, which spent the page's
+ * only primary button on a passive preview while reviewable files stayed buried in the rail.
  */
 export function deriveRecommendedScenario(
   files: readonly TranslationFileStateView[],
@@ -251,6 +259,13 @@ export function deriveRecommendedScenario(
     (file) => file.status === 'draft_ready' && !isForeignDraft(file),
   );
   const foreignDraftReady = files.filter(isForeignDraft);
+  const foreignDraftInfo =
+    foreignDraftReady.length > 0
+      ? {
+          foreignDraftOwners: foreignOwnerNames(foreignDraftReady),
+          foreignDraftCount: foreignDraftReady.length,
+        }
+      : {};
   if (files.length === 0) {
     return { id: 'empty', scope: null, count: 0, job: null, itemId: null };
   }
@@ -267,7 +282,6 @@ export function deriveRecommendedScenario(
     return { id: 'running_job', scope: null, count: stages.translating, job: null, itemId: null };
   }
   if (ownDraftReady.length > 0) {
-    const foreignOwners = foreignOwnerNames(foreignDraftReady);
     return {
       id: 'draft_ready',
       scope: 'docs',
@@ -276,20 +290,7 @@ export function deriveRecommendedScenario(
       job: null,
       itemId: null,
       nonDocDraftsOnly: ownDraftReady.every(isNonDocDraft),
-      ...(foreignDraftReady.length > 0
-        ? { foreignDraftOwners: foreignOwners, foreignOnly: false }
-        : {}),
-    };
-  }
-  if (foreignDraftReady.length > 0) {
-    return {
-      id: 'draft_ready',
-      scope: 'docs',
-      count: foreignDraftReady.length,
-      job: null,
-      itemId: null,
-      foreignDraftOwners: foreignOwnerNames(foreignDraftReady),
-      foreignOnly: true,
+      ...(foreignDraftReady.length > 0 ? { ...foreignDraftInfo, foreignOnly: false } : {}),
     };
   }
   if (stages.review > 0) {
@@ -299,6 +300,18 @@ export function deriveRecommendedScenario(
       count: stages.review,
       job: null,
       itemId: firstReviewItemId(files),
+      ...foreignDraftInfo,
+    };
+  }
+  if (foreignDraftReady.length > 0) {
+    return {
+      id: 'draft_ready',
+      scope: 'docs',
+      count: foreignDraftReady.length,
+      job: null,
+      itemId: null,
+      ...foreignDraftInfo,
+      foreignOnly: true,
     };
   }
   const docs = computeStageCounts(files, 'docs');

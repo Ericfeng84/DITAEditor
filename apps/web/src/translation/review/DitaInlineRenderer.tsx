@@ -68,6 +68,13 @@ export interface DitaInlineRendererProps {
   /** Shown when the fragment has no visible text. */
   emptyFallback?: string;
   testId?: string;
+  /**
+   * Text direction of the fragment's own language. Needed where the renderer *is* the text
+   * container (hover card, pinned drawer, AI preview) and cannot inherit it from a wrapper.
+   */
+  dir?: 'ltr' | 'rtl';
+  /** BCP-47 tag of the fragment, so a screen reader switches voice for a translation. */
+  lang?: string | null;
 }
 
 function tagBadge(label: string, key: string, tone: 'open' | 'close' | 'self' = 'open'): ReactNode {
@@ -251,13 +258,21 @@ export function DitaInlineRenderer({
   className,
   emptyFallback = '—',
   testId,
+  dir,
+  lang,
 }: DitaInlineRendererProps) {
   const nodes = parseInnerFragment(innerXml);
   const classes = ['review-inline-host', className].filter(Boolean).join(' ');
   if (!nodes) {
     // Malformed fragment: show its readable text, never its raw XML (the raw editor owns that).
     return (
-      <span className={classes} data-testid={testId} data-malformed="true">
+      <span
+        className={classes}
+        data-testid={testId}
+        data-malformed="true"
+        dir={dir}
+        lang={lang ?? undefined}
+      >
         {fragmentToPlainText(innerXml)}
       </span>
     );
@@ -271,13 +286,19 @@ export function DitaInlineRenderer({
   });
   if (!hasContent) {
     return (
-      <span className={classes} data-testid={testId} data-empty="true">
+      <span
+        className={classes}
+        data-testid={testId}
+        data-empty="true"
+        dir={dir}
+        lang={lang ?? undefined}
+      >
         {emptyFallback}
       </span>
     );
   }
   return (
-    <span className={classes} data-testid={testId}>
+    <span className={classes} data-testid={testId} dir={dir} lang={lang ?? undefined}>
       {nodes.map((node, index) => renderNode(node, `n${index}`, { tagMode, hits: glossaryHits }))}
     </span>
   );

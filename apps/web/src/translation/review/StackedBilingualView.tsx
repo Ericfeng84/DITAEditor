@@ -4,6 +4,7 @@
  * The pair reads like a bilingual book page: the primary line is crisp and dark, the counterpart
  * is muted so the eye still knows which language it is reviewing.
  */
+import { isRtlLang } from '../target-languages.js';
 import { SegmentEditorPanel } from './SegmentEditorPanel.js';
 import { DitaInlineRenderer } from './DitaInlineRenderer.js';
 import { resolveBlockTypography } from './dita-block-typography.js';
@@ -13,6 +14,10 @@ import { extractInnerXml } from './segment-xml-utils.js';
 export interface StackedBilingualViewProps extends SegmentListProps {
   order: 'targetTop' | 'sourceTop';
   rawRequestFor: string | null;
+  /** Source language tag: drives `dir`/`lang` on the source line. */
+  sourceLang: string | null;
+  /** Target language tag: drives `dir`/`lang` on the translated line. */
+  targetLang: string | null;
 }
 
 export function StackedBilingualView(props: StackedBilingualViewProps) {
@@ -27,9 +32,14 @@ export function StackedBilingualView(props: StackedBilingualViewProps) {
     editingSegmentId,
     order,
     rawRequestFor,
+    sourceLang,
+    targetLang,
     onStartEditing,
     onStopEditing,
   } = props;
+
+  const sourceDir = isRtlLang(sourceLang) ? 'rtl' : 'ltr';
+  const targetDir = isRtlLang(targetLang) ? 'rtl' : 'ltr';
 
   return (
     <div className="review-scroll review-scroll--editorial" data-testid="review-stacked">
@@ -49,7 +59,11 @@ export function StackedBilingualView(props: StackedBilingualViewProps) {
               data-testid={`review-source-${segmentId}`}
               onClick={() => onStartEditing(segmentId)}
             >
-              <p className={`${typography.proseClassName} ${typography.mutedClassName}`}>
+              <p
+                className={`${typography.proseClassName} ${typography.mutedClassName}`}
+                dir={sourceDir}
+                lang={sourceLang || undefined}
+              >
                 <DitaInlineRenderer
                   innerXml={extractInnerXml(segment.currSourceXml)}
                   glossaryHits={segment.glossaryHits}
@@ -69,7 +83,12 @@ export function StackedBilingualView(props: StackedBilingualViewProps) {
               {editing ? (
                 <SegmentEditorPanel {...props} segment={segment} initialRaw={rawRequestFor === segmentId} />
               ) : (
-                <p className={`${typography.proseClassName} review-editorial__target-prose`}>
+                <p
+                  className={`${typography.proseClassName} review-editorial__target-prose`}
+                  data-testid={`review-target-text-${segmentId}`}
+                  dir={targetDir}
+                  lang={targetLang || undefined}
+                >
                   <DitaInlineRenderer innerXml={draft} tagMode={tagMode} />
                 </p>
               )}
@@ -128,6 +147,8 @@ export function StackedBilingualView(props: StackedBilingualViewProps) {
                   </button>
                 ) : null}
               </div>
+              {/* One indent column holds both languages, so it stays direction-neutral: each line
+                  carries its own `dir`/`lang` instead. */}
               <div className={`review-indent-${typography.indent}`}>
                 {order === 'targetTop' ? [targetBlock, sourceBlock] : [sourceBlock, targetBlock]}
               </div>

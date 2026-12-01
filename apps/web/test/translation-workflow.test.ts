@@ -447,6 +447,26 @@ describe('recommended scenario', () => {
     expect(scenario.itemId).toBe('item-1');
   });
 
+  it('3b. prefers actionable review over a preview-only foreign draft', () => {
+    // The user can review; they can only *look at* someone else's draft. The page has one primary
+    // button, so it must go to the work this user can actually finish.
+    const scenario = deriveRecommendedScenario([
+      makeFile('topic', 'in_review', { activeItem: { ...ITEM, status: 'in_review' } }),
+      foreignDraft(),
+    ]);
+    expect(scenario).toMatchObject({
+      id: 'in_review',
+      count: 1,
+      foreignDraftOwners: ['Admin'],
+      foreignDraftCount: 1,
+    });
+    expect(scenario.foreignOnly).toBeUndefined();
+
+    // Once the review queue is empty the foreign draft takes over — still preview-only.
+    const onlyForeign = deriveRecommendedScenario([foreignDraft()]);
+    expect(onlyForeign).toMatchObject({ id: 'draft_ready', foreignOnly: true, foreignDraftCount: 1 });
+  });
+
   it('4. recommends the first translation when nothing was ever synced', () => {
     const files = [makeFile('topic', 'untranslated'), makeFile('topic', 'untranslated')];
     const scenario = deriveRecommendedScenario(files);

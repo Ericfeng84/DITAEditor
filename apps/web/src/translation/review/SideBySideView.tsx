@@ -8,6 +8,7 @@
 import { useState } from 'react';
 import { Bot, Code2, TriangleAlert } from 'lucide-react';
 import type { TranslationSegmentReviewView } from '../../services/translation-api.js';
+import { isRtlLang } from '../target-languages.js';
 import { DitaInlineRenderer } from './DitaInlineRenderer.js';
 import { SegmentEditorPanel } from './SegmentEditorPanel.js';
 import { resolveBlockTypography } from './dita-block-typography.js';
@@ -17,6 +18,10 @@ import { extractInnerXml, fragmentToPlainText } from './segment-xml-utils.js';
 export interface SideBySideViewProps extends SegmentListProps {
   /** Start a segment in raw XML mode. */
   rawRequestFor: string | null;
+  /** Source language tag: drives `dir`/`lang` on the source prose. */
+  sourceLang: string | null;
+  /** Target language tag: drives `dir`/`lang` on the translated prose. */
+  targetLang: string | null;
 }
 
 export function SideBySideView(props: SideBySideViewProps) {
@@ -30,12 +35,18 @@ export function SideBySideView(props: SideBySideViewProps) {
     tagMode,
     editingSegmentId,
     rawRequestFor,
+    sourceLang,
+    targetLang,
     onStartEditing,
     onStopEditing,
     onOpenRefine,
     onEditXml,
   } = props;
   const [diffFor, setDiffFor] = useState<Set<string>>(() => new Set());
+  // Direction is a *language* property, never a layout one: the two-column shell stays LTR, only
+  // the cell bodies that hold prose flip.
+  const sourceDir = isRtlLang(sourceLang) ? 'rtl' : 'ltr';
+  const targetDir = isRtlLang(targetLang) ? 'rtl' : 'ltr';
 
   const toggleDiff = (segmentId: string) => {
     setDiffFor((previous) => {
@@ -103,8 +114,12 @@ export function SideBySideView(props: SideBySideViewProps) {
                   </button>
                 ) : null}
               </div>
-              <div className={`review-indent-${typography.indent}`}>
-                <p className={`${typography.proseClassName} ${typography.mutedClassName}`}>
+              <div className={`review-indent-${typography.indent}`} dir={sourceDir}>
+                <p
+                  className={`${typography.proseClassName} ${typography.mutedClassName}`}
+                  dir={sourceDir}
+                  lang={sourceLang || undefined}
+                >
                   <DitaInlineRenderer
                     innerXml={extractInnerXml(segment.currSourceXml)}
                     glossaryHits={segment.glossaryHits}
@@ -112,7 +127,11 @@ export function SideBySideView(props: SideBySideViewProps) {
                   />
                 </p>
                 {showPrevious ? (
-                  <p className="review-prose review-prose--previous">
+                  <p
+                    className="review-prose review-prose--previous"
+                    dir={sourceDir}
+                    lang={sourceLang || undefined}
+                  >
                     <span className="review-prose__eyebrow">{t('translation.review.prevSource')}</span>
                     {segment.prevSourceText}
                   </p>
@@ -191,7 +210,10 @@ export function SideBySideView(props: SideBySideViewProps) {
                 </span>
               </div>
 
-              <div className={`review-indent-${typography.indent}`}>
+              {/* `dir` on the wrapper mirrors this cell's indent rule and its connector line; the
+                  paragraph carries its own `dir`/`lang` so punctuation and screen-reader voice
+                  follow the translation, not the workbench UI. */}
+              <div className={`review-indent-${typography.indent}`} dir={targetDir}>
                 {editing ? (
                   <SegmentEditorPanel
                     {...props}
@@ -201,6 +223,9 @@ export function SideBySideView(props: SideBySideViewProps) {
                 ) : (
                   <p
                     className={`${typography.proseClassName} review-target-text`}
+                    data-testid={`review-target-text-${segmentId}`}
+                    dir={targetDir}
+                    lang={targetLang || undefined}
                     title={editable ? t('translation.review.clickToEdit') : undefined}
                     onClick={() => onStartEditing(segmentId)}
                   >

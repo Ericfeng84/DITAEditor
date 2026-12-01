@@ -20,11 +20,14 @@ export interface SegmentEditorPanelProps extends SegmentListProps {
   segment: TranslationSegmentReviewView;
   /** Start this segment in raw XML mode (the `</>` row action). */
   initialRaw?: boolean;
+  /** Target language tag: the editing surface must read in the translation's direction. */
+  targetLang?: string | null;
 }
 
 export function SegmentEditorPanel({
   segment,
   initialRaw,
+  targetLang,
   t,
   drafts,
   tagMode,
@@ -84,6 +87,7 @@ export function SegmentEditorPanel({
         forceXmlRequest={forceXmlRequest}
         initialRaw={initialRaw}
         showMissingTags={false}
+        targetLang={targetLang ?? null}
         t={t}
       />
 
@@ -221,6 +225,7 @@ export function SegmentEditorPanel({
           instruction={refine.instruction}
           busy={refine.busy}
           tagMode={tagMode}
+          targetLang={targetLang ?? null}
           onInstructionChange={onInstructionChange}
           onRun={onRunRefine}
           onApply={onApplyRefine}

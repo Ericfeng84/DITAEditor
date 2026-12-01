@@ -29,6 +29,7 @@ import type {
 } from '../src/services/translation-api.js';
 import type { IdentityResponse, IdentityUser } from '../src/services/identity-api.js';
 import { BilingualReviewPage } from '../src/translation/BilingualReviewPage';
+import { isRtlLang } from '../src/translation/target-languages.js';
 import { DitaInlineRenderer } from '../src/translation/review/DitaInlineRenderer.js';
 import { RichInlineSegmentEditor } from '../src/translation/review/RichInlineSegmentEditor.js';
 import {
@@ -82,6 +83,11 @@ const INLINE_SOURCE =
 const INLINE_TARGET_INNER =
   `使用 <b>小组件</b>，来自 <codeph>ditaeditor</codeph>；参见 ${XREF}主题</xref> ` +
   '<keyword keyref="prod_name"/>。';
+
+/** Same concept, Arabic target: real RTL prose instead of a `dir`-only assertion. */
+const INLINE_TARGET_AR =
+  `استخدم <b>الودجت</b> من <codeph>ditaeditor</codeph>؛ انظر ${XREF}السمات</xref> ` +
+  '<keyword keyref="prod_name"/>.';
 
 function makeItem(overrides: Partial<TranslationItemView> = {}): TranslationItemView {
   return {
@@ -243,6 +249,30 @@ function makeReview(overrides: Partial<TranslationReviewPayload> = {}): Translat
     canReview: true,
     siblings: SIBLINGS,
     ...overrides,
+  };
+}
+
+/**
+ * The default fixture translated to Arabic: the review surfaces must render this target with
+ * `dir="rtl"`/`lang="ar-SA"` while the source column and the two-column shell stay LTR.
+ */
+function arabicReview(): TranslationReviewPayload {
+  const base = makeReview();
+  const arabicXml = `<p id="p-1">${INLINE_TARGET_AR}</p>`;
+  return {
+    ...base,
+    link: { ...base.link, targetLang: 'ar-SA' },
+    targetBaselineXml: arabicXml,
+    proposedXml: arabicXml,
+    segments: base.segments.map((segment) =>
+      segment.segmentId === 'seg-inline'
+        ? {
+            ...segment,
+            proposedTargetXml: arabicXml,
+            proposedTargetText: fragmentToPlainText(INLINE_TARGET_AR),
+          }
+        : segment,
+    ),
   };
 }
 
@@ -755,6 +785,26 @@ describe('RichInlineSegmentEditor', () => {
 /* 4. Page: views                                                              */
 /* -------------------------------------------------------------------------- */
 
+describe('isRtlLang', () => {
+  it('detects the script from the primary subtag, case-insensitively', () => {
+    expect(isRtlLang('ar')).toBe(true);
+    expect(isRtlLang('ar-SA')).toBe(true);
+    expect(isRtlLang('AR-sa')).toBe(true);
+    expect(isRtlLang('he-IL')).toBe(true);
+    expect(isRtlLang('fa-IR')).toBe(true);
+  });
+
+  it('never guesses RTL for LTR, empty or missing tags', () => {
+    expect(isRtlLang('zh-CN')).toBe(false);
+    expect(isRtlLang('en-US')).toBe(false);
+    // A region must not rescue an unknown primary subtag, and blank input stays LTR.
+    expect(isRtlLang('')).toBe(false);
+    expect(isRtlLang('   ')).toBe(false);
+    expect(isRtlLang(null)).toBe(false);
+    expect(isRtlLang(undefined)).toBe(false);
+  });
+});
+
 describe('BilingualReviewPage views', () => {
   it('renders side by side blocks inside ONE shared row so both columns stay aligned', async () => {
     installFetch(reviewHandler());
@@ -863,6 +913,53 @@ describe('BilingualReviewPage views', () => {
     fireEvent.change(editor, { target: { value: '<p>手动修订</p>' } });
     expect(editor.value).toBe('<p>手动修订</p>');
     expect(window.localStorage.getItem('ditaeditor.review.view')).toBe('xmlDiff');
+  });
+
+  it('tags an Arabic target as RTL without mirroring the two-column shell', async () => {
+    installFetch(reviewHandler({ review: () => arabicReview() }));
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+
+    // The target paragraph carries the direction *and* the language of the translation.
+    const targetText = screen.getByTestId('review-target-text-seg-inline');
+    expect(targetText.getAttribute('dir')).toBe('rtl');
+    expect(targetText.getAttribute('lang')).toBe('ar-SA');
+    expect(targetText.textContent).toContain('الودجت');
+
+    // Source prose stays LTR with its own language tag, and the row/cells are untouched: a `dir`
+    // on the grid would have mirrored the whole workbench.
+    const sourceCell = screen.getByTestId('review-source-seg-inline');
+    expect(sourceCell.querySelector('[dir="ltr"][lang="en-US"]')).not.toBeNull();
+    const row = screen.getByTestId('review-row-seg-inline');
+    expect(row.className).toContain('grid');
+    expect(row.getAttribute('dir')).toBeNull();
+    expect(screen.getByTestId('review-target-seg-inline').getAttribute('dir')).toBeNull();
+
+    // The WYSIWYG surface types RTL even though the segment toolbar stays in the UI direction.
+    fireEvent.click(screen.getByTestId('review-target-seg-inline'));
+    const editor = await screen.findByTestId('review-segment-editor-seg-inline');
+    const host = editor.querySelector('.review-segment-editor__host');
+    expect(host?.getAttribute('dir')).toBe('rtl');
+    expect(host?.getAttribute('lang')).toBe('ar-SA');
+
+    // Reading layout: the block itself follows the primary language, so headings and list markers
+    // mirror too (the hover gutter stays a physical column).
+    fireEvent.click(screen.getByTestId('review-view-hoverReading'));
+    expect(screen.getByTestId('review-row-seg-inline').getAttribute('dir')).toBe('rtl');
+    expect(screen.getByTestId('review-row-seg-inline').getAttribute('lang')).toBe('ar-SA');
+  });
+
+  it('keeps a zh-CN target left-to-right with the unchanged layout', async () => {
+    installFetch(reviewHandler());
+    renderReview();
+    await screen.findByTestId('bilingual-review-page');
+
+    const targetText = screen.getByTestId('review-target-text-seg-inline');
+    expect(targetText.getAttribute('dir')).toBe('ltr');
+    expect(targetText.getAttribute('lang')).toBe('zh-CN');
+    const row = screen.getByTestId('review-row-seg-inline');
+    expect(row.className).toContain('grid');
+    expect(row.getAttribute('dir')).toBeNull();
   });
 });
 
@@ -999,6 +1096,27 @@ describe('BilingualReviewPage navigation', () => {
 
 describe('BilingualReviewPage apply, check-in & filters', () => {
   const CHECKIN_HASH = 'abc1234def5678';
+
+  it('points the header at check-in once the item is an approved draft', async () => {
+    // Phase 16 hand-off: applying is the *middle* step. Once the draft exists, the header must stop
+    // filling "apply" (which is no longer legal) and hand the primary action to check-in.
+    installFetch(
+      reviewHandler({
+        review: () => makeReview({ item: makeItem({ status: 'approved_draft' }) }),
+      }),
+    );
+    renderReview();
+
+    const checkin = await screen.findByTestId('review-checkin');
+    await waitFor(() => expect(checkin.getAttribute('data-step-state')).toBe('current'));
+    const apply = screen.getByTestId('review-apply-draft');
+    // Re-applying stays legal (it refreshes the draft), so the button is enabled — but the header
+    // must no longer present it as the next step.
+    expect(apply.getAttribute('data-step-state')).toBe('done');
+    expect(
+      screen.getByTestId('review-step-caption').textContent,
+    ).toContain(translate('translation.review.stepCaption.checkin'));
+  });
 
   /** Adds the target-draft/check-in endpoints on top of the review fixture handler. */
   function chainedHandler() {

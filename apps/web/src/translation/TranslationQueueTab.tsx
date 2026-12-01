@@ -55,13 +55,17 @@ const JOB_TONE: Record<TranslationJobStatus, string> = {
 
 const ITEM_TONE: Record<TranslationItemStatus, string> = {
   queued: 'border-slate-200 bg-slate-50 text-slate-600',
+  // The three machine stages share one blue: their labels already differ, and a hue per stage turns
+  // progress into decoration.
   ai_translating: 'border-blue-200 bg-blue-50 text-blue-700',
-  // Phase 16 — the reviewer round reads as its own step, never as "still translating".
-  ai_reviewing: 'border-sky-300 bg-sky-50 text-sky-700',
-  validating: 'border-indigo-200 bg-indigo-50 text-indigo-700',
-  ready_for_review: 'border-violet-200 bg-violet-50 text-violet-700',
-  in_review: 'border-violet-300 bg-violet-100 text-violet-800',
-  approved_draft: 'border-teal-200 bg-teal-50 text-teal-700',
+  ai_reviewing: 'border-blue-200 bg-blue-50 text-blue-700',
+  validating: 'border-blue-200 bg-blue-50 text-blue-700',
+  // A human must act: caution ochre. `in_review` may use the stronger end of the same hue.
+  ready_for_review: 'border-amber-200 bg-amber-50 text-amber-700',
+  in_review: 'border-amber-300 bg-amber-100 text-amber-800',
+  approved_draft: 'border-amber-200 bg-amber-50 text-amber-700',
+  // Inside the queue each row is a job item, not a matrix row: a checked-in item keeps the
+  // checked-green chip instead of the Files table's text-only settled treatment.
   checked_in: 'border-emerald-200 bg-emerald-50 text-emerald-700',
   failed: 'border-rose-200 bg-rose-50 text-rose-700',
   cancelled: 'border-slate-200 bg-white text-slate-500',
@@ -316,7 +320,7 @@ export function TranslationQueueTab({ link, identity, onOpenReview }: Translatio
             <div className="mt-1 flex flex-wrap items-center gap-1">
               {(item.qaRepairedCount ?? 0) > 0 ? (
                 <span
-                  className="inline-flex items-center rounded border border-teal-200 bg-teal-50 px-1 py-[1px] font-medium text-teal-700"
+                  className="inline-flex items-center rounded border border-slate-200 bg-slate-50 px-1 py-[1px] font-medium text-slate-600"
                   data-testid={`translation-item-qa-repaired-${item.id}`}
                 >
                   {t('translation.queue.chip.qaRepaired', { count: item.qaRepairedCount ?? 0 })}
@@ -529,7 +533,7 @@ export function TranslationQueueTab({ link, identity, onOpenReview }: Translatio
                     })}
                   </span>
                   {job.validationReport.repairedFiles > 0 ? (
-                    <span className="inline-flex items-center rounded border border-teal-200 bg-teal-50 px-1 py-[1px] font-medium tabular-nums text-teal-700">
+                    <span className="inline-flex items-center rounded border border-slate-200 bg-slate-50 px-1 py-[1px] font-medium tabular-nums text-slate-600">
                       {t('translation.queue.validation.repaired', {
                         count: job.validationReport.repairedFiles,
                       })}

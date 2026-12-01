@@ -156,6 +156,9 @@ export const zhCNTranslation = {
   'translation.files.noSelection': '请先选择至少一个文件。',
   'translation.files.metadataOnlyHint': '仅元数据变更的文件无需重新翻译，可直接标记已同步。',
   'translation.files.contentLang': '目标语言 {lang}',
+  'translation.files.retranslateConfirmBody':
+    '整篇重译会重新生成这 {count} 个文件的全部段落，并覆盖它们现有的未签入草稿。',
+  'translation.files.retranslateConfirm': '确认整篇重译',
 
   /* ---------------------------------------------------- scenario banner */
   'translation.scenario.runningJob.title': '正在翻译 {done}/{total} 篇',
@@ -173,6 +176,7 @@ export const zhCNTranslation = {
   'translation.scenario.foreignDraft.body':
     '这些草稿由其他成员创建，只有草稿所有者可以签入。你可以先在目标编辑器预览，或等待所有者签入。',
   'translation.scenario.foreignDraft.cta': '在目标编辑器预览',
+  'translation.scenario.foreignDraftNote': '{owners} 另有 {count} 篇草稿待签入，签入后你才能接手。',
   'translation.scenario.inReview.title': '{count} 篇译文待审校',
   'translation.scenario.inReview.body': 'AI 译文已生成，逐段对照源文确认后再采纳到目标草稿。',
   'translation.scenario.inReview.cta': '开始双语审校',
@@ -210,8 +214,8 @@ export const zhCNTranslation = {
     'SVG 与位图不走 AI 翻译：无需改字可直接复用源图；含文字或界面标注的图请在目标编辑器替换为本地化版本。',
   'translation.scope.guidance.structure':
     'DITAVAL 变体配置直接复制到草稿；仅元数据变更免重译；源文件重命名可把旧译文一键迁移到新路径；源文件删除需选择删除或保留目标文件。',
-  'translation.scope.pending': '待处理 {pending} / 共 {total}',
-  'translation.scope.pendingTooltip': '本标签页共 {total} 个文件，其中 {pending} 个待处理。',
+  'translation.scope.pending': '未同步 {pending}/{total}',
+  'translation.scope.pendingTooltip': '本标签页共 {total} 个文件，其中 {pending} 个尚未同步到基线。',
   'translation.scope.empty': '这个工作区还没有文件。',
 
   /* ---------------------------------------------------------- pipeline */
@@ -222,6 +226,7 @@ export const zhCNTranslation = {
   'translation.pipeline.review': '待审校',
   'translation.pipeline.checkin': '待签入',
   'translation.pipeline.synced': '已同步',
+  'translation.pipeline.railSummary': '{done} / {total} 已同步',
   'translation.pipeline.hint.all': '全部阶段，用来核对整体进度。',
   'translation.pipeline.hint.todo': '还没开始或源文有更新，可以发起 AI 翻译。',
   'translation.pipeline.hint.translating': 'AI 任务执行中，完成的文件会自动进入待审校。',
@@ -395,6 +400,10 @@ export const zhCNTranslation = {
   'translation.review.checkinConfirm': '签入',
   'translation.review.checkinCancel': '取消',
   'translation.review.checkedIn': '已签入 {hash}',
+  'translation.review.stepCaption.save': '第 1 步，共 3 步 · 修订尚未保存',
+  'translation.review.stepCaption.apply': '第 2 步，共 3 步 · 应用后会生成目标草稿，仍需签入',
+  'translation.review.stepCaption.checkin': '第 3 步，共 3 步 · 签入后写入目标分支基线',
+  'translation.review.stepCaption.done': '3 个步骤均已完成',
   'translation.review.lockedBy': '{name} 正在编辑目标文件',
   'translation.review.lockedMine': '你已锁定目标文件',
   'translation.review.lockFree': '目标文件当前未锁定',

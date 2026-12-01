@@ -47,6 +47,37 @@ export const TARGET_LANGUAGES: readonly string[] = [
 ];
 
 /**
+ * BCP-47 primary subtags that read right-to-left.
+ *
+ * `ar-SA` and `he-IL` are already in the catalogue above and DITA-OT ships resources for the rest,
+ * so a translation is not guaranteed to start on the left. Review surfaces use this to set `dir`
+ * and `lang` on the target text: without it Arabic punctuation lands on the wrong side and a screen
+ * reader pronounces the paragraph with the workbench's Chinese voice.
+ */
+export const RTL_LANGUAGES: readonly string[] = [
+  'ar',
+  'he',
+  'fa',
+  'ur',
+  'yi',
+  'dv',
+  'ps',
+  'sd',
+  'ug',
+];
+
+/**
+ * `ar` / `ar-SA` / `AR-sa` → `true`; `zh-CN`, an empty string and `null` → `false`.
+ *
+ * Only the primary subtag decides: a region never changes the script's direction, and unknown or
+ * missing tags must degrade to LTR rather than guessing.
+ */
+export function isRtlLang(tag: string | null | undefined): boolean {
+  const primary = (tag ?? '').trim().toLowerCase().split(/[-_]/)[0] ?? '';
+  return primary !== '' && RTL_LANGUAGES.includes(primary);
+}
+
+/**
  * Languages a translator is most likely to add next, in order. The alphabetical catalogue below
  * makes the list predictable but would otherwise default the dialog to `ar-SA` as soon as `en-US`
  * is taken, so the suggestion falls through this ranking first.

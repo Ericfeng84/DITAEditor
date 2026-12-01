@@ -14,6 +14,11 @@ interface ScenarioCopy {
   secondary: MessageKey | null;
   frame: string;
   iconTone: string;
+  /**
+   * The CTA only *shows* something (preview a target editor) instead of advancing the workflow, so
+   * it must not wear the page's single primary action style.
+   */
+  quietCta?: boolean;
 }
 
 const SCENARIO_COPY: Record<ScenarioId, ScenarioCopy> = {
@@ -41,8 +46,8 @@ const SCENARIO_COPY: Record<ScenarioId, ScenarioCopy> = {
     body: 'translation.scenario.draftReady.body',
     cta: 'translation.scenario.draftReady.cta',
     secondary: 'translation.scenario.draftReady.secondary',
-    frame: 'border-teal-200 bg-teal-50/70',
-    iconTone: 'text-teal-600',
+    frame: 'border-amber-200 bg-amber-50/70',
+    iconTone: 'text-amber-600',
   },
   in_review: {
     icon: ShieldCheck,
@@ -50,8 +55,8 @@ const SCENARIO_COPY: Record<ScenarioId, ScenarioCopy> = {
     body: 'translation.scenario.inReview.body',
     cta: 'translation.scenario.inReview.cta',
     secondary: 'translation.scenario.inReview.secondary',
-    frame: 'border-violet-200 bg-violet-50/70',
-    iconTone: 'text-violet-600',
+    frame: 'border-amber-200 bg-amber-50/70',
+    iconTone: 'text-amber-600',
   },
   first_translation: {
     icon: Sparkles,
@@ -101,8 +106,11 @@ const FOREIGN_DRAFT_COPY: ScenarioCopy = {
   body: 'translation.scenario.foreignDraft.body',
   cta: 'translation.scenario.foreignDraft.cta',
   secondary: null,
-  frame: 'border-amber-200 bg-amber-50/70',
+  // A foreign draft is someone else's blocker, not this user's next step: keep the card neutral
+  // and the only button quiet so it never outranks real work (see `deriveRecommendedScenario`).
+  frame: 'border-slate-200 bg-white',
   iconTone: 'text-amber-600',
+  quietCta: true,
 };
 
 /**
@@ -226,9 +234,14 @@ export function TranslationScenarioBanner({
           <button
             type="button"
             data-testid="translation-scenario-primary"
+            data-quiet={copy.quietCta ? 'true' : undefined}
             onClick={primaryAction}
             disabled={primaryDisabled}
-            className="inline-flex items-center gap-1 rounded-md border border-blue-600 bg-blue-600 px-2.5 py-1 text-[11.5px] font-semibold text-white shadow-xs transition-colors hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className={
+              copy.quietCta
+                ? 'inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50'
+                : 'inline-flex items-center gap-1 rounded-md border border-blue-600 bg-blue-600 px-2.5 py-1 text-[11.5px] font-semibold text-white shadow-xs transition-colors hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50'
+            }
           >
             {busy && scenario.id !== 'running_job' ? (
               <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
@@ -269,6 +282,20 @@ export function TranslationScenarioBanner({
           <span className="inline-flex items-center gap-1 text-[10.5px] text-amber-700">
             <FileWarning className="h-3 w-3" aria-hidden="true" />
             {t('translation.scenario.blocked')}
+          </span>
+        ) : null}
+        {/* Someone else's draft never owns the hero CTA, but it must not vanish either: it is the
+            reason this user may be stuck one stage later. */}
+        {!foreignOnly && (scenario.foreignDraftOwners?.length ?? 0) > 0 ? (
+          <span
+            data-testid="translation-scenario-foreign-note"
+            className="inline-flex items-center gap-1 text-[10.5px] text-amber-700"
+          >
+            <FileWarning className="h-3 w-3 shrink-0" aria-hidden="true" />
+            {t('translation.scenario.foreignDraftNote', {
+              count: scenario.foreignDraftCount ?? 0,
+              owners: params.owners,
+            })}
           </span>
         ) : null}
         <span className="ml-auto inline-flex items-center gap-1 text-[10.5px] text-slate-400">

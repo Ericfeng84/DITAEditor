@@ -160,6 +160,9 @@ export const enTranslation = {
   'translation.files.noSelection': 'Select at least one file first.',
   'translation.files.metadataOnlyHint': 'Metadata-only changes never need re-translation — mark them synced directly.',
   'translation.files.contentLang': 'Target language {lang}',
+  'translation.files.retranslateConfirmBody':
+    'A full re-translation regenerates every segment of these {count} file(s) and overwrites their uncommitted drafts.',
+  'translation.files.retranslateConfirm': 'Re-translate anyway',
 
   /* ---------------------------------------------------- scenario banner */
   'translation.scenario.runningJob.title': 'Translating {done}/{total} files',
@@ -179,6 +182,8 @@ export const enTranslation = {
   'translation.scenario.foreignDraft.body':
     'Another team member created these drafts, and only the draft owner can check them in. Preview them in the target editor, or wait for the owner to check them in.',
   'translation.scenario.foreignDraft.cta': 'Preview in target editor',
+  'translation.scenario.foreignDraftNote':
+    '{owners} also has {count} drafts awaiting check-in; you can take over afterwards.',
   'translation.scenario.inReview.title': '{count} translations await review',
   'translation.scenario.inReview.body':
     'The AI translation is ready — compare it against the source segment by segment, then apply it to the target draft.',
@@ -221,9 +226,9 @@ export const enTranslation = {
     'SVG and bitmaps never go through AI translation: reuse the source image when no text changes, and replace images with localized text in the target editor.',
   'translation.scope.guidance.structure':
     'DITAVAL variant configs are copied into the draft verbatim; metadata-only changes need no re-translation; a renamed source can migrate its old translation to the new path in one click; deleted sources must be either deleted or kept in the target.',
-  'translation.scope.pending': 'Pending {pending} of {total}',
+  'translation.scope.pending': 'Unsynced {pending}/{total}',
   'translation.scope.pendingTooltip':
-    'This tab holds {total} file(s); {pending} of them still need work.',
+    'This tab holds {total} file(s); {pending} of them are not synced to the baseline yet.',
   'translation.scope.empty': 'No files in this workspace yet.',
 
   /* ---------------------------------------------------------- pipeline */
@@ -234,6 +239,7 @@ export const enTranslation = {
   'translation.pipeline.review': 'Review',
   'translation.pipeline.checkin': 'Check-in',
   'translation.pipeline.synced': 'Synced',
+  'translation.pipeline.railSummary': '{done} / {total} synced',
   'translation.pipeline.hint.all': 'Every stage, for checking overall progress.',
   'translation.pipeline.hint.todo': 'Not started yet or the source changed — an AI translation can start here.',
   'translation.pipeline.hint.translating':
@@ -415,6 +421,11 @@ export const enTranslation = {
   'translation.review.checkinConfirm': 'Check in',
   'translation.review.checkinCancel': 'Cancel',
   'translation.review.checkedIn': 'Checked in {hash}',
+  'translation.review.stepCaption.save': 'Step 1 of 3 · revisions not saved yet',
+  'translation.review.stepCaption.apply':
+    'Step 2 of 3 · applying writes the target draft; check-in still follows',
+  'translation.review.stepCaption.checkin': 'Step 3 of 3 · check-in writes the target branch baseline',
+  'translation.review.stepCaption.done': 'All 3 steps done',
   'translation.review.lockedBy': '{name} is editing the target file',
   'translation.review.lockedMine': 'You hold the target file lock',
   'translation.review.lockFree': 'The target file is not locked',

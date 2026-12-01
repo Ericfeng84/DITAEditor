@@ -244,6 +244,23 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
    * real door), but the commit already happened, so nothing here may be saved or re-applied.
    */
   const editable = (review?.canReview ?? false) && review?.item.status !== 'checked_in';
+  /**
+   * Phase 16 step 2/3 legality. `applyDraft` only makes sense while a live proposal exists, and
+   * `checkIn` commits a draft (it silently applies first when the item is still in review), so the
+   * header can point at the *next* step instead of filling "apply" forever:
+   *
+   *   ready_for_review / in_review → apply is next   (check-in may still chain through it)
+   *   approved_draft               → check-in is next
+   *   checked_in                   → nothing left
+   */
+  const itemStatus = review?.item.status;
+  /**
+   * Phase 16 hand-off. Legality: `applyDraft` stays legal after a draft exists (that is how a
+   * reviewer refreshes it) and `checkIn` silently applies first, so both buttons simply follow
+   * `editable`. Progress: the header's step indicator needs to know whether step 2 already
+   * happened, which is `approved_draft` — never "is the apply button enabled".
+   */
+  const draftApplied = itemStatus === 'approved_draft';
   const segments = useMemo(() => review?.segments ?? [], [review]);
 
   /* ----------------------------------------------------------- live QA */
@@ -710,6 +727,9 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
     issues: mergedIssues,
     editable,
     tagMode,
+    // Phase 16 RTL: the language pair decides each cell's `dir`/`lang`; layouts never guess.
+    sourceLang: review.link.sourceLang,
+    targetLang: review.link.targetLang,
     activeSegmentId: selectedSegmentId,
     editingSegmentId,
     missingTagsFor,
@@ -759,6 +779,7 @@ export function BilingualReviewPage({ manualId, itemId, branch }: BilingualRevie
         canSave={editable}
         canApply={editable}
         canCheckin={editable}
+        draftApplied={draftApplied}
         onSave={() => void saveRevisions()}
         onApply={() => void applyToDraft()}
         onCheckin={() => setCheckinOpen((open) => !open)}

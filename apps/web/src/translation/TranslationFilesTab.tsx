@@ -73,16 +73,32 @@ const STATUS_LABEL: Record<TranslationFileStateView['status'], MessageKey> = {
   source_renamed: 'translation.fileStatus.source_renamed',
 };
 
+/**
+ * The four-tone rule: a status may only wear neutral (nothing has happened yet), in-flight (a
+ * machine is working on it), needs-you (a human must act) or broken (failed / deleted / conflict) —
+ * always with text, never colour alone. `synced` is deliberately *settled*: text only, no chip
+ * chrome, because the healthy default of a pair must not paint the whole table green.
+ *
+ * A fifth hue here is a bug. Mint / violet / indigo chips turn process state into classification
+ * decoration, and the design system allows exactly one accent (drafting blue) plus three semantic
+ * colours that encode process state only.
+ */
 const STATUS_TONE: Record<TranslationFileStateView['status'], string> = {
-  synced: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+  // Done and nothing to do: settled, text only.
+  synced: 'border-transparent bg-transparent text-slate-500',
+  // A human must act: caution ochre. `draft_ready` uses the stronger end of the same hue because a
+  // single click finishes the work — still amber, never a new colour.
   outdated: 'border-amber-200 bg-amber-50 text-amber-700',
+  // Nothing has happened yet / low-stakes metadata: neutral slate.
   untranslated: 'border-slate-200 bg-slate-50 text-slate-600',
-  outdated_metadata_only: 'border-amber-200 bg-amber-50 text-amber-700',
+  outdated_metadata_only: 'border-slate-200 bg-slate-50 text-slate-600',
+  // A machine owns it right now: drafting blue.
   in_queue: 'border-blue-200 bg-blue-50 text-blue-700',
-  in_review: 'border-violet-200 bg-violet-50 text-violet-700',
-  draft_ready: 'border-teal-200 bg-teal-50 text-teal-700',
+  in_review: 'border-amber-200 bg-amber-50 text-amber-700',
+  draft_ready: 'border-amber-300 bg-amber-100 text-amber-800',
+  // Failed / deleted: conflict rose.
   source_deleted: 'border-rose-200 bg-rose-50 text-rose-700',
-  source_renamed: 'border-indigo-200 bg-indigo-50 text-indigo-700',
+  source_renamed: 'border-amber-200 bg-amber-50 text-amber-700',
 };
 
 /** Plain-language meaning of every status, used as the badge tooltip and the legend body. */
@@ -219,6 +235,8 @@ export function TranslationFilesTab({
   const [checkinRequest, setCheckinRequest] = useState<CheckinRequest | null>(null);
   const [checkinMessage, setCheckinMessage] = useState('');
   const [checkinMissing, setCheckinMissing] = useState(false);
+  // A full re-translation overwrites every segment of the file, so it asks before enqueuing.
+  const [retranslateRequest, setRetranslateRequest] = useState<{ paths: string[] } | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [loadedLinkId, setLoadedLinkId] = useState<string | null>(null);
   const [legendOpen, setLegendOpen] = useState(false);
@@ -244,6 +262,16 @@ export function TranslationFilesTab({
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [legendOpen]);
+
+  // The confirmation is a transient row, so Escape dismisses it exactly like the legend.
+  useEffect(() => {
+    if (!retranslateRequest) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setRetranslateRequest(null);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [retranslateRequest]);
 
   /* ------------------------------------------------------------ loading */
 
@@ -440,6 +468,22 @@ export function TranslationFilesTab({
     setCheckinRequest({ mode, paths });
   };
 
+  /**
+   * Only the destructive half of the queue asks first: `full` regenerates every segment and
+   * overwrites those files' uncommitted drafts, while incremental stays a one-click action.
+   */
+  const requestRetranslate = (paths: string[]) => {
+    if (paths.length === 0) return;
+    setRetranslateRequest({ paths });
+  };
+
+  const confirmRetranslate = () => {
+    if (!retranslateRequest) return;
+    const { paths } = retranslateRequest;
+    setRetranslateRequest(null);
+    void enqueueJob(paths, 'full');
+  };
+
   const confirmCheckin = async () => {
     if (!checkinRequest) return;
     const message = checkinMessage.trim();
@@ -583,7 +627,7 @@ export function TranslationFilesTab({
         void enqueueJob([file.sourcePath], 'incremental');
         return;
       case 'retranslate':
-        void enqueueJob([file.sourcePath], 'full');
+        requestRetranslate([file.sourcePath]);
         return;
       case 'open_queue':
         onOpenQueue();
@@ -793,57 +837,62 @@ export function TranslationFilesTab({
         </p>
       ) : null}
 
-      <div
-        role="tablist"
-        aria-label={t('translation.scope.aria')}
-        className="flex flex-wrap items-center gap-1 border-b border-slate-200"
-      >
-        {SCOPE_ORDER.map((entry) => {
-          const active = scope === entry;
-          const total = scopeCounts[entry];
-          const pending = scopePendingCounts[entry];
-          return (
-            <button
-              key={entry}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              aria-pressed={active}
-              data-testid={`translation-files-scope-${entry}`}
-              onClick={() => setScope(entry)}
-              className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-2.5 py-1.5 text-[11.5px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
-                active
-                  ? 'border-blue-600 text-blue-700'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              {t(SCOPE_LABEL[entry])}
-              {pending > 0 ? (
-                <span
-                  data-testid={`translation-files-scope-pending-${entry}`}
-                  data-pending={pending}
-                  data-total={total}
-                  title={t('translation.scope.pendingTooltip', { pending, total })}
-                  className="rounded bg-amber-100 px-1 text-[10px] font-semibold tabular-nums text-amber-800 ring-1 ring-inset ring-amber-200"
-                >
-                  {t('translation.scope.pending', { pending, total })}
-                </span>
-              ) : (
-                <span
-                  data-testid={`translation-files-scope-count-${entry}`}
-                  data-pending={0}
-                  data-total={total}
-                  className={`rounded px-1 text-[10px] font-semibold tabular-nums ${
-                    active ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-500'
-                  }`}
-                >
-                  {total}
-                </span>
-              )}
-            </button>
-          );
-        })}
-        <div className="ml-auto flex items-center gap-1 pb-1">
+      <TranslationPipelineBar counts={stageCounts} stage={stage} onChange={setStage} />
+
+      {/* One toolbar for "which slice am I looking at": scope chips on the left, people/search
+          filters on the right. It is deliberately a bordered control bar, not a tab strip — the
+          rail above already owns the lifecycle, and two underlined rows read as one broken rail. */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1.5">
+        <div
+          role="group"
+          aria-label={t('translation.scope.aria')}
+          className="flex flex-wrap items-center gap-1"
+        >
+          {SCOPE_ORDER.map((entry) => {
+            const active = scope === entry;
+            const total = scopeCounts[entry];
+            const pending = scopePendingCounts[entry];
+            return (
+              <button
+                key={entry}
+                type="button"
+                aria-pressed={active}
+                data-testid={`translation-files-scope-${entry}`}
+                onClick={() => setScope(entry)}
+                className={`inline-flex items-center gap-1.5 rounded border px-2 py-[3px] text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600 ${
+                  active
+                    ? 'border-blue-200 bg-blue-50 text-blue-800'
+                    : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-800'
+                }`}
+              >
+                {t(SCOPE_LABEL[entry])}
+                {pending > 0 ? (
+                  <span
+                    data-testid={`translation-files-scope-pending-${entry}`}
+                    data-pending={pending}
+                    data-total={total}
+                    title={t('translation.scope.pendingTooltip', { pending, total })}
+                    className="rounded bg-amber-100 px-1 text-[10px] font-semibold tabular-nums text-amber-800 ring-1 ring-inset ring-amber-200"
+                  >
+                    {t('translation.scope.pending', { pending, total })}
+                  </span>
+                ) : (
+                  <span
+                    data-testid={`translation-files-scope-count-${entry}`}
+                    data-pending={0}
+                    data-total={total}
+                    className={`rounded px-1 text-[10px] font-semibold tabular-nums ${
+                      active ? 'bg-white text-blue-700' : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {total}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        <div className="ml-auto flex items-center gap-1.5">
           <select
             data-testid="translation-files-reviewer-filter"
             aria-label={t('translation.files.colReviewer')}
@@ -885,8 +934,6 @@ export function TranslationFilesTab({
           {guidance}
         </p>
       ) : null}
-
-      <TranslationPipelineBar counts={stageCounts} stage={stage} onChange={setStage} />
 
       {selectedFiles.length > 0 ? (
         <div
@@ -947,7 +994,7 @@ export function TranslationFilesTab({
               <button
                 type="button"
                 disabled={!canEdit || busy}
-                onClick={() => void enqueueJob(batch.translatablePaths, 'full')}
+                onClick={() => requestRetranslate(batch.translatablePaths)}
                 className={BATCH_BUTTON}
               >
                 {t('translation.batch.translateFull', { count: batch.translatablePaths.length })}
@@ -1202,6 +1249,39 @@ export function TranslationFilesTab({
         </form>
       ) : null}
 
+      {retranslateRequest ? (
+        <form
+          data-testid="translation-files-retranslate-confirm"
+          onSubmit={(event) => {
+            event.preventDefault();
+            confirmRetranslate();
+          }}
+          className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+        >
+          <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden="true" />
+          <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-slate-700">
+            {t('translation.files.retranslateConfirmBody', {
+              count: retranslateRequest.paths.length,
+            })}
+          </p>
+          <button
+            type="submit"
+            data-testid="translation-files-retranslate-confirm-button"
+            disabled={!canEdit || busy}
+            className={BATCH_PRIMARY}
+          >
+            {t('translation.files.retranslateConfirm')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setRetranslateRequest(null)}
+            className={BATCH_BUTTON}
+          >
+            {t('translation.batch.checkinCancel')}
+          </button>
+        </form>
+      ) : null}
+
       <div className="dita-scroller rounded-lg border border-slate-200 bg-white">
         {/* `min-w` keeps the path column readable: the scroller takes over on narrow viewports
             instead of squeezing every column into unreadable slivers. */}
@@ -1342,7 +1422,7 @@ export function TranslationFilesTab({
                     ) : null}
                     {file.renamedFromPath ? (
                       <span
-                        className="block truncate text-[10px] text-indigo-600"
+                        className="block truncate text-[10px] text-slate-500"
                         title={file.renamedFromPath}
                       >
                         {t('translation.files.renamedFrom', { path: file.renamedFromPath })}
@@ -1435,7 +1515,7 @@ export function TranslationFilesTab({
                           </span>
                         ) : null}
                         {file.localizedAssetOverride ? (
-                          <span className="text-teal-700">{t('translation.files.assetOverride')}</span>
+                          <span className="text-slate-600">{t('translation.files.assetOverride')}</span>
                         ) : null}
                         {hint ? <span className="truncate">{t(hint)}</span> : null}
                       </div>

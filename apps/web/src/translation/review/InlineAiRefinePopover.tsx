@@ -8,6 +8,7 @@
 import type { RefineTranslationSegmentResult } from '../../services/translation-api.js';
 import type { TranslationSegmentReviewView } from '../../services/translation-api.js';
 import type { TagDisplayMode } from '../../editor/visual/tag-display-mode.js';
+import { isRtlLang } from '../target-languages.js';
 import { DitaInlineRenderer } from './DitaInlineRenderer.js';
 import type { Translator } from './review-shared.js';
 import { extractInnerXml } from './segment-xml-utils.js';
@@ -19,6 +20,8 @@ export interface InlineAiRefinePopoverProps {
   instruction: string;
   busy: boolean;
   tagMode: TagDisplayMode;
+  /** Target language of the proposal, so the preview reads in the translation's direction. */
+  targetLang?: string | null;
   onInstructionChange: (value: string) => void;
   onRun: () => void;
   onApply: () => void;
@@ -32,6 +35,7 @@ export function InlineAiRefinePopover({
   instruction,
   busy,
   tagMode,
+  targetLang = null,
   onInstructionChange,
   onRun,
   onApply,
@@ -74,6 +78,8 @@ export function InlineAiRefinePopover({
             innerXml={extractInnerXml(preview.proposedTargetXml)}
             tagMode={tagMode}
             className="review-refine__preview-text"
+            dir={isRtlLang(targetLang) ? 'rtl' : 'ltr'}
+            lang={targetLang || undefined}
           />
           <button
             type="button"

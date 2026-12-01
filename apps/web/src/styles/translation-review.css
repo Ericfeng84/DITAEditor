@@ -569,18 +569,20 @@
 
 /* ------------------------------------------------------------ typography */
 
+/* Indentation is a *text* cue, so it is written with logical properties: a target cell that
+   carries `dir="rtl"` (see the review views) mirrors the indent and its connector line. */
 .review-indent-0 {
-  padding-left: 0;
+  padding-inline-start: 0;
 }
 
 .review-indent-1 {
-  padding-left: 0.85rem;
-  border-left: 2px solid #eef2f7;
+  padding-inline-start: 0.85rem;
+  border-inline-start: 2px solid #eef2f7;
 }
 
 .review-indent-2 {
-  padding-left: 1.7rem;
-  border-left: 2px solid #eef2f7;
+  padding-inline-start: 1.7rem;
+  border-inline-start: 2px solid #eef2f7;
 }
 
 .review-prose {
@@ -622,7 +624,7 @@
 }
 
 .review-prose--dd {
-  padding-left: 0.9rem;
+  padding-inline-start: 0.9rem;
   font-size: 12.5px;
   color: #334155;
 }
@@ -633,13 +635,16 @@
 
 .review-prose--li::before {
   content: '•';
-  margin-right: 0.4rem;
+  margin-inline-end: 0.4rem;
   color: #94a3b8;
 }
 
 .review-prose--note {
-  border-left: 3px solid #bfdbfe;
-  border-radius: 0 6px 6px 0;
+  border-inline-start: 3px solid #bfdbfe;
+  border-start-start-radius: 0;
+  border-start-end-radius: 6px;
+  border-end-end-radius: 6px;
+  border-end-start-radius: 0;
   background: #f8fbff;
   padding: 0.4rem 0.6rem;
   font-size: 12.5px;
@@ -676,8 +681,8 @@
 
 .review-prose--previous {
   margin-top: 0.3rem;
-  border-left: 2px solid #fcd34d;
-  padding-left: 0.5rem;
+  border-inline-start: 2px solid #fcd34d;
+  padding-inline-start: 0.5rem;
   font-size: 11.5px;
   color: #92400e;
 }
@@ -769,7 +774,7 @@
 .review-inline-menucascade .review-inline-uicontrol + .review-inline-uicontrol::before,
 .review-inline-menucascade .review-inline-host .review-inline-uicontrol + .review-inline-uicontrol::before {
   content: '›';
-  margin: 0 2px 0 0;
+  margin-inline: 0 2px;
   color: #94a3b8;
 }
 
@@ -825,6 +830,10 @@
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
+  /* The panel sits inside a target cell that may be `dir="rtl"`, but its toolbar, QA messages and
+     refine labels are workbench UI in the UI language: never mirror the chrome. The writing
+     surface re-asserts the target direction on `.review-segment-editor__host`. */
+  direction: ltr;
 }
 
 .review-segment-editor {
@@ -1290,8 +1299,11 @@
 .review-reading__group--note,
 .review-reading__group--lq {
   margin: 0.55rem 0;
-  border-left: 3px solid #bfdbfe;
-  border-radius: 0 6px 6px 0;
+  border-inline-start: 3px solid #bfdbfe;
+  border-start-start-radius: 0;
+  border-start-end-radius: 6px;
+  border-end-end-radius: 6px;
+  border-end-start-radius: 0;
   background: #f8fbff;
   padding: 0.4rem 0.65rem;
 }
@@ -1396,15 +1408,16 @@
   cursor: text;
 }
 
-/* Lists and steps: real <ul>/<ol> nesting, marker drawn in the paragraph gutter. */
+/* Lists and steps: real <ul>/<ol> nesting, marker drawn in the paragraph gutter. Logical
+   properties keep the marker and the indent on the same side when a target block is RTL. */
 .review-reading__list {
   list-style: none;
   margin: 0.15rem 0;
-  padding-left: 0;
+  padding-inline-start: 0;
 }
 
 .review-reading__list .review-reading__list {
-  padding-left: 1.1rem;
+  padding-inline-start: 1.1rem;
 }
 
 /* The marker and the hover gutter both anchor to the item itself, never to the reading column. */
@@ -1413,13 +1426,13 @@
 }
 
 .review-reading__list > .review-reading__item {
-  padding-left: 1.15rem;
+  padding-inline-start: 1.15rem;
 }
 
 .review-reading__list > .review-reading__item::before {
   content: '•';
   position: absolute;
-  left: 0.1rem;
+  inset-inline-start: 0.1rem;
   top: 0.16rem;
   color: #94a3b8;
 }
@@ -1451,7 +1464,7 @@
 }
 
 .review-reading__dl > dd.review-reading__block {
-  margin-left: 1.1rem;
+  margin-inline-start: 1.1rem;
 }
 
 /* Tables: real <table> alignment, one cell per `entry` segment. */
@@ -1465,7 +1478,7 @@
 .review-reading__table-caption {
   caption-side: top;
   padding-bottom: 0.25rem;
-  text-align: left;
+  text-align: start;
   font-weight: 600;
   color: #0f172a;
 }
@@ -1502,7 +1515,7 @@
   }
 
   .review-reading__list > .review-reading__item {
-    padding-left: 0.9rem;
+    padding-inline-start: 0.9rem;
   }
 }
 

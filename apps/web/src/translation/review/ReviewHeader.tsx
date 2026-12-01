@@ -17,6 +17,7 @@ import {
   Send,
   Upload,
 } from 'lucide-react';
+import type { MessageKey } from '../../i18n/index.js';
 import type { IdentityResponse, IdentityUser } from '../../services/identity-api.js';
 import { SessionSettingsMenu } from '../../components/SessionSettingsMenu';
 import type {
@@ -59,6 +60,12 @@ export interface ReviewHeaderProps {
   canSave: boolean;
   canApply: boolean;
   canCheckin: boolean;
+  /**
+   * `true` once the proposal has been written into the target draft (`approved_draft`).
+   * Re-applying stays legal to refresh that draft, so this — not `canApply` — tells the step
+   * indicator that step 2 is already done.
+   */
+  draftApplied: boolean;
   onSave: () => void;
   onApply: () => void;
   onCheckin: () => void;
@@ -98,6 +105,40 @@ const VIEWS: Array<{ id: ReviewViewMode; labelKey: never }> = [
   { id: 'xmlDiff', labelKey: 'translation.review.xmlDiff' as never },
 ];
 
+/**
+ * The hand-off is strictly serial: edit → save revisions → apply to the target draft → check in.
+ *
+ * Only one step may carry the primary fill, otherwise a reviewer reads "apply" as "delivered"
+ * while the work still sits in their personal Phase 13 draft.
+ */
+type ReviewStep = 1 | 2 | 3;
+type ReviewStepState = 'done' | 'current' | 'upcoming';
+
+function stepCaptionKey(step: ReviewStep | null): MessageKey {
+  switch (step) {
+    case 1:
+      return 'translation.review.stepCaption.save';
+    case 2:
+      return 'translation.review.stepCaption.apply';
+    case 3:
+      return 'translation.review.stepCaption.checkin';
+    case null:
+      return 'translation.review.stepCaption.done';
+  }
+}
+
+/** Numbered badge next to the label; `aria-hidden` keeps the accessible name the plain label. */
+function StepBadge({ step }: { step: ReviewStep }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border border-current text-[10px] font-semibold leading-none opacity-70"
+    >
+      {step}
+    </span>
+  );
+}
+
 export function ReviewHeader({
   t,
   sourcePath,
@@ -123,6 +164,7 @@ export function ReviewHeader({
   canSave,
   canApply,
   canCheckin,
+  draftApplied,
   onSave,
   onApply,
   onCheckin,
@@ -170,6 +212,16 @@ export function ReviewHeader({
   const total = visibleSiblings.length;
   const progressLabel = t('translation.review.fileProgress', { index: activeIndex + 1, total });
   const dirty = dirtyCount > 0 || xmlDirty;
+  // Legality and progress are different questions. `canApply` stays true after a draft exists —
+  // re-applying is how a reviewer refreshes the draft with newer revisions — so a finished step
+  // must be read from the item's state, not from whether the button is enabled.
+  const currentStep: ReviewStep | null = readOnly ? null : dirty ? 1 : draftApplied ? 3 : 2;
+  const stepState = (step: ReviewStep): ReviewStepState => {
+    if (currentStep === null) return 'done';
+    if (step === currentStep) return 'current';
+    return step < currentStep ? 'done' : 'upcoming';
+  };
+  const primaryStep = (step: ReviewStep) => (currentStep === step ? ' review-button--primary' : '');
   const lockLabel = !lock
     ? t('translation.review.lockFree')
     : lock.isMine
@@ -207,7 +259,7 @@ export function ReviewHeader({
               {t('translation.review.title')}
             </h1>
             <span
-              className={`review-pill ${ITEM_TONE[status] ?? ITEM_TONE.ready_for_review}`}
+              className={`review-pill shrink-0 whitespace-nowrap ${ITEM_TONE[status] ?? ITEM_TONE.ready_for_review}`}
               data-testid="review-item-status"
             >
               {t(`translation.itemStatus.${status}` as never)}
@@ -348,15 +400,28 @@ export function ReviewHeader({
             </button>
           </div>
 
+          {/* The caption names the one step that is current, so the three buttons read as a
+              sequence instead of three equal actions. Wide viewports only: below xl the numbered
+              badges carry the same information without stealing header width. */}
+          <span
+            data-testid="review-step-caption"
+            className="hidden whitespace-nowrap text-[10.5px] text-slate-500 2xl:inline"
+          >
+            {t(stepCaptionKey(currentStep))}
+          </span>
+
           <div className="review-header__actions">
             <button
               type="button"
-              className="review-button"
+              className={`review-button${primaryStep(1)}`}
               data-testid="review-save"
+              data-step="1"
+              data-step-state={stepState(1)}
               title={t('translation.review.saveRevisions')}
               disabled={!canSave || saving}
               onClick={onSave}
             >
+              <StepBadge step={1} />
               {saving ? (
                 <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
               ) : (
@@ -369,11 +434,14 @@ export function ReviewHeader({
             </button>
             <button
               type="button"
-              className="review-button review-button--primary"
+              className={`review-button${primaryStep(2)}`}
               data-testid="review-apply-draft"
+              data-step="2"
+              data-step-state={stepState(2)}
               disabled={!canApply || applying || readOnly}
               onClick={onApply}
             >
+              <StepBadge step={2} />
               {applying ? (
                 <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
               ) : (
@@ -385,12 +453,17 @@ export function ReviewHeader({
             </button>
             <button
               type="button"
-              className="review-button review-button--quiet"
+              className={`review-button ${
+                currentStep === 3 ? 'review-button--primary' : 'review-button--quiet'
+              }`}
               data-testid="review-checkin"
+              data-step="3"
+              data-step-state={stepState(3)}
               title={t('translation.review.checkin')}
               disabled={!canCheckin || checkingIn}
               onClick={onCheckin}
             >
+              <StepBadge step={3} />
               {checkingIn ? (
                 <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
               ) : (

@@ -30,6 +30,7 @@ import type { TagDisplayMode } from '../../editor/visual/tag-display-mode.js';
 import { createOxygenTagDom } from '../../editor/visual/decorations/tag-dom.js';
 import { getCurrentLocale, type MessageKey, type MessageParams } from '../../i18n/index.js';
 import type { TranslationSegmentReviewView } from '../../services/translation-api.js';
+import { isRtlLang } from '../target-languages.js';
 import {
   appendInlineSnippet,
   extractInnerXml,
@@ -82,6 +83,11 @@ export interface RichInlineSegmentEditorProps {
    * the same one-click repairs, so the reviewer never sees the same list twice.
    */
   showMissingTags?: boolean;
+  /**
+   * Target language of the draft. The writing surface is *target* prose, so it must be tagged and
+   * measured in that language's direction; the toolbar and QA chrome stay in the UI direction.
+   */
+  targetLang?: string | null;
 }
 
 type EditorMode = 'visual' | 'xml';
@@ -230,6 +236,7 @@ export function RichInlineSegmentEditor({
   initialRaw = false,
   forceXmlRequest = 0,
   showMissingTags = true,
+  targetLang = null,
 }: RichInlineSegmentEditorProps) {
   const attributeMode = Boolean(segment.attributeName);
   const readOnly = segment.protected;
@@ -461,7 +468,13 @@ export function RichInlineSegmentEditor({
       {showHint ? <p className="review-segment-editor__hint">{t(hintKey)}</p> : null}
 
       {mode === 'visual' ? (
-        <div ref={hostRef} className="review-segment-editor__host" data-tag-mode={tagMode} />
+        <div
+          ref={hostRef}
+          className="review-segment-editor__host"
+          data-tag-mode={tagMode}
+          dir={isRtlLang(targetLang) ? 'rtl' : 'ltr'}
+          lang={targetLang || undefined}
+        />
       ) : (
         <textarea
           className="review-segment-editor__raw"
