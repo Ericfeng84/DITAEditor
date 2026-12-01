@@ -767,3 +767,108 @@ export function firstActiveItemId(
   }
   return null;
 }
+
+/* -------------------------------------------------------------------------- */
+/* Proof-desk ledger                                                           */
+/* -------------------------------------------------------------------------- */
+
+/** The proof-desk ledger groups files in lifecycle order (待处理 → … → 已同步). */
+export const LEDGER_STAGES: readonly FileStage[] = [
+  'todo',
+  'translating',
+  'review',
+  'checkin',
+  'synced',
+];
+
+export interface LedgerGroup {
+  stage: FileStage;
+  files: TranslationFileStateView[];
+}
+
+/**
+ * Splits a (already filtered) file list into lifecycle groups, in ledger order, skipping empty
+ * stages — an empty group header would promise work that the table cannot show.
+ */
+export function groupFilesByStage(
+  files: readonly TranslationFileStateView[],
+): LedgerGroup[] {
+  const buckets = new Map<FileStage, TranslationFileStateView[]>();
+  for (const stage of LEDGER_STAGES) buckets.set(stage, []);
+  for (const file of files) buckets.get(stageOfFile(file))?.push(file);
+  return LEDGER_STAGES.map((stage) => ({ stage, files: buckets.get(stage) ?? [] })).filter(
+    (group) => group.files.length > 0,
+  );
+}
+
+/**
+ * Stages whose groups start collapsed.
+ *
+ * Rule: `synced` is the settled default and starts folded whenever real work sits above it, so the
+ * open groups are exactly the ones the band is talking about. When *everything* is synced the
+ * folded ledger would hide the whole pair, so the single synced group starts open instead.
+ */
+export function defaultCollapsedStages(
+  files: readonly TranslationFileStateView[],
+): ReadonlySet<FileStage> {
+  const groups = groupFilesByStage(files);
+  const onlySynced = groups.length === 1 && groups[0]?.stage === 'synced';
+  return onlySynced ? new Set() : new Set<FileStage>(['synced']);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Row menu (proof-desk action column)                                         */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Preferred order of the row `⋯` menu, after the single primary action:
+ * re-translate → apply to draft → preview in target editor → mark synced → review record,
+ * then the asset/structure-specific moves, with destructive entries always last.
+ */
+const ROW_MENU_ORDER: readonly RowActionId[] = [
+  'retranslate',
+  'apply_draft',
+  'open_target_editor',
+  'mark_synced',
+  'open_review',
+  'sync_asset',
+  'override_with_source',
+  'keep_local_version',
+  'sync_passthrough',
+  'migrate_renamed',
+  'ai_translate',
+  'open_queue',
+  'checkin',
+  'keep_target',
+];
+
+export interface RowMenuActions {
+  /** The one primary row action (`null` for settled rows with nothing to do). */
+  primary: RowActionId | null;
+  /** Remaining legal actions inside the `⋯` menu, in display order. */
+  menu: RowActionId[];
+  /** Destructive tail of the menu, rendered after a divider. */
+  danger: RowActionId[];
+}
+
+/**
+ * Proof-desk row actions: at most one primary button plus one `⋯` menu, and every entry comes
+ * straight from `getRowCapabilities`, so an illegal action can never be rendered.
+ */
+export function getRowMenuActions(file: TranslationFileStateView): RowMenuActions {
+  const capabilities = getRowCapabilities(file);
+  const legal = [...capabilities.primary, ...capabilities.secondary];
+  // Settled rows own no primary button at all — colour and weight stay reserved for real work.
+  // Someone else's draft is the one exception: the row leads with a *preview* of the target
+  // edition, matching the amber band above it.
+  const previewFirst =
+    capabilities.primary.length === 0 &&
+    isForeignDraft(file) &&
+    legal.includes('open_target_editor');
+  const primary = previewFirst ? 'open_target_editor' : (capabilities.primary[0] ?? null);
+  const rest = legal.filter((action) => action !== primary);
+  const menu = ROW_MENU_ORDER.filter((action) => rest.includes(action));
+  // Anything legal but not in the curated order still must stay reachable.
+  for (const action of rest) if (!menu.includes(action)) menu.push(action);
+  return { primary, menu, danger: [...capabilities.danger] };
+}

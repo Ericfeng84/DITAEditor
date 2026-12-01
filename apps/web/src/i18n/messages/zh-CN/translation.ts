@@ -113,6 +113,8 @@ export const zhCNTranslation = {
   'translation.files.searchPlaceholder': '搜索源文件或目标文件路径',
   'translation.files.searchAria': '搜索翻译文件',
   'translation.files.selected': '已选 {count} 个文件',
+  'translation.files.selectAllAria': '全选当前视图下的 {count} 个文件',
+  'translation.files.deselectAllAria': '取消全选当前视图下的 {count} 个文件',
   'translation.files.clearSelection': '清除选择',
   'translation.files.translateIncremental': '增量 AI 翻译',
   'translation.files.translateFull': '全量 AI 翻译',
@@ -132,7 +134,7 @@ export const zhCNTranslation = {
   'translation.files.openCheckedInReview': '查看最近签入的审校记录（只读）',
   'translation.files.openTargetEditor': '尚未翻译，打开目标手册',
   'translation.files.translateOne': '翻译此文件',
-  'translation.files.selectAll': '全选当前列表',
+  'translation.files.selectAll': '全选',
   'translation.files.selectRow': '选择 {path}',
   'translation.files.empty': '还没有扫描到文件，先运行一次“扫描增量变更”。',
   'translation.files.emptyFiltered': '没有符合当前筛选条件的文件。',
@@ -202,6 +204,34 @@ export const zhCNTranslation = {
   'translation.scenario.scanBusy': '正在检查…',
   'translation.scenario.scanSummary': '新增 {created} · 更新 {updated} · 移除 {removed} · 重命名 {renames}',
   'translation.scenario.blocked': '当前身份没有修改权限，只能查看进度。',
+  'translation.scenario.runningJob.cancel': '取消任务',
+
+  /* -------------------------------------------------------- proof desk */
+  'translation.masthead.pairAria': '语言对 {source} → {target}',
+  'translation.masthead.manual': '{name}（{lang}）',
+  // The link counters include assets and config, so this must say 文件; claiming 文档 made the
+  // masthead read 22/29 while the ledger below showed 18/25 docs.
+  'translation.masthead.syncedProgress': '已同步 {synced} / {total} 个文件',
+  'translation.masthead.syncedAll': '全部 {total} 个文件已同步',
+  'translation.band.eyebrow': '下一步',
+  'translation.pipeline.stageTitle': '{name}，{count} 个文件',
+  'translation.pipeline.helpAria': '查看阶段说明',
+  'translation.pipeline.legendTitle': '阶段说明',
+  'translation.pipeline.legendFoot': '分组标题上的计数与这里同源，永远描述当前工作区范围。',
+  'translation.lineage.selectLabel': '目标语言',
+  'translation.lineage.selectAria': '选择语言对',
+  'translation.ledger.toggleAria': '展开或收起「{stage}」分组',
+  'translation.row.more': '更多操作',
+  'translation.row.preview': '预览',
+  'translation.row.reviewHistory': '查看审校记录',
+  'translation.files.reviewerSettled': '已同步，无需审校人',
+  'translation.tray.selected': '已选 {count} 个',
+  'translation.tray.breakdown': '待审校 {review} · 待签入 {checkin}',
+  'translation.tray.more': '更多操作',
+  'translation.colophon.lastScan':
+    '上次检查：新增 {created} · 更新 {updated} · 移除 {removed} · 重命名 {renames}',
+  'translation.colophon.noScan': '本次会话尚未检查源手册。',
+  'translation.colophon.totals': '共 {count} 个文件（{docs} 文档 · {assets} 资源 · {structure} 配置）',
 
   /* ----------------------------------------------------- workspace scope */
   'translation.scope.aria': '工作区范围',
@@ -278,7 +308,7 @@ export const zhCNTranslation = {
 
   /* -------------------------------------------------------- row actions */
   'translation.row.aiTranslate': 'AI 翻译',
-  'translation.row.retranslate': '重新翻译',
+  'translation.row.retranslate': '重新翻译（全量）',
   'translation.row.openQueue': '查看队列',
   'translation.row.openReview': '双语审校',
   'translation.row.applyDraft': '采纳到草稿',
@@ -290,7 +320,7 @@ export const zhCNTranslation = {
   'translation.row.syncPassthrough': '同步源配置',
   'translation.row.stageDelete': '从目标草稿删除',
   'translation.row.keepTarget': '保留目标文件',
-  'translation.row.openTarget': '目标编辑器',
+  'translation.row.openTarget': '在目标编辑器预览',
   'translation.row.migrateRenamed': '迁移旧译文',
   'translation.row.svgKind': 'SVG',
   'translation.row.hint.keydef_map': '目录标题与键定义需人工复核',

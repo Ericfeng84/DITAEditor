@@ -1,0 +1,877 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light" />
+<title>翻译中心 · 校样台 高保真稿</title>
+<style>
+  /* ============================================================ tokens */
+  :root{
+    --ink-900:#0f172a; --ink-800:#1e293b; --ink-700:#334155; --ink-600:#475569;
+    --ink-500:#64748b; --ink-400:#94a3b8;
+    --rule-300:#cbd5e1; --rule-200:#e2e8f0; --rule-100:#eef2f7;
+    --wash:#f1f5f9; --canvas:#f8fafc; --paper:#ffffff;
+    --blue:#2563eb; --blue-deep:#1d4ed8; --blue-wash:#dbeafe; --blue-50:#eff6ff;
+    --green:#059669; --green-deep:#047857; --green-50:#ecfdf5;
+    --ochre:#d97706; --ochre-deep:#92400e; --ochre-50:#fffbeb;
+    --rose:#e11d48; --rose-deep:#be123c;
+    --sans:Inter,-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC","Segoe UI",sans-serif;
+    --mono:"JetBrains Mono","JetBrainsMono Nerd Font Mono","SF Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --shadow-float:0 10px 15px -3px rgba(15,23,42,.10),0 4px 6px -4px rgba(15,23,42,.10);
+    --shadow-lift:0 4px 6px -1px rgba(15,23,42,.10),0 2px 4px -2px rgba(15,23,42,.10);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:#e8ecf2; color:var(--ink-900);
+    font-family:var(--sans); font-size:12px; line-height:1.5;
+    -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+  }
+  button{font-family:inherit}
+  .mono{font-family:var(--mono);font-variant-ligatures:none}
+  .tnum{font-variant-numeric:tabular-nums}
+  .spacer{flex:1;min-width:0}
+  .i{width:12px;height:12px;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;display:block}
+  .i.sm{width:11px;height:11px}
+  .i.lg{width:14px;height:14px}
+
+  /* ====================================================== comp sheet chrome */
+  .comp{max-width:1520px;margin:0 auto;padding:34px 28px 72px}
+  .comp-head{display:flex;align-items:flex-start;gap:20px;margin-bottom:26px}
+  .comp-eyebrow{font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:#64748b;margin-bottom:6px}
+  .comp h1{margin:0;font-size:19px;font-weight:650;letter-spacing:-.018em}
+  .comp-lede{margin:6px 0 0;font-size:12px;line-height:1.65;color:#475569;max-width:760px}
+  .comp-decisions{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+  .decision{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border:1px solid #cfd8e4;border-radius:6px;background:#fff;font-size:10.5px;color:#334155}
+  .decision b{font-weight:600;color:#0f172a}
+  .decision .tick{color:#059669}
+
+  .board{margin:0 0 38px}
+  .board-head{display:flex;align-items:baseline;gap:10px;margin-bottom:9px}
+  .board-id{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:19px;padding:0 5px;border:1px solid #cfd8e4;border-radius:4px;background:#fff;font-family:var(--mono);font-size:10px;font-weight:600;color:#475569}
+  .board-title{font-size:12.5px;font-weight:600;letter-spacing:-.005em}
+  .board-spec{margin-left:auto;font-family:var(--mono);font-size:10px;color:#7c8da4}
+  .frame{background:#fff;border:1px solid #c3cfdd;border-radius:8px;overflow:hidden;box-shadow:0 22px 48px -34px rgba(15,23,42,.55)}
+
+  /* ================================================================ app */
+  .app{display:flex;flex-direction:column;background:var(--canvas);color:var(--ink-900);position:relative;overflow:hidden}
+
+  /* top bar */
+  .topbar{
+    flex:none;height:48px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+    align-items:center;gap:12px;padding:0 16px;background:#fff;
+    border-bottom:1px solid var(--rule-200);
+  }
+  .topbar-left{display:flex;align-items:center;gap:8px;min-width:0}
+  .topbar-right{display:flex;align-items:center;justify-content:flex-end;gap:4px}
+  .vdivide{width:1px;height:18px;background:var(--rule-200);flex:none}
+  .brand{width:26px;height:26px;border-radius:6px;background:var(--ink-900);color:#fff;display:flex;align-items:center;justify-content:center;flex:none}
+  .brand .i{width:14px;height:14px}
+  .titleline{display:flex;align-items:baseline;gap:6px;min-width:0}
+  .pagetitle{font-size:12px;font-weight:650;letter-spacing:-.01em;white-space:nowrap}
+  .manualref{font-size:10.5px;color:var(--ink-400);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:24px;padding:0 9px;border-radius:6px;border:1px solid transparent;background:none;color:var(--ink-700);font-size:11px;font-weight:500;white-space:nowrap;cursor:pointer;transition:background .12s ease,border-color .12s ease,color .12s ease}
+  .btn .i{width:11px;height:11px}
+  .btn-quiet{border-color:var(--rule-200);background:#fff;color:var(--ink-700)}
+  .btn-quiet:hover{border-color:#bfdbfe;background:var(--blue-50);color:var(--blue-deep)}
+  .btn-ink{background:var(--ink-900);border-color:var(--ink-900);color:#fff;font-weight:550}
+  .btn-ink:hover{background:var(--ink-800);border-color:var(--ink-800)}
+  .btn-ink .i{color:#fff}
+  .btn-mini{display:inline-flex;align-items:center;gap:3px;height:21px;padding:0 7px;border:1px solid var(--rule-300);border-radius:5px;background:#fff;color:var(--ink-800);font-size:10.5px;font-weight:550;white-space:nowrap;cursor:pointer}
+  .btn-mini:hover{border-color:var(--ink-500);background:var(--wash)}
+  .btn-mini.is-ink{background:var(--ink-900);border-color:var(--ink-900);color:#fff}
+  .btn-ghost{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:0;border-radius:5px;background:none;color:var(--ink-400);cursor:pointer}
+  .btn-ghost:hover{background:var(--wash);color:var(--ink-800)}
+  .btn-ghost .i{width:12px;height:12px}
+
+  .tabs{display:flex;align-items:center;gap:1px;padding:2px;border:1px solid var(--rule-200);background:var(--wash);border-radius:8px}
+  .tabs button{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border:0;border-radius:6px;background:none;color:var(--ink-600);font-size:11px;font-weight:500;cursor:pointer;white-space:nowrap}
+  .tabs button .i{width:12px;height:12px;color:var(--ink-500)}
+  .tabs button[aria-selected="true"]{background:#fff;color:var(--ink-900);box-shadow:0 1px 2px rgba(15,23,42,.07)}
+  .tabs button[aria-selected="true"] .i{color:var(--ink-800)}
+  .live-dot{width:5px;height:5px;border-radius:50%;background:var(--blue);margin-left:1px;box-shadow:0 0 0 2px rgba(37,99,235,.16)}
+
+  .tabbar{display:none;flex:none;height:38px;align-items:center;gap:2px;padding:0 10px;background:#fff;border-bottom:1px solid var(--rule-200);overflow:hidden}
+  .tabbar button{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border:0;border-radius:6px;background:none;font-size:11px;font-weight:500;color:var(--ink-600);white-space:nowrap}
+  .tabbar button[aria-selected="true"]{background:var(--blue-50);color:var(--blue-deep)}
+
+  /* body / rail */
+  .body{flex:1;min-height:0;display:flex}
+  .rail{flex:none;width:240px;background:#fff;border-right:1px solid var(--rule-200);display:flex;flex-direction:column;min-height:0}
+  .rail-head{flex:none;height:34px;display:flex;align-items:center;gap:6px;padding:0 8px 0 12px;border-bottom:1px solid var(--rule-100)}
+  .rail-title{font-size:10px;font-weight:600;letter-spacing:.05em;color:var(--ink-500)}
+  .count{display:inline-flex;align-items:center;justify-content:center;min-width:15px;height:14px;padding:0 3px;border-radius:3px;background:var(--wash);color:var(--ink-500);font-family:var(--mono);font-size:10px;font-weight:600}
+  .tree{padding:8px 6px;display:flex;flex-direction:column;gap:1px}
+  .node{display:flex;align-items:center;gap:6px;min-width:0;height:26px;padding:0 4px 0 6px;border-radius:6px;cursor:pointer}
+  .node:hover{background:var(--canvas)}
+  .node[data-active="true"]{background:var(--blue-50);box-shadow:inset 0 0 0 1px #bfdbfe}
+  .node .lang{font-family:var(--mono);font-size:11px;font-weight:600;color:var(--ink-800);white-space:nowrap}
+  .node .pct{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--ink-500);font-variant-numeric:tabular-nums}
+  .node[data-active="true"] .pct{color:var(--blue-deep)}
+  .badge-root{display:inline-flex;align-items:center;height:14px;padding:0 4px;border-radius:3px;background:var(--ink-900);color:#fff;font-size:10px;font-weight:600;letter-spacing:.02em;white-space:nowrap}
+  .root-manual{padding:0 6px 4px 26px;font-size:10px;color:var(--ink-400);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .branch{margin-left:14px;padding-left:6px;border-left:1px solid var(--rule-200);display:flex;flex-direction:column;gap:1px}
+  .pending-dot{width:5px;height:5px;border-radius:50%;background:var(--ochre);flex:none}
+  .rail-foot{margin-top:auto;padding:8px;border-top:1px solid var(--rule-100)}
+  .add-lang{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;height:26px;border:1px dashed var(--rule-300);border-radius:6px;background:#fff;color:var(--ink-600);font-size:11px;font-weight:500;cursor:pointer}
+  .add-lang:hover{border-color:#93c5fd;color:var(--blue-deep)}
+  .rail.is-collapsed{width:48px;align-items:center;padding:8px 0;gap:8px}
+  .rail.is-collapsed .vtitle{writing-mode:vertical-rl;font-size:10px;font-weight:600;letter-spacing:.16em;color:var(--ink-500)}
+  .rail.is-collapsed .spacer{flex:1}
+
+  .pairbar{display:none;flex:none;height:38px;align-items:center;gap:8px;padding:0 12px;background:#fff;border-bottom:1px solid var(--rule-200)}
+  .pairbar .plabel{font-size:10px;font-weight:600;letter-spacing:.04em;color:var(--ink-400)}
+  .pairbar .chev{color:var(--ink-400);margin-left:2px}
+
+  /* main / sheet */
+  .main{flex:1;min-width:0;min-height:0;padding:12px 16px 16px;display:flex}
+  .sheet{flex:1;min-width:0;min-height:0;background:var(--paper);border:1px solid var(--rule-200);border-radius:12px;display:flex;flex-direction:column;overflow:hidden;position:relative}
+
+  .masthead{flex:none;display:flex;align-items:flex-start;gap:16px;padding:13px 16px 11px}
+  .mast-id{min-width:0}
+  .pair{display:flex;align-items:baseline;gap:7px;font-family:var(--mono);font-size:17px;font-weight:600;letter-spacing:-.02em;line-height:1.25}
+  .pair .src{color:var(--ink-400);font-weight:500}
+  .pair .arrow{color:var(--rule-300);font-size:12px;font-weight:400}
+  .pair .tgt{color:var(--ink-900);padding:0 1px 2px;box-shadow:inset 0 -2px 0 var(--blue)}
+  .meta{display:flex;align-items:center;gap:6px;margin-top:4px;min-width:0;font-size:10.5px;color:var(--ink-500)}
+  .meta .manual{color:var(--ink-600);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sep{color:var(--rule-300)}
+  .branch-chip{display:inline-flex;align-items:center;height:15px;padding:0 4px;border:1px solid var(--rule-200);border-radius:4px;background:var(--wash);color:var(--ink-600);font-family:var(--mono);font-size:10px;line-height:1;white-space:nowrap}
+  .sync{display:inline-flex;align-items:center;gap:3px;font-weight:500;white-space:nowrap}
+  .sync .i{width:10px;height:10px}
+  .sync.ok{color:var(--green-deep)}
+  .sync.pending{color:var(--ink-500);font-weight:400}
+  .mast-actions{margin-left:auto;flex:none;padding-top:2px}
+
+  .progress{flex:none;display:flex;align-items:center;gap:8px;padding:2px 16px 8px}
+  .track{flex:1;height:6px;display:flex;border-radius:99px;overflow:hidden;background:var(--wash);box-shadow:inset 0 0 0 1px rgba(203,213,225,.55)}
+  .track span{height:100%;box-shadow:inset -1px 0 0 #fff}
+  .track .s-todo{background:#94a3b8}
+  .track .s-translating{background:#3b82f6}
+  .track .s-review{background:#fbbf24}
+  .track .s-checkin{background:#d97706}
+  .track .s-synced{background:#10b981}
+  .helpq{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;padding:0;border:0;border-radius:50%;background:none;color:var(--ink-400);cursor:pointer;flex:none}
+  .helpq:hover{background:var(--wash);color:var(--ink-700)}
+  .helpq .i{width:11px;height:11px}
+
+  .band{flex:none;display:flex;align-items:center;gap:8px;height:42px;padding:0 12px 0 13px;border-top:1px solid var(--rule-100);border-bottom:1px solid var(--rule-200);background:#fff}
+  .band::before{content:"";width:2px;height:22px;border-radius:1px;background:var(--blue);flex:none}
+  .band[data-tone="ochre"]::before{background:var(--ochre)}
+  .band[data-tone="quiet"]::before{background:var(--rule-300)}
+  .eyebrow{font-size:10px;font-weight:600;letter-spacing:.06em;color:var(--ink-400);white-space:nowrap}
+  .vrule{width:1px;height:13px;background:var(--rule-200);flex:none}
+  .btitle{font-size:12px;font-weight:600;color:var(--ink-900);letter-spacing:-.005em;white-space:nowrap}
+  .bsub{font-size:10.5px;color:var(--ink-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .band .btn{height:25px}
+
+  .toolbar{flex:none;display:flex;align-items:center;gap:8px;padding:8px 16px;border-bottom:1px solid var(--rule-200)}
+  .scopes{display:flex;align-items:center;gap:4px}
+  .scope{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border:1px solid var(--rule-200);border-radius:5px;background:#fff;color:var(--ink-600);font-size:10.5px;font-weight:500;cursor:pointer}
+  .scope:hover{background:var(--canvas);border-color:var(--rule-300)}
+  .scope[aria-pressed="true"]{border-color:#bfdbfe;background:var(--blue-50);color:#1e40af}
+  .scope .n{display:inline-flex;align-items:center;justify-content:center;min-width:15px;height:14px;padding:0 3px;border-radius:3px;background:var(--wash);color:var(--ink-500);font-family:var(--mono);font-size:10px;font-weight:600}
+  .scope[aria-pressed="true"] .n{background:#fff;color:var(--blue-deep)}
+  .toolbar-right{display:flex;align-items:center;gap:6px;margin-left:auto}
+  .selectish{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 7px;border:1px solid var(--rule-200);border-radius:5px;background:#fff;color:var(--ink-600);font-size:10.5px;cursor:pointer}
+  .selectish .i{color:var(--ink-400)}
+  .search{display:flex;align-items:center;gap:5px;height:24px;width:188px;padding:0 8px;border:1px solid var(--rule-200);border-radius:5px;background:#fff;color:var(--ink-400)}
+  .search span{font-size:10.5px;color:var(--ink-400)}
+
+  /* ledger */
+  .ledger{flex:1;min-height:0;overflow:auto}
+  .group{border-top:1px solid var(--rule-200)}
+  .group:first-child{border-top:0}
+  .ghead{display:flex;align-items:center;gap:7px;height:30px;padding:0 16px 0 12px;background:#fbfcfe}
+  .ghead .chev{color:var(--ink-400);transition:transform .12s ease}
+  .ghead[data-collapsed="true"] .chev{transform:rotate(-90deg)}
+  .dot{width:6px;height:6px;border-radius:50%;flex:none}
+  .gname{font-size:11px;font-weight:600;color:var(--ink-800);white-space:nowrap}
+  .gcount{display:inline-flex;align-items:center;justify-content:center;min-width:15px;height:14px;padding:0 3px;border-radius:3px;background:#e9eef5;color:var(--ink-500);font-family:var(--mono);font-size:10px;font-weight:600}
+  .gdesc{font-size:10.5px;color:var(--ink-400);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  .rows{display:flex;flex-direction:column}
+  .row{position:relative;display:grid;grid-template-columns:22px minmax(0,1fr) 112px 104px;align-items:center;height:34px;padding:0 12px 0 10px;border-top:1px solid var(--rule-100);background:#fff}
+  .row:first-child{border-top:0}
+  .row:hover{background:#fbfcfe}
+  .row[data-selected="true"]{background:#f6faff}
+  .row[data-selected="true"]:hover{background:#f1f7ff}
+  .cb{width:12px;height:12px;margin:0;accent-color:var(--blue);cursor:pointer}
+  .pcell{display:flex;align-items:center;gap:6px;min-width:0;padding-right:12px}
+  .pcell .i{color:var(--ink-400)}
+  .kindtag{flex:none;display:inline-flex;align-items:center;height:14px;padding:0 3px;border:1px solid var(--rule-200);border-radius:3px;background:#fff;color:var(--ink-500);font-size:10px;line-height:1;white-space:nowrap}
+  .pname{min-width:0;font-family:var(--mono);font-size:11px;color:var(--ink-800);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .note{flex:none;font-size:10px;color:var(--ink-500);white-space:nowrap}
+  .note.warn{color:var(--ochre-deep)}
+  .note.foreign{color:var(--ochre-deep)}
+  .reviewer{min-width:0;font-size:10.5px;color:var(--ink-600);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .reviewer.empty{color:var(--ink-400)}
+  .acts{display:flex;align-items:center;justify-content:flex-end;gap:1px}
+  .acts .btn-ghost{width:20px;height:20px;opacity:.55}
+  .row:hover .acts .btn-ghost{opacity:1}
+
+  .menu{position:absolute;right:10px;top:30px;z-index:8;width:186px;padding:4px;background:#fff;border:1px solid var(--rule-200);border-radius:8px;box-shadow:var(--shadow-float)}
+  .menu button{display:flex;align-items:center;gap:7px;width:100%;height:26px;padding:0 7px;border:0;border-radius:5px;background:none;color:var(--ink-700);font-size:10.5px;text-align:left;cursor:pointer}
+  .menu button:hover{background:var(--wash)}
+  .menu button .i{width:11px;height:11px;color:var(--ink-400)}
+  .menu hr{margin:4px 0;border:0;border-top:1px solid var(--rule-100)}
+  .menu .danger{color:var(--rose-deep)}
+  .menu .danger .i{color:var(--rose)}
+
+  .colophon{flex:none;display:flex;align-items:center;gap:7px;height:32px;padding:0 16px;border-top:1px solid var(--rule-200);background:#fff;font-size:10px;color:var(--ink-400)}
+  .colophon .i{width:10px;height:10px}
+  .colophon .right{margin-left:auto;font-variant-numeric:tabular-nums}
+
+  /* tray */
+  .tray{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);z-index:7;display:flex;align-items:center;gap:9px;height:40px;padding:0 8px 0 13px;background:#fff;border:1px solid var(--rule-300);border-radius:8px;box-shadow:var(--shadow-float);white-space:nowrap}
+  .tray .sel{font-size:10.5px;color:var(--ink-500)}
+  .tray .sel b{color:var(--ink-900);font-weight:600}
+  .tray .sel .mono{color:var(--ink-600)}
+  .tray .div{width:1px;height:18px;background:var(--rule-200)}
+  .tray .more{display:inline-flex;align-items:center;gap:3px}
+  .tray .cancel{font-size:10.5px;color:var(--ink-500);padding:0 5px;border:0;background:none;cursor:pointer}
+  .tray .cancel:hover{color:var(--ink-800)}
+
+  /* mobile cards */
+  .cardrow{display:flex;flex-direction:column;gap:3px;padding:7px 12px 8px 30px;border-top:1px solid var(--rule-100);background:#fff;position:relative}
+  .cardrow:hover{background:#fbfcfe}
+  .cardrow .cb{position:absolute;left:12px;top:12px}
+  .cardmain{display:flex;align-items:center;gap:6px;min-width:0}
+  .cardsub{display:flex;align-items:center;gap:6px;padding-left:18px;font-size:10px;color:var(--ink-500)}
+
+  /* legend detail */
+  .legend-stage{position:relative;padding:22px;background:var(--canvas);height:100%}
+  .legend-anchor{display:flex;align-items:center;gap:10px;padding:0 2px 10px}
+  .legend-anchor .track{flex:1}
+  .legend-pop{width:364px;margin-left:auto;background:#fff;border:1px solid var(--rule-200);border-radius:8px;box-shadow:var(--shadow-float);padding:10px 11px 8px}
+  .legend-pop h3{margin:0 0 6px;font-size:11px;font-weight:600;color:var(--ink-900)}
+  .lrow{padding:6px 0;border-top:1px solid var(--rule-100)}
+  .lhead{display:flex;align-items:center;gap:6px}
+  .lname{font-size:10.5px;font-weight:600;color:var(--ink-800)}
+  .lnum{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--ink-500);font-variant-numeric:tabular-nums}
+  .ldesc{margin:2px 0 0 12px;font-size:10px;line-height:1.5;color:var(--ink-500)}
+  .legend-pop .foot{margin-top:6px;padding-top:6px;border-top:1px solid var(--rule-100);font-size:10px;color:var(--ink-400)}
+
+  /* capture mode: one artboard, no comp chrome (used for screenshots) */
+  body.capture{background:#fff}
+  body.capture .comp{padding:0;max-width:none}
+  body.capture .comp-head,body.capture .board-head{display:none}
+  body.capture .board{display:none;margin:0}
+  body.capture .board.on{display:block}
+  body.capture .frame{border:0;border-radius:0;box-shadow:none}
+
+  /* 1024 tweaks */
+  .app[data-w="1024"] .rail{width:200px}
+  .app[data-w="1024"] .row{grid-template-columns:22px minmax(0,1fr) 96px 96px}
+  .app[data-w="1024"] .bsub{display:none}
+  .app[data-w="1024"] .search{width:164px}
+  .app[data-w="1024"] .pname{font-size:10.5px}
+
+  /* 900 mobile */
+  .app[data-mobile="true"] .topbar{grid-template-columns:minmax(0,1fr) auto;height:44px;padding:0 12px}
+  .app[data-mobile="true"] .tabs{display:none}
+  .app[data-mobile="true"] .tabbar{display:flex}
+  .app[data-mobile="true"] .pairbar{display:flex}
+  .app[data-mobile="true"] .main{padding:10px 10px 12px}
+  .app[data-mobile="true"] .masthead{padding:11px 12px 9px;gap:8px}
+  .app[data-mobile="true"] .pair{font-size:15px}
+  .app[data-mobile="true"] .meta{flex-wrap:wrap;row-gap:3px}
+  .app[data-mobile="true"] .meta .manual{max-width:220px}
+  .app[data-mobile="true"] .progress{padding:2px 12px 8px}
+  .app[data-mobile="true"] .band{height:auto;min-height:42px;flex-wrap:wrap;padding:6px 10px;gap:6px}
+  .app[data-mobile="true"] .band .bsub{display:none}
+  .app[data-mobile="true"] .band .btn{margin-left:auto}
+  .app[data-mobile="true"] .toolbar{padding:7px 10px;flex-wrap:wrap}
+  .app[data-mobile="true"] .search{width:140px}
+  .app[data-mobile="true"] .ghead{padding:0 12px 0 10px}
+  .app[data-mobile="true"] .gdesc{display:none}
+  .app[data-mobile="true"] .colophon{padding:0 12px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M3 21v-5h5"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+  <symbol id="i-list-checks" viewBox="0 0 24 24"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M10 2v8l3-3 3 3V2"/><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></symbol>
+  <symbol id="i-file-code" viewBox="0 0 24 24"><path d="M10 12.5 8 15l2 2.5"/><path d="m14 12.5 2 2.5-2 2.5"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></symbol>
+  <symbol id="i-panel-close" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></symbol>
+  <symbol id="i-panel-open" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-clipboard" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="i-languages" viewBox="0 0 24 24"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></symbol>
+</svg>
+
+<div class="comp">
+  <header class="comp-head">
+    <div>
+      <div class="comp-eyebrow">DITAEditor · 翻译中心</div>
+      <h1>校样台 The Proof Desk — 高保真稿</h1>
+      <p class="comp-lede">
+        一对语言一张纸：语言对做标题，阶段做分组，例外才上色，下一步永远在页眉下那一行。
+        下列画板均为真实像素尺寸，可直接与现网 <span class="mono">/manuals/:id/translation</span> 对照。
+      </p>
+      <div class="comp-decisions">
+        <span class="decision"><span class="tick">✓</span>方向 <b>校样台</b></span>
+        <span class="decision"><span class="tick">✓</span>全同步主行动 <b>检查源手册更新</b></span>
+        <span class="decision"><span class="tick">✓</span>单语言对 <b>家族栏收成 48px</b></span>
+      </div>
+    </div>
+  </header>
+
+  <section class="board" data-board="A">
+    <div class="board-head">
+      <span class="board-id">A</span>
+      <span class="board-title">有活干：8 篇待审校 · 3 篇待签入，已同步折叠</span>
+      <span class="board-spec">1440 × 900</span>
+    </div>
+    <div class="frame"><div id="board-a"></div></div>
+  </section>
+
+  <section class="board" data-board="B">
+    <div class="board-head">
+      <span class="board-id">B</span>
+      <span class="board-title">全部同步：没有绿色横幅，页眉淡绿字，纸由 colophon 收尾</span>
+      <span class="board-spec">1440 × 900</span>
+    </div>
+    <div class="frame"><div id="board-b"></div></div>
+  </section>
+
+  <section class="board" data-board="C">
+    <div class="board-head">
+      <span class="board-id">C</span>
+      <span class="board-title">1024 宽：四列自适应，操作列不再被横向滚动推出视野</span>
+      <span class="board-spec">1024 × 900</span>
+    </div>
+    <div class="frame"><div id="board-c"></div></div>
+  </section>
+
+  <section class="board" data-board="D">
+    <div class="board-head">
+      <span class="board-id">D</span>
+      <span class="board-title">900 以下：家族栏变语言对选择条，表格改双行卡片</span>
+      <span class="board-spec">900 × 820</span>
+    </div>
+    <div class="frame"><div id="board-d"></div></div>
+  </section>
+
+  <section class="board" data-board="E">
+    <div class="board-head">
+      <span class="board-id">E</span>
+      <span class="board-title">阶段说明：从常驻图例收进一个 ? 弹层</span>
+      <span class="board-spec">460 × 430</span>
+    </div>
+    <div class="frame" style="width:460px"><div id="board-e"></div></div>
+  </section>
+
+  <section class="board" data-board="F">
+    <div class="board-head">
+      <span class="board-id">F</span>
+      <span class="board-title">草稿归属他人：行动带只留琥珀说明，行内没有签入按钮</span>
+      <span class="board-spec">1440 × 520</span>
+    </div>
+    <div class="frame"><div id="board-f"></div></div>
+  </section>
+
+  <section class="board" data-board="G">
+    <div class="board-head">
+      <span class="board-id">G</span>
+      <span class="board-title">运行中：行动带本身就是进度条，不必跳到队列页</span>
+      <span class="board-spec">1440 × 520</span>
+    </div>
+    <div class="frame"><div id="board-g"></div></div>
+  </section>
+
+</div>
+
+<script>
+/* --------------------------------------------------------------- data */
+const PATHS = {
+  review: [
+    ['concepts/authoring-workflow.dita','','林知远',''],
+    ['concepts/workspace-model.dita','需人工复核','','warn'],
+    ['tasks/create-map-structure.dita','','',''],
+    ['references/rest-api-endpoints.dita','','周砚',''],
+    ['concepts/ai-and-import.dita','','',''],
+    ['tasks/deploy-worker.dita','','林知远',''],
+    ['references/docker-and-cli.dita','','',''],
+    ['references/specialized-passthrough.dita','需人工复核','','warn']
+  ],
+  checkin: [
+    ['references/publish-themes.dita','','周砚',''],
+    ['tasks/configure-cjk-pdf.dita','','林知远',''],
+    ['references/server-sizing-cals.dita','','','']
+  ],
+  synced: [
+    'concepts/dita-architecture.dita',
+    'concepts/editor-workspace.dita',
+    'tasks/install-dita-ot.dita',
+    'references/dita-element-quickref.dita',
+    'maps/getting-started.ditamap',
+    'maps/product-manual.ditamap'
+  ]
+};
+
+const STAGE = {
+  todo:        { name:'待处理', dot:'#94a3b8', desc:'还没开始，或源文有更新。' },
+  translating: { name:'翻译中', dot:'#3b82f6', desc:'AI 任务执行中，完成即进入待审校。' },
+  review:      { name:'待审校', dot:'#fbbf24', desc:'逐段对照源文确认后再采纳。' },
+  checkin:     { name:'待签入', dot:'#d97706', desc:'草稿已确认，签入后写入目标分支基线。' },
+  synced:      { name:'已同步', dot:'#10b981', desc:'与源文一致，源文再变更时才回到待处理。' }
+};
+
+const KIND = {
+  topic:   { tag:'',        icon:'file-text' },
+  map:     { tag:'Map',     icon:'map' },
+  asset:   { tag:'图片',     icon:'image' },
+  ditaval: { tag:'DITAVAL', icon:'file-code' }
+};
+
+const TOTALS = { docs:17, assets:3, config:2 };
+
+const kindOf = (p) => (p.endsWith('.ditamap') ? 'map' : 'topic');
+const allPaths = () => [
+  ...PATHS.review.map(([p]) => p),
+  ...PATHS.checkin.map(([p]) => p),
+  ...PATHS.synced
+];
+const syncedFrom = (skip) => allPaths()
+  .filter((p) => !skip.has(p))
+  .map((p) => ({ p, k:kindOf(p), s:'synced', r:'' }));
+
+function filesFor(state){
+  const synced = PATHS.synced.map((p) => ({ p, k:kindOf(p), s:'synced', r:'' }));
+  if (state === 'synced') {
+    return [...synced, ...PATHS.review.map(([p,,,,]) => ({ p, k:'topic', s:'synced', r:'' })),
+      ...PATHS.checkin.map(([p,,,,]) => ({ p, k:'topic', s:'synced', r:'' }))]
+      .sort((a, b) => a.p.localeCompare(b.p));
+  }
+  if (state === 'foreign') {
+    // Two drafts belong to 林知远; everything else in the pair is already checked in.
+    const foreign = PATHS.checkin.slice(0, 2).map(([p]) => ({
+      p, k:kindOf(p), s:'checkin', r:'', note:'草稿就绪 · 林知远', foreign:true
+    }));
+    return [...foreign, ...syncedFrom(new Set(foreign.map((f) => f.p)))];
+  }
+  if (state === 'running') {
+    // One of three queued docs is already through, so it sits in review while the other two run.
+    const translating = ['tasks/create-map-structure.dita','references/rest-api-endpoints.dita','concepts/ai-and-import.dita'];
+    const review = ['concepts/authoring-workflow.dita'];
+    return [
+      ...review.map((p) => ({ p, k:'topic', s:'review', r:'林知远' })),
+      ...translating.map((p) => ({ p, k:'topic', s:'translating', r:'' })),
+      ...syncedFrom(new Set([...review, ...translating]))
+    ];
+  }
+  return [
+    ...PATHS.review.map(([p,note,r,tone]) => ({ p, k:'topic', s:'review', r, note, tone })),
+    ...PATHS.checkin.map(([p,note,r]) => ({ p, k:'topic', s:'checkin', r, note })),
+    ...synced
+  ];
+}
+
+const STATE = {
+  active: {
+    tone:'blue',
+    title:'审校 8 篇 AI 草稿',
+    sub:'逐段对照源文确认后再采纳',
+    secondary:'检查源手册更新',
+    primary:'开始审校',
+    primaryIcon:'arrow-right',
+    expanded:['review','checkin']
+  },
+  synced: {
+    tone:'quiet',
+    title:'检查源手册是否有新变更',
+    sub:'上次检查 21 小时前',
+    secondary:null,
+    primary:'检查源手册更新',
+    primaryIcon:'refresh',
+    expanded:['synced']
+  },
+  foreign: {
+    tone:'ochre',
+    title:'2 篇草稿归属于 林知远',
+    sub:'只有草稿所有者可以签入，你可以先在目标编辑器预览',
+    secondary:'在目标编辑器预览',
+    primary:null,
+    expanded:['checkin']
+  },
+  running: {
+    tone:'blue',
+    title:'正在翻译 1 / 3 篇',
+    sub:'完成的文件会自动进入待审校',
+    secondary:null,
+    primary:'查看队列',
+    primaryIcon:'list-checks',
+    expanded:['translating','review']
+  }
+};
+
+/* ------------------------------------------------------------- helpers */
+const icon = (name, cls='') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+
+const CHECKS = `<span class="sync ok">${icon('check')} 已同步`;
+
+function topbar(cfg){
+  return `<header class="topbar">
+    <div class="topbar-left">
+      <button class="btn btn-quiet">${icon('arrow-left')} 返回编辑器</button>
+      <span class="vdivide"></span>
+      <span class="brand">${icon('languages')}</span>
+      <span class="titleline">
+        <span class="pagetitle">翻译中心</span>
+        <span class="manualref">DITA 产品文档手册</span>
+      </span>
+    </div>
+    <nav class="tabs" aria-label="翻译中心视图">
+      <button aria-selected="${cfg.tab==='files'}">${icon('file-text')} 文件</button>
+      <button aria-selected="${cfg.tab==='queue'}">${icon('list-checks')} 队列${cfg.job ? '<span class="live-dot"></span>' : ''}</button>
+      <button aria-selected="${cfg.tab==='glossary'}">${icon('book')} 手册术语库</button>
+      <button aria-selected="${cfg.tab==='settings'}">${icon('settings')} 设置</button>
+    </nav>
+    <div class="topbar-right">
+      <button class="btn-ghost" aria-label="刷新">${icon('refresh')}</button>
+      <button class="btn-ghost" aria-label="设置">${icon('settings')}</button>
+    </div>
+  </header>
+  ${cfg.mobile ? `<div class="tabbar">
+      <button aria-selected="true">${icon('file-text')} 文件</button>
+      <button>${icon('list-checks')} 队列</button>
+      <button>${icon('book')} 手册术语库</button>
+      <button>${icon('settings')} 设置</button>
+    </div>` : ''}`;
+}
+
+function railFull(files){
+  return `<aside class="rail">
+    <div class="rail-head">
+      <span class="rail-title">语言家族</span>
+      <span class="count">2</span>
+      <span class="spacer"></span>
+      <button class="btn-ghost" title="收起语言家族">${icon('panel-close')}</button>
+    </div>
+    <div class="tree">
+      <div class="node">
+        ${icon('globe')}
+        <span class="lang">zh-CN</span>
+        <span class="badge-root">根语言</span>
+        <span class="spacer"></span>
+        <button class="btn-ghost" title="在编辑器中打开">${icon('pencil')}</button>
+      </div>
+      <div class="root-manual">DITA 产品文档手册</div>
+      <div class="branch">
+        <div class="node" data-active="true">
+          <span class="lang">en-US</span>
+          <span class="pct">${Math.round((files.filter((f) => f.s === 'synced').length / Math.max(1, files.length)) * 100)}%</span>
+          <button class="btn-ghost" title="派生下一层语言">${icon('plus')}</button>
+        </div>
+        <div class="node">
+          <span class="lang">ar-SA</span>
+          <span class="pending-dot" title="上游有未同步文件"></span>
+          <span class="pct">13%</span>
+        </div>
+      </div>
+    </div>
+    <div class="rail-foot">
+      <button class="add-lang">${icon('plus')} 添加目标语言</button>
+    </div>
+  </aside>`;
+}
+
+function railCollapsed(){
+  return `<aside class="rail is-collapsed">
+    <button class="btn-ghost" title="展开语言家族">${icon('panel-open')}</button>
+    <span class="vtitle">语言家族</span>
+    <span class="count">1</span>
+    <span class="spacer"></span>
+    <button class="btn-ghost" title="添加目标语言">${icon('plus')}</button>
+  </aside>`;
+}
+
+function pairbar(){
+  return `<div class="pairbar">
+    <span class="plabel">目标语言</span>
+    <span class="pair" style="font-size:12px">
+      <span class="tgt">en-US</span>
+    </span>
+    <span class="spacer"></span>
+    <span class="chev">${icon('chevron-down')}</span>
+  </div>`;
+}
+
+function masthead(files){
+  const synced = files.filter((f) => f.s === 'synced').length;
+  const all = synced === files.length;
+  return `<header class="masthead">
+    <div class="mast-id">
+      <div class="pair">
+        <span class="src">zh-CN</span><span class="arrow">→</span><span class="tgt">en-US</span>
+      </div>
+      <div class="meta">
+        <span class="manual">DITA 产品文档手册（en-US）</span>
+        <span class="sep">·</span>
+        <span class="branch-chip">main</span>
+        <span class="sep">·</span>
+        <span class="sync ${all ? 'ok' : 'pending'}">${all ? icon('check') : ''} 已同步 ${synced} / ${files.length} 文档</span>
+      </div>
+    </div>
+    <div class="mast-actions">
+      <button class="btn btn-quiet">${icon('pencil')} 打开编辑器</button>
+    </div>
+  </header>`;
+}
+
+function progress(files){
+  const order = ['todo','translating','review','checkin','synced'];
+  const counts = order.map((id) => files.filter((f) => f.s === id).length);
+  const total = Math.max(1, files.length);
+  return `<div class="progress">
+    <div class="track" role="img" aria-label="阶段比例">
+      ${order.map((id, i) => counts[i] ? `<span class="s-${id}" style="flex:${counts[i]} 0 0" title="${STAGE[id].name} ${counts[i]}"></span>` : '').join('')}
+    </div>
+    <button class="helpq" title="查看阶段说明">${icon('help')}</button>
+  </div>`;
+}
+
+function band(cfg){
+  const st = STATE[cfg.state];
+  const progressInline = cfg.state === 'running'
+    ? `<span class="vrule"></span>
+       <span style="display:inline-flex;align-items:center;gap:6px">
+         <span style="width:104px;height:4px;border-radius:99px;background:#dbeafe;overflow:hidden;display:inline-block">
+           <span style="display:block;height:100%;width:33%;background:#2563eb;border-radius:99px"></span>
+         </span>
+       </span>`
+    : '';
+  return `<div class="band" data-tone="${st.tone}">
+    <span class="eyebrow">下一步</span>
+    <span class="vrule"></span>
+    <span class="btitle">${st.title}</span>
+    ${progressInline}
+    ${progressInline ? '' : `<span class="bsub"><span class="sep" style="margin-right:6px">·</span>${st.sub}</span>`}
+    <span class="spacer"></span>
+    ${st.secondary ? `<button class="btn btn-quiet">${st.secondary}</button>` : ''}
+    ${st.primary ? `<button class="btn btn-ink">${st.primaryIcon ? icon(st.primaryIcon) : ''}${st.primary}</button>` : ''}
+  </div>`;
+}
+
+function toolbar(){
+  const chip = (label, n, on) =>
+    `<button class="scope" aria-pressed="${on}">${label}<span class="n">${n}</span></button>`;
+  return `<div class="toolbar">
+    <div class="scopes" role="group" aria-label="工作区范围">
+      ${chip('文档', TOTALS.docs, true)}
+      ${chip('图片', TOTALS.assets, false)}
+      ${chip('配置', TOTALS.config, false)}
+    </div>
+    <div class="toolbar-right">
+      <button class="selectish">全部审校人 ${icon('chevron-down')}</button>
+      <span class="search">${icon('search')}<span>搜索路径</span></span>
+    </div>
+  </div>`;
+}
+
+function rowActions(f, cfg){
+  if (f.foreign) return `<button class="btn-mini">预览</button>`;
+  if (f.s === 'review') return `<button class="btn-mini">审校</button>`;
+  if (f.s === 'checkin') return `<button class="btn-mini">签入</button>`;
+  if (f.s === 'todo') return `<button class="btn-mini">翻译</button>`;
+  return '';
+}
+
+function menuFor(f){
+  const items = f.s === 'review'
+    ? [['refresh','重新翻译（全量）'],['clipboard','采纳到草稿'],['pencil','在目标编辑器预览'],['check','标记为已同步']]
+    : f.s === 'checkin'
+      ? [['pencil','在目标编辑器预览'],['refresh','重新翻译（全量）'],['check','标记为已同步']]
+      : [['clipboard','查看审校记录'],['refresh','重新翻译（全量）'],['pencil','在目标编辑器预览']];
+  return `<div class="menu" role="menu">
+    ${items.map(([ic, label]) => `<button>${icon(ic)} ${label}</button>`).join('')}
+    <hr>
+    <button class="danger">${icon('trash')} 从目标草稿删除</button>
+  </div>`;
+}
+
+function row(f, cfg){
+  const k = KIND[f.k];
+  const selected = (cfg.selected || []).includes(f.p);
+  const noteClass = f.tone === 'warn' ? 'note warn' : (f.foreign ? 'note foreign' : 'note');
+  return `<div class="row" ${selected ? 'data-selected="true"' : ''}>
+    <input class="cb" type="checkbox" ${selected ? 'checked' : ''} aria-label="选择 ${f.p}">
+    <span class="pcell">
+      ${icon(k.icon)}
+      ${k.tag ? `<span class="kindtag">${k.tag}</span>` : ''}
+      <span class="pname">${f.p}</span>
+      ${f.note ? `<span class="${noteClass}">· ${f.note}</span>` : ''}
+    </span>
+    <span class="reviewer ${f.r ? '' : 'empty'}">${f.r || (f.s === 'synced' ? '—' : '未分配')}</span>
+    <span class="acts">
+      ${rowActions(f, cfg)}
+      <button class="btn-ghost" aria-label="更多操作">${icon('more')}</button>
+    </span>
+    ${cfg.menu === f.p ? menuFor(f) : ''}
+  </div>`;
+}
+
+function cardRow(f, cfg){
+  const k = KIND[f.k];
+  return `<div class="cardrow">
+    <input class="cb" type="checkbox" aria-label="选择 ${f.p}">
+    <div class="cardmain">
+      ${icon(k.icon)}
+      ${k.tag ? `<span class="kindtag">${k.tag}</span>` : ''}
+      <span class="pname">${f.p}</span>
+      <span class="spacer"></span>
+      ${rowActions(f, cfg)}
+      <button class="btn-ghost" aria-label="更多操作">${icon('more')}</button>
+    </div>
+    <div class="cardsub">
+      <span>${f.r || '未分配'}</span>
+      ${f.note ? `<span class="sep">·</span><span class="${f.tone === 'warn' ? 'note warn' : ''}">${f.note}</span>` : ''}
+    </div>
+  </div>`;
+}
+
+function ledger(files, cfg){
+  const st = STATE[cfg.state];
+  const order = ['todo','translating','review','checkin','synced'];
+  const groups = order
+    .map((id) => ({ id, items: files.filter((f) => f.s === id) }))
+    .filter((g) => g.items.length > 0);
+  return `<div class="ledger">
+    ${groups.map((g) => {
+      const open = st.expanded.includes(g.id);
+      const meta = STAGE[g.id];
+      return `<section class="group">
+        <div class="ghead" data-collapsed="${!open}">
+          <span class="chev">${icon('chevron-down')}</span>
+          <span class="dot" style="background:${meta.dot}"></span>
+          <span class="gname">${meta.name}</span>
+          <span class="gcount">${g.items.length}</span>
+          ${meta.desc ? `<span class="gdesc">${meta.desc}</span>` : ''}
+        </div>
+        ${open ? `<div class="rows">
+          ${g.items.map((f) => cfg.mobile ? cardRow(f, cfg) : row(f, cfg)).join('')}
+        </div>` : ''}
+      </section>`;
+    }).join('')}
+  </div>`;
+}
+
+function colophon(){
+  return `<footer class="colophon">
+    ${icon('check')}
+    <span>上次检查 21 小时前</span>
+    <span class="sep">·</span>
+    <span class="right">共 22 个文件（${TOTALS.docs} 文档 · ${TOTALS.assets} 资源 · ${TOTALS.config} 配置）</span>
+  </footer>`;
+}
+
+function tray(){
+  return `<div class="tray">
+    <span class="sel">已选 <b>3</b> 个 · 待审校 <span class="mono">2</span> · 待签入 <span class="mono">1</span></span>
+    <span class="div"></span>
+    <button class="btn btn-ink">${icon('arrow-right')} 审校 2 篇</button>
+    <button class="btn btn-quiet more">更多操作 ${icon('chevron-down')}</button>
+    <button class="cancel">取消选择</button>
+  </div>`;
+}
+
+function sheet(cfg, files){
+  return `<main class="main">
+    <article class="sheet">
+      ${masthead(files)}
+      ${progress(files)}
+      ${band(cfg)}
+      ${toolbar()}
+      ${ledger(files, cfg)}
+      ${colophon()}
+      ${cfg.tray ? tray() : ''}
+    </article>
+  </main>`;
+}
+
+function app(cfg){
+  const files = filesFor(cfg.state);
+  const body = cfg.mobile
+    ? `<div class="body">${sheet(cfg, files)}</div>`
+    : `<div class="body">${cfg.rail === 'collapsed' ? railCollapsed() : railFull(files)}${sheet(cfg, files)}</div>`;
+  return `<div class="app" data-w="${cfg.w}" data-mobile="${cfg.mobile ? 'true' : 'false'}"
+    style="width:${cfg.w}px;height:${cfg.h}px">
+    ${topbar(cfg)}
+    ${cfg.mobile ? pairbar() : ''}
+    ${body}
+  </div>`;
+}
+
+/* --------------------------------------------------------------- boards */
+const boards = {
+  'board-a': { state:'active', w:1440, h:900, rail:'full', tab:'files', tray:true,
+    menu:'references/publish-themes.dita',
+    selected:['concepts/authoring-workflow.dita','tasks/create-map-structure.dita','references/publish-themes.dita'] },
+  'board-b': { state:'synced', w:1440, h:900, rail:'collapsed', tab:'files', job:false },
+  'board-c': { state:'active', w:1024, h:900, rail:'full', tab:'files', tray:true },
+  'board-d': { state:'active', w:900, h:820, mobile:true, tab:'files' },
+  'board-f': { state:'foreign', w:1440, h:520, rail:'full', tab:'files', job:false },
+  'board-g': { state:'running', w:1440, h:520, rail:'full', tab:'files' }
+};
+
+for (const [id, cfg] of Object.entries(boards)) {
+  document.getElementById(id).innerHTML = app(cfg);
+}
+
+document.getElementById('board-e').innerHTML = `
+  <div class="legend-stage" style="height:430px">
+    <div class="legend-anchor">
+      <div class="track">
+        <span class="s-review" style="flex:8 0 0"></span>
+        <span class="s-checkin" style="flex:3 0 0"></span>
+        <span class="s-synced" style="flex:6 0 0"></span>
+      </div>
+      <button class="helpq" aria-expanded="true">${icon('help')}</button>
+    </div>
+    <div class="legend-pop">
+      <h3>阶段说明</h3>
+      ${[['todo',0],['translating',0],['review',8],['checkin',3],['synced',6]].map(([id, n]) => `
+        <div class="lrow">
+          <div class="lhead">
+            <span class="dot" style="background:${STAGE[id].dot}"></span>
+            <span class="lname">${STAGE[id].name}</span>
+            <span class="lnum">${n}</span>
+          </div>
+          <p class="ldesc">${STAGE[id].desc}</p>
+        </div>`).join('')}
+      <p class="foot">分组标题上的计数与这里同源，永远描述当前工作区范围。</p>
+    </div>
+  </div>`;
+
+/* capture mode: #shot=A renders only that artboard at its exact pixel size */
+const qs = new URLSearchParams(location.search);
+const shot = qs.get('shot') || new URLSearchParams(location.hash.slice(1)).get('shot');
+if (shot) {
+  document.body.classList.add('capture');
+  const target = document.querySelector(`.board[data-board="${shot}"]`);
+  if (target) target.classList.add('on');
+}
+</script>
+</body>
+</html>

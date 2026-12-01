@@ -1,8 +1,9 @@
 import { ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, Pencil, Plus } from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useI18n } from '../i18n/index.js';
 import type { TranslationLinkView } from '../services/translation-api.js';
 import type { TranslationLineageModel } from './translation-lineage.js';
+import { COMPACT_QUERY, useMediaQuery } from './use-media-query.js';
 
 export interface TranslationLineageSidebarProps {
   lineage: TranslationLineageModel;
@@ -35,6 +36,10 @@ function fullNodeKey(manualId: string, branch: string | null | undefined): strin
  *   which language is active must never be one click away from silently navigating away.
  * - Expanding/collapsing a node only hides its subtree; it never changes the active link, so the
  *   breadcrumb and the detail pane stay consistent with what the user last opened.
+ *
+ * Proof-desk pass: a branch with exactly one target language collapses the rail to a 48px strip
+ * (vertical language code + expand button) unless the user explicitly expanded it this session,
+ * and below 900px the whole rail becomes a target-language select bar.
  */
 export function TranslationLineageSidebar({
   lineage,
@@ -48,8 +53,15 @@ export function TranslationLineageSidebar({
   onOpenRoot,
 }: TranslationLineageSidebarProps) {
   const { t } = useI18n();
-  const [collapsed, setCollapsed] = useState(false);
+  const compact = useMediaQuery(COMPACT_QUERY);
+  const [manualExpand, setManualExpand] = useState<boolean | null>(null);
   const [collapsedNodes, setCollapsedNodes] = useState<ReadonlySet<string>>(new Set());
+
+  // Reset the explicit expand/collapse choice when the family itself changes shape, so a pair
+  // added through the derive dialog re-runs the auto-collapse rule instead of a stale override.
+  useEffect(() => {
+    setManualExpand(null);
+  }, [lineage.orderedLinks.length]);
 
   /** Children per source node, already DFS ordered by the lineage kernel. */
   const childrenByNode = useMemo(() => {
@@ -74,7 +86,98 @@ export function TranslationLineageSidebar({
 
   const editionCount = lineage.orderedLinks.length;
   const root = lineage.roots[0] ?? null;
+  const autoCollapsed = editionCount === 1;
+  const collapsed = compact ? false : manualExpand === false || (manualExpand === null && autoCollapsed);
 
+  /* ------------------------------------------------------- <900: select bar */
+  if (compact) {
+    return (
+      <aside
+        data-testid="translation-lineage-sidebar"
+        data-mode="select"
+        className="flex w-full shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 py-1.5"
+      >
+        <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+          {t('translation.lineage.selectLabel')}
+        </span>
+        <select
+          data-testid="translation-lineage-select"
+          aria-label={t('translation.lineage.selectAria')}
+          value={activeLinkId ?? ''}
+          onChange={(event) => onSelectLink(event.target.value)}
+          className="h-6 min-w-0 flex-1 rounded border border-slate-200 bg-white px-1 font-mono text-[11px] text-slate-800 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
+        >
+          {lineage.orderedLinks.map((link) => (
+            <option key={link.id} value={link.id}>
+              {link.sourceLang} → {link.targetLang}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={onAddTarget}
+          data-testid="translation-lineage-add"
+          title={t('translation.addTargetLanguage')}
+          aria-label={t('translation.addTargetLanguage')}
+          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border border-dashed border-slate-300 bg-white text-slate-500 transition-colors hover:border-blue-300 hover:text-blue-700"
+        >
+          <Plus className="h-3 w-3" aria-hidden="true" />
+        </button>
+      </aside>
+    );
+  }
+
+  /* ------------------------------------------------------------ 48px strip */
+  if (collapsed) {
+    const activeLink =
+      lineage.orderedLinks.find((link) => link.id === activeLinkId) ?? lineage.orderedLinks[0] ?? null;
+    return (
+      <aside
+        data-testid="translation-lineage-sidebar"
+        data-collapsed="true"
+        className="flex w-12 shrink-0 flex-col items-center gap-2 border-r border-slate-200 bg-white py-2"
+      >
+        <button
+          type="button"
+          onClick={() => setManualExpand(true)}
+          data-testid="translation-lineage-expand"
+          title={t('translation.lineage.expand')}
+          aria-label={t('translation.lineage.expand')}
+          aria-expanded={false}
+          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
+        >
+          <PanelLeftOpen className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+        <span className="text-[10px] font-semibold tracking-[0.16em] text-slate-500 [writing-mode:vertical-rl]">
+          {t('translation.lineage.title')}
+        </span>
+        {activeLink ? (
+          <span
+            data-testid="translation-lineage-collapsed-lang"
+            className={`font-mono text-[11px] font-semibold [writing-mode:vertical-rl] ${
+              activeLink.id === activeLinkId ? 'text-blue-700' : 'text-slate-800'
+            }`}
+            title={`${activeLink.sourceLang} → ${activeLink.targetLang}`}
+          >
+            {activeLink.targetLang}
+          </span>
+        ) : null}
+        <span className="flex-1" aria-hidden="true" />
+        <button
+          type="button"
+          onClick={onAddTarget}
+          data-testid="translation-lineage-add"
+          title={t('translation.addTargetLanguage')}
+          aria-label={t('translation.addTargetLanguage')}
+          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-blue-700"
+        >
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </aside>
+    );
+  }
+
+  /* ---------------------------------------------------------- full 240px tree */
   const renderTarget = (link: TranslationLinkView, depth: number): ReactNode => {
     const meta = lineage.linkMetaById.get(link.id);
     const key = fullNodeKey(link.targetManualId, link.targetBranch);
@@ -230,37 +333,10 @@ export function TranslationLineageSidebar({
     );
   };
 
-  if (collapsed) {
-    return (
-      <aside
-        data-testid="translation-lineage-sidebar"
-        data-collapsed="true"
-        className="flex w-full shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-2 py-1.5 lg:h-[calc(100vh-3rem)] lg:w-12 lg:flex-col lg:border-b-0 lg:border-r lg:px-0 lg:py-2"
-      >
-        <button
-          type="button"
-          onClick={() => setCollapsed(false)}
-          data-testid="translation-lineage-expand"
-          title={t('translation.lineage.expand')}
-          aria-label={t('translation.lineage.expand')}
-          className="inline-flex items-center justify-center rounded-md border border-slate-200 bg-white p-1.5 text-slate-500 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
-        >
-          <PanelLeftOpen className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
-        <span className="text-[11px] font-semibold text-slate-500 lg:[writing-mode:vertical-rl]">
-          {t('translation.lineage.title')}
-        </span>
-        <span className="rounded bg-slate-100 px-1 text-[10px] font-semibold tabular-nums text-slate-500">
-          {editionCount}
-        </span>
-      </aside>
-    );
-  }
-
   return (
     <aside
       data-testid="translation-lineage-sidebar"
-      className="w-full shrink-0 border-b border-slate-200 bg-white lg:sticky lg:top-12 lg:h-[calc(100vh-3rem)] lg:w-64 lg:overflow-y-auto lg:border-b-0 lg:border-r xl:w-[272px]"
+      className="w-full shrink-0 border-b border-slate-200 bg-white min-[901px]:w-[200px] min-[901px]:border-b-0 min-[901px]:border-r min-[901px]:sticky min-[901px]:top-12 min-[901px]:h-[calc(100vh-3rem)] min-[901px]:overflow-y-auto min-[1280px]:w-60"
     >
       <div className="flex items-center gap-1.5 border-b border-slate-100 px-2.5 py-2">
         <span className="min-w-0 flex-1 truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500">
@@ -275,7 +351,7 @@ export function TranslationLineageSidebar({
         </span>
         <button
           type="button"
-          onClick={() => setCollapsed(true)}
+          onClick={() => setManualExpand(false)}
           data-testid="translation-lineage-toggle"
           title={t('translation.lineage.collapse')}
           aria-label={t('translation.lineage.collapse')}

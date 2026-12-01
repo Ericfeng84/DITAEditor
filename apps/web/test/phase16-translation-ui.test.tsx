@@ -641,18 +641,19 @@ describe('TranslationCenterPage', () => {
     return json({});
   }
 
-  it('renders the language pair pill, the three workspace scopes and the file matrix', async () => {
+  it('renders the language pair masthead, the three workspace scopes and the file matrix', async () => {
     installFetch(baseHandler);
     renderCenter();
 
-    expect(await screen.findByTestId('translation-link-link-1')).toBeTruthy();
-    const pill = screen.getByTestId('translation-link-link-1');
-    expect(pill.textContent).toContain('zh-CN');
-    expect(pill.textContent).toContain('33%');
-    // The source language now lives in the lineage breadcrumb instead of the target pill.
-    expect(screen.getByTestId('translation-lineage-breadcrumb').textContent).toContain(
-      'en-US → zh-CN',
-    );
+    // The pair is the page title now: quiet source, blue-underlined working target.
+    const masthead = await screen.findByTestId('translation-masthead');
+    expect(screen.getByTestId('translation-masthead-target').textContent).toBe('zh-CN');
+    expect(masthead.textContent).toContain('en-US');
+    expect(
+      within(masthead).getByText(
+        translate('translation.masthead.syncedProgress', { synced: 1, total: 3 }),
+      ),
+    ).toBeTruthy();
 
     const tab = await screen.findByTestId('translation-files-tab');
     await waitFor(() => expect(within(tab).getAllByText(SOURCE_PATH).length).toBeGreaterThan(0));
@@ -662,11 +663,16 @@ describe('TranslationCenterPage', () => {
     expect(within(tab).getByTestId('translation-files-scope-assets')).toBeTruthy();
     expect(within(tab).getByTestId('translation-files-scope-structure')).toBeTruthy();
     expect(within(tab).queryAllByText('maps/keys.ditamap')).toHaveLength(0);
+    // The lifecycle is the ledger: the draft-ready topic lives under the 待签入 group head.
     expect(
-      within(tab).getAllByText(translate('translation.fileStatus.draft_ready')).length,
-    ).toBeGreaterThan(0);
-    // only the file with an active item offers "Open Review"
-    expect(within(tab).getAllByText(translate('translation.files.openReview'))).toHaveLength(1);
+      within(tab).getByTestId('translation-ledger-head-checkin').textContent,
+    ).toContain(translate('translation.pipeline.checkin'));
+
+    // Row actions are one primary + a ⋯ menu; the review door lives inside the menu.
+    expect(within(tab).queryByTestId('translation-row-action-open_review-f-1')).toBeNull();
+    fireEvent.click(within(tab).getByTestId('translation-row-menu-f-1'));
+    expect(within(tab).getByTestId('translation-row-action-open_review-f-1')).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
 
     // Structure scope carries the metadata-only keydef map plus its contextual guidance.
     fireEvent.click(within(tab).getByTestId('translation-files-scope-structure'));
@@ -677,9 +683,6 @@ describe('TranslationCenterPage', () => {
       within(tab).getAllByText(translate('translation.fileKind.keydef_map')).length,
     ).toBeGreaterThan(0);
     expect(within(tab).getByText(translate('translation.files.needsHumanReview'))).toBeTruthy();
-    expect(
-      within(tab).getAllByText(translate('translation.fileStatus.outdated_metadata_only')).length,
-    ).toBeGreaterThan(0);
     expect(within(tab).getByText(translate('translation.scope.guidance.structure'))).toBeTruthy();
 
     // Assets scope carries the localized screenshot with its override hint.
@@ -689,6 +692,51 @@ describe('TranslationCenterPage', () => {
     );
     expect(within(tab).getByText(translate('translation.files.assetOverride'))).toBeTruthy();
     expect(within(tab).getByText(translate('translation.scope.guidance.assets'))).toBeTruthy();
+  });
+
+  it('selects the current filter from the toolbar and clears only that filter', async () => {
+    installFetch(baseHandler);
+    renderCenter();
+
+    const tab = await screen.findByTestId('translation-files-tab');
+    await waitFor(() => expect(within(tab).getAllByText(SOURCE_PATH).length).toBeGreaterThan(0));
+
+    const selectAll = within(tab).getByTestId('translation-files-select-all') as HTMLInputElement;
+    expect(selectAll.disabled).toBe(false);
+    expect(selectAll.checked).toBe(false);
+
+    // Docs is the default scope: one sweep selects the draft-ready topic and opens the tray.
+    fireEvent.click(selectAll);
+    expect(selectAll.checked).toBe(true);
+    expect(within(tab).getByTestId('translation-files-batch-bar').textContent).toContain(
+      translate('translation.tray.selected', { count: 1 }),
+    );
+
+    // The assets scope is a different slice: its box starts unchecked and adds the screenshot.
+    fireEvent.click(within(tab).getByTestId('translation-files-scope-assets'));
+    await waitFor(() =>
+      expect(within(tab).getAllByText('images/screenshot.png').length).toBeGreaterThan(0),
+    );
+    const assetSelectAll = within(tab).getByTestId(
+      'translation-files-select-all',
+    ) as HTMLInputElement;
+    expect(assetSelectAll.checked).toBe(false);
+    fireEvent.click(assetSelectAll);
+    expect(within(tab).getByTestId('translation-files-batch-bar').textContent).toContain(
+      translate('translation.tray.selected', { count: 2 }),
+    );
+
+    // Back in docs, the box reflects the docs row only; unchecking it leaves the asset selected.
+    fireEvent.click(within(tab).getByTestId('translation-files-scope-docs'));
+    await waitFor(() => expect(within(tab).getAllByText(SOURCE_PATH).length).toBeGreaterThan(0));
+    const docsSelectAll = within(tab).getByTestId(
+      'translation-files-select-all',
+    ) as HTMLInputElement;
+    expect(docsSelectAll.checked).toBe(true);
+    fireEvent.click(docsSelectAll);
+    expect(within(tab).getByTestId('translation-files-batch-bar').textContent).toContain(
+      translate('translation.tray.selected', { count: 1 }),
+    );
   });
 
   it('opens the bilingual review center by clicking the file path', async () => {
@@ -725,6 +773,8 @@ describe('TranslationCenterPage', () => {
     renderCenter();
 
     const tab = await screen.findByTestId('translation-files-tab');
+    // The synced row sits in the settled group, which starts collapsed — open it first.
+    fireEvent.click(within(tab).getByTestId('translation-ledger-head-synced'));
     const path = await within(tab).findByTestId('translation-file-open-review-f-1');
     expect(path.getAttribute('title')).toBe(translate('translation.files.openCheckedInReview'));
 
@@ -781,7 +831,9 @@ describe('TranslationCenterPage', () => {
       within(tab).getByLabelText(translate('translation.files.selectRow', { path: SOURCE_PATH })),
     );
 
-    const actionBar = await within(tab).findByText(translate('translation.files.selected', { count: 1 }));
+    const actionBar = await within(tab).findByText(
+      translate('translation.tray.selected', { count: 1 }),
+    );
     expect(actionBar).toBeTruthy();
     fireEvent.click(
       within(tab).getByRole('button', { name: translate('translation.batch.translate', { count: 1 }) }),
@@ -812,6 +864,12 @@ describe('TranslationCenterPage', () => {
     renderCenter();
 
     const tab = await screen.findByTestId('translation-files-tab');
+    // The settled group starts collapsed, and a synced row has no primary — `retranslate` waits
+    // inside the ⋯ menu.
+    fireEvent.click(within(tab).getByTestId('translation-ledger-head-synced'));
+    await within(tab).findByTestId('translation-file-row-f-1');
+    const openMenu = () => fireEvent.click(within(tab).getByTestId('translation-row-menu-f-1'));
+    openMenu();
     const rowAction = await within(tab).findByTestId('translation-row-action-retranslate-f-1');
     const jobPosts = () =>
       calls.filter((call) => call.path === '/api/translation/jobs' && call.method === 'POST');
@@ -832,8 +890,8 @@ describe('TranslationCenterPage', () => {
     expect(jobPosts()).toHaveLength(0);
 
     // Escape dismisses it too.
-    fireEvent.click(within(tab).getByTestId('translation-row-action-retranslate-f-1'));
-    await within(tab).findByTestId('translation-files-retranslate-confirm');
+    openMenu();
+    await within(tab).findByTestId('translation-row-action-retranslate-f-1');
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() =>
       expect(within(tab).queryByTestId('translation-files-retranslate-confirm')).toBeNull(),
@@ -841,6 +899,8 @@ describe('TranslationCenterPage', () => {
     expect(jobPosts()).toHaveLength(0);
 
     // Confirming is the only path that enqueues the full job.
+    openMenu();
+    await within(tab).findByTestId('translation-row-action-retranslate-f-1');
     fireEvent.click(within(tab).getByTestId('translation-row-action-retranslate-f-1'));
     const confirmed = await within(tab).findByTestId('translation-files-retranslate-confirm');
     fireEvent.click(within(confirmed).getByTestId('translation-files-retranslate-confirm-button'));
@@ -874,6 +934,8 @@ describe('TranslationCenterPage', () => {
       within(tab).getByLabelText(translate('translation.files.selectRow', { path: SOURCE_PATH })),
     );
 
+    // 全量 re-translation is never the tray's ink primary: it waits inside "更多操作".
+    fireEvent.click(within(tab).getByTestId('translation-batch-more'));
     fireEvent.click(
       within(tab).getByRole('button', {
         name: translate('translation.batch.translateFull', { count: 1 }),
@@ -925,9 +987,11 @@ describe('TranslationCenterPage', () => {
       within(tab).getByLabelText(translate('translation.files.selectRow', { path: SOURCE_PATH })),
     );
 
-    const apply = await within(tab).findByTestId('translation-files-batch-apply');
-    expect(apply.textContent).toContain(translate('translation.files.batchApplyDraft'));
-    fireEvent.click(apply);
+    const apply = await within(tab).findByTestId('translation-files-batch-bar');
+    fireEvent.click(within(apply).getByTestId('translation-batch-more'));
+    const applyButton = await within(tab).findByTestId('translation-files-batch-apply');
+    expect(applyButton.textContent).toContain(translate('translation.files.batchApplyDraft'));
+    fireEvent.click(applyButton);
 
     await waitFor(() =>
       expect(
@@ -997,7 +1061,9 @@ describe('TranslationCenterPage', () => {
         translate('translation.files.selectRow', { path: SOURCE_PATH }),
       ),
     );
-    expect(await within(reviewTab).findByTestId('translation-files-batch-apply')).toBeTruthy();
+    expect(await within(reviewTab).findByTestId('translation-files-batch-bar')).toBeTruthy();
+    fireEvent.click(within(reviewTab).getByTestId('translation-batch-more'));
+    expect(within(reviewTab).getByTestId('translation-files-batch-apply')).toBeTruthy();
     expect(within(reviewTab).getByTestId('translation-batch-apply-and-checkin')).toBeTruthy();
     expect(within(reviewTab).queryByTestId('translation-batch-checkin')).toBeNull();
   });
@@ -1017,9 +1083,11 @@ describe('TranslationCenterPage', () => {
     expect(
       within(tab).getByTestId('translation-foreign-draft-badge-f-1').textContent,
     ).toContain(translate('translation.files.foreignDraftBadge', { owner: 'Admin' }));
-    // No per-row check-in, but the review link stays available.
+    // No per-row check-in; the review door stays reachable inside the ⋯ menu.
     expect(within(tab).queryByTestId('translation-row-action-checkin-f-1')).toBeNull();
+    fireEvent.click(within(tab).getByTestId('translation-row-menu-f-1'));
     expect(within(tab).getByTestId('translation-row-action-open_review-f-1')).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
 
     fireEvent.click(
       within(tab).getByLabelText(translate('translation.files.selectRow', { path: SOURCE_PATH })),
@@ -1044,10 +1112,10 @@ describe('TranslationCenterPage', () => {
     fireEvent.click(within(tab).getByTestId('translation-status-legend-button'));
 
     const legend = await within(tab).findByTestId('translation-status-legend');
-    expect(legend.textContent).toContain(translate('translation.statusLegend.title'));
-    expect(legend.textContent).toContain(translate('translation.statusLegend.group.todo'));
-    expect(legend.textContent).toContain(translate('translation.statusLegend.group.checkin'));
-    expect(legend.textContent).toContain(translate('translation.statusDesc.draft_ready'));
+    expect(legend.textContent).toContain(translate('translation.pipeline.legendTitle'));
+    expect(legend.textContent).toContain(translate('translation.pipeline.todo'));
+    expect(legend.textContent).toContain(translate('translation.pipeline.checkin'));
+    expect(legend.textContent).toContain(translate('translation.pipeline.hint.checkin'));
 
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(within(tab).queryByTestId('translation-status-legend')).toBeNull());
@@ -1070,11 +1138,11 @@ describe('TranslationCenterPage', () => {
         translate('translation.scenario.foreignDraft.title', { count: 1, owners: 'Admin' }),
       ),
     ).toBeTruthy();
-    const primary = within(banner).getByTestId('translation-scenario-primary');
-    expect(primary.textContent).toContain(translate('translation.scenario.foreignDraft.cta'));
-    // Preview-only: the card stays neutral and the single button must not wear the primary fill.
-    expect(primary.getAttribute('data-quiet')).toBe('true');
-    expect(within(banner).queryByTestId('translation-scenario-secondary')).toBeNull();
+    // Foreign drafts never own the ink primary: the band is the amber explanation plus a quiet
+    // preview button only.
+    expect(within(banner).queryByTestId('translation-scenario-primary')).toBeNull();
+    const secondary = within(banner).getByTestId('translation-scenario-secondary');
+    expect(secondary.textContent).toContain(translate('translation.scenario.foreignDraft.cta'));
   });
 
   it('demotes a foreign draft to a footnote when reviewable work exists', async () => {
@@ -1209,9 +1277,14 @@ describe('TranslationCenterPage', () => {
     });
     renderCenter();
 
-    const open = await screen.findByTestId('translation-link-open-editor-link-missing');
+    // A single-pair branch collapses the rail to the 48px strip, so the editor affordance lives
+    // in the masthead and stays disabled while the target edition is missing.
+    expect(
+      (await screen.findByTestId('translation-lineage-sidebar')).getAttribute('data-collapsed'),
+    ).toBe('true');
+    const open = await screen.findByTestId('translation-masthead-open-editor');
     expect((open as HTMLButtonElement).disabled).toBe(true);
-    expect(open.getAttribute('aria-label')).toBe(
+    expect(open.getAttribute('title')).toBe(
       translate('translation.openTargetInEditorTitle', { lang: 'zh-CN' }),
     );
   });
@@ -1265,24 +1338,34 @@ describe('TranslationCenterPage', () => {
     renderCenter();
 
     const pipeline = await screen.findByTestId('translation-pipeline-bar');
+    // Only populated stages paint a segment: docs holds exactly one draft-ready topic, so
+    // `checkin` is the single segment and the empty stages render none.
     for (const stage of ['todo', 'translating', 'review', 'synced'] as const) {
-      const button = within(pipeline).getByTestId(`translation-pipeline-${stage}`);
-      expect(button.textContent).toContain(translate(`translation.pipeline.${stage}`));
-      expect(button.textContent).toContain('0');
+      expect(within(pipeline).queryByTestId(`translation-pipeline-${stage}`)).toBeNull();
     }
-    // Docs scope holds exactly one draft-ready topic, so `checkin` is the only populated stage.
     const checkin = within(pipeline).getByTestId('translation-pipeline-checkin');
-    expect(checkin.textContent).toContain(translate('translation.pipeline.checkin'));
-    expect(checkin.textContent).toContain('1');
+    expect(checkin.getAttribute('aria-label')).toBe(
+      translate('translation.pipeline.stageTitle', {
+        name: translate('translation.pipeline.checkin'),
+        count: 1,
+      }),
+    );
     expect(within(pipeline).getByTestId('translation-pipeline-all').textContent).toContain('1');
 
+    // Clicking a segment filters the ledger to that stage; clicking again clears it.
     fireEvent.click(checkin);
     await waitFor(() =>
       expect(within(pipeline).getByTestId('translation-pipeline-checkin').getAttribute('aria-pressed')).toBe(
         'true',
       ),
     );
-    expect(screen.getByText(translate('translation.pipeline.hint.checkin'))).toBeTruthy();
+
+    // The `?` popover carries the stage legend, including the active stage's hint.
+    fireEvent.click(within(pipeline).getByTestId('translation-status-legend-button'));
+    const legend = await screen.findByTestId('translation-status-legend');
+    expect(legend.textContent).toContain(translate('translation.pipeline.hint.checkin'));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('translation-status-legend')).toBeNull());
   });
 
   it('never offers AI translation for assets and explains the two-path SVG workflow', async () => {
@@ -1325,7 +1408,7 @@ describe('TranslationCenterPage', () => {
     fireEvent.click(
       within(tab).getByLabelText(translate('translation.files.selectRow', { path: 'images/flow.svg' })),
     );
-    await within(tab).findByText(translate('translation.files.selected', { count: 1 }));
+    await within(tab).findByText(translate('translation.tray.selected', { count: 1 }));
     expect(within(tab).queryByText(translate('translation.batch.translate', { count: 1 }))).toBeNull();
     expect(
       within(tab).getByRole('button', { name: translate('translation.batch.reuseSource', { count: 1 }) }),
@@ -1482,6 +1565,8 @@ describe('TranslationCenterPage', () => {
       within(tab).getByLabelText(translate('translation.files.selectRow', { path: SOURCE_PATH })),
     );
 
+    // 采纳并签入 waits inside the tray's "更多操作" popover.
+    fireEvent.click(within(tab).getByTestId('translation-batch-more'));
     fireEvent.click(
       await within(tab).findByTestId('translation-batch-apply-and-checkin'),
     );
@@ -1532,6 +1617,7 @@ describe('TranslationCenterPage', () => {
     fireEvent.click(
       within(tab).getByLabelText(translate('translation.files.selectRow', { path: SOURCE_PATH })),
     );
+    fireEvent.click(within(tab).getByTestId('translation-batch-more'));
     fireEvent.click(await within(tab).findByTestId('translation-batch-apply-and-checkin'));
     const form = await within(tab).findByTestId('translation-files-checkin-form');
     const input = within(form).getByLabelText(translate('translation.batch.checkinMessage')) as HTMLInputElement;
@@ -1683,6 +1769,7 @@ describe('TranslationCenterPage', () => {
     fireEvent.click(
       within(tab).getByLabelText(translate('translation.files.selectRow', { path: DITAVAL_PATH })),
     );
+    fireEvent.click(within(tab).getByTestId('translation-batch-more'));
     fireEvent.click(await within(tab).findByTestId('translation-batch-sync-and-checkin'));
 
     const form = await within(tab).findByTestId('translation-files-checkin-form');
@@ -1772,6 +1859,7 @@ describe('TranslationCenterPage', () => {
     fireEvent.click(
       within(tab).getByLabelText(translate('translation.files.selectRow', { path: DITAVAL_PATH })),
     );
+    fireEvent.click(within(tab).getByTestId('translation-batch-more'));
     fireEvent.click(await within(tab).findByTestId('translation-batch-sync-and-checkin'));
 
     const form = await within(tab).findByTestId('translation-files-checkin-form');
@@ -1896,6 +1984,8 @@ describe('TranslationCenterPage', () => {
     fireEvent.click(
       within(tab).getByLabelText(translate('translation.files.selectRow', { path: NEW_PATH })),
     );
+    // 迁移并签入 waits inside the tray's "更多操作" popover.
+    fireEvent.click(within(tab).getByTestId('translation-batch-more'));
     fireEvent.click(await within(tab).findByTestId('translation-batch-migrate-and-checkin'));
 
     const form = await within(tab).findByTestId('translation-files-checkin-form');
@@ -1975,7 +2065,172 @@ describe('TranslationCenterPage', () => {
       translate('translation.scenario.draftReady.cta', { count: 1 }),
     );
     expect(within(banner).getByTestId('translation-scenario-secondary')).toBeTruthy();
-    expect(within(banner).getByTestId('translation-files-scan')).toBeTruthy();
+    // The source check lives in the colophon now, not in the band's footer.
+    expect(within(screen.getByTestId('translation-colophon')).getByTestId('translation-files-scan')).toBeTruthy();
+  });
+
+  it('collapses a single-pair branch to the 48px rail and remembers the explicit expand', async () => {
+    installFetch((call) => {
+      if (call.path === '/api/translation/jobs' && call.method === 'GET') return json({ jobs: [] });
+      return baseHandler(call);
+    });
+    renderCenter();
+
+    // One target language only: the rail starts as the 48px strip with the vertical code.
+    const sidebar = await screen.findByTestId('translation-lineage-sidebar');
+    expect(sidebar.getAttribute('data-collapsed')).toBe('true');
+    expect(screen.getByTestId('translation-lineage-collapsed-lang').textContent).toBe('zh-CN');
+
+    // Expanding shows the full tree.
+    fireEvent.click(screen.getByTestId('translation-lineage-expand'));
+    expect(screen.getByTestId('translation-lineage-root')).toBeTruthy();
+    expect(screen.getByTestId('translation-link-link-1').getAttribute('aria-pressed')).toBe('true');
+
+    // An explicit collapse sticks (it is a session choice, not the auto rule re-firing).
+    fireEvent.click(screen.getByTestId('translation-lineage-toggle'));
+    expect(screen.getByTestId('translation-lineage-sidebar').getAttribute('data-collapsed')).toBe(
+      'true',
+    );
+    fireEvent.click(screen.getByTestId('translation-lineage-expand'));
+    expect(screen.getByTestId('translation-lineage-root')).toBeTruthy();
+  });
+
+  it('keeps the masthead quiet when everything is synced and offers the source check as primary', async () => {
+    const syncedFiles = makeFiles().map((file) => ({
+      ...file,
+      status: 'synced' as const,
+      activeItem: null,
+    }));
+    const syncedLink = makeLink({
+      counts: { ...makeLink().counts, synced: 3, total: 3, progressPercent: 100 },
+    });
+    installFetch((call) => {
+      if (call.path === '/api/translation/links' && call.method === 'GET') {
+        return json({ links: [syncedLink] });
+      }
+      if (call.path === '/api/translation/links/link-1/files') {
+        return json({ files: syncedFiles, counts: syncedLink.counts });
+      }
+      if (call.path === '/api/translation/jobs' && call.method === 'GET') return json({ jobs: [] });
+      return baseHandler(call);
+    });
+    renderCenter();
+
+    // The masthead meta line turns checked-green; no coloured banner anywhere.
+    const syncLine = await screen.findByTestId('translation-masthead-sync');
+    expect(syncLine.textContent).toContain(
+      translate('translation.masthead.syncedAll', { total: 3 }),
+    );
+    const banner = await screen.findByTestId('translation-scenario-banner');
+    expect(banner.getAttribute('data-scenario')).toBe('all_synced');
+    expect(banner.getAttribute('data-tone')).toBe('quiet');
+
+    // One action in the band: the ink primary is the source check. The editor is the masthead's
+    // quiet white button, not a second secondary in the band.
+    expect(within(banner).getByTestId('translation-scenario-primary').textContent).toContain(
+      translate('translation.scenario.scan'),
+    );
+    expect(within(banner).queryByTestId('translation-scenario-secondary')).toBeNull();
+    expect(screen.getByTestId('translation-masthead-open-editor').textContent).toContain(
+      translate('translation.openTargetInEditor'),
+    );
+
+    // The single synced group starts expanded: folding it would hide the whole pair.
+    expect(
+      screen.getByTestId('translation-ledger-head-synced').getAttribute('data-collapsed'),
+    ).toBeNull();
+  });
+
+  it('groups the ledger by lifecycle, folds the synced group and keeps the ⋯ menu legal', async () => {
+    const mixed: TranslationFileStateView[] = [
+      { ...makeFiles()[0]!, id: 'f-review', status: 'in_review' as const },
+      { ...makeFiles()[0]!, id: 'f-draft', status: 'draft_ready' as const },
+      {
+        ...makeFiles()[0]!,
+        id: 'f-done',
+        status: 'synced' as const,
+        activeItem: null,
+      },
+    ];
+    installFetch((call) => {
+      if (call.path === '/api/translation/links/link-1/files') {
+        return json({ files: mixed, counts: makeLink().counts });
+      }
+      if (call.path === '/api/translation/jobs' && call.method === 'GET') return json({ jobs: [] });
+      return baseHandler(call);
+    });
+    renderCenter();
+
+    const tab = await screen.findByTestId('translation-files-tab');
+    await waitFor(() => expect(within(tab).getAllByText(SOURCE_PATH).length).toBeGreaterThan(0));
+
+    // Lifecycle order: review → checkin → synced, and synced starts folded.
+    const stages = [...within(tab).getAllByTestId(/^translation-ledger-group-/)].map(
+      (group) => group.getAttribute('data-stage'),
+    );
+    expect(stages).toEqual(['review', 'checkin', 'synced']);
+    expect(within(tab).getByTestId('translation-ledger-head-review').getAttribute('data-collapsed')).toBeNull();
+    expect(within(tab).getByTestId('translation-ledger-head-checkin').getAttribute('data-collapsed')).toBeNull();
+    expect(within(tab).getByTestId('translation-ledger-head-synced').getAttribute('data-collapsed')).toBe(
+      'true',
+    );
+    expect(within(tab).queryByTestId('translation-file-row-f-done')).toBeNull();
+
+    // Unfolding shows the settled rows; folding again hides them.
+    fireEvent.click(within(tab).getByTestId('translation-ledger-head-synced'));
+    expect(within(tab).getByTestId('translation-file-row-f-done')).toBeTruthy();
+    fireEvent.click(within(tab).getByTestId('translation-ledger-head-synced'));
+    expect(within(tab).queryByTestId('translation-file-row-f-done')).toBeNull();
+
+    // Filtering to 已同步 must reveal its rows instead of landing on a collapsed, empty ledger.
+    fireEvent.click(within(tab).getByTestId('translation-pipeline-synced'));
+    expect(within(tab).getByTestId('translation-file-row-f-done')).toBeTruthy();
+    fireEvent.click(within(tab).getByTestId('translation-pipeline-all'));
+    expect(within(tab).queryByTestId('translation-file-row-f-done')).toBeNull();
+
+    // The draft-ready row's ⋯ menu only offers legal moves: the review record, nothing else.
+    fireEvent.click(within(tab).getByTestId('translation-row-menu-f-draft'));
+    const menu = within(tab).getByTestId('translation-row-menu-list-f-draft');
+    expect(within(menu).getByTestId('translation-row-action-open_review-f-draft')).toBeTruthy();
+    expect(within(menu).queryByTestId('translation-row-action-ai_translate-f-draft')).toBeNull();
+    expect(within(menu).queryByTestId('translation-row-action-stage_delete-f-draft')).toBeNull();
+    expect(within(menu).queryByTestId('translation-row-action-checkin-f-draft')).toBeNull();
+  });
+
+  it('swaps the rail for a target-language select bar and rows for two-line cards at 900px and below', async () => {
+    const realMatchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query === '(max-width: 900px)',
+      media: query,
+      onchange: null,
+      addListener: undefined,
+      removeListener: undefined,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+    try {
+      installFetch((call) => {
+        if (call.path === '/api/translation/jobs' && call.method === 'GET') return json({ jobs: [] });
+        return baseHandler(call);
+      });
+      renderCenter();
+
+      const sidebar = await screen.findByTestId('translation-lineage-sidebar');
+      expect(sidebar.getAttribute('data-mode')).toBe('select');
+      const select = screen.getByTestId('translation-lineage-select') as HTMLSelectElement;
+      expect(select.value).toBe('link-1');
+      expect(select.textContent).toContain('en-US → zh-CN');
+
+      // Rows render as compact cards: same testid, stacked flex layout.
+      const row = await within(screen.getByTestId('translation-files-tab')).findByTestId(
+        'translation-file-row-f-1',
+      );
+      expect(row.className).toContain('flex-col');
+    } finally {
+      window.matchMedia = realMatchMedia;
+      cleanup();
+    }
   });
 });
 
@@ -3997,6 +4252,8 @@ describe('Phase 16 multi-level lineage UI', () => {
       manualSourceLang: 'ar-SA',
     });
 
+    // A single-pair branch starts as the 48px strip: expand it to reach the tree root.
+    fireEvent.click(await screen.findByTestId('translation-lineage-expand'));
     const root = await screen.findByTestId('translation-lineage-root');
     expect(root.textContent).toContain('zh-CN');
 
@@ -4187,16 +4444,21 @@ describe('Phase 16 file-level reviewer assignment', () => {
     renderCenter();
 
     const tab = await screen.findByTestId('translation-files-tab');
+    // The synced row sits in the settled group, which starts collapsed — open it first.
+    fireEvent.click(within(tab).getByTestId('translation-ledger-head-synced'));
     const assignedRow = await within(tab).findByTestId('translation-file-row-f-assigned');
 
-    expect(within(tab).getByText(translate('translation.files.colReviewer'))).toBeTruthy();
-    // A `synced` row keeps its pre-assignment: that is what `enqueueJob` inherits later.
-    const assigned = within(assignedRow).getByTestId(
-      'translation-row-reviewer-f-assigned',
+    expect(within(tab).getByTestId('translation-files-reviewer-filter')).toBeTruthy();
+    // A `synced` row is settled: it shows the quiet em dash, never an "unassigned" nag.
+    expect(within(assignedRow).queryByTestId('translation-row-reviewer-f-assigned')).toBeNull();
+    expect(within(assignedRow).getByText('—')).toBeTruthy();
+    // The writable select lives on the open row; it offers the full roster.
+    const assigned = within(tab).getByTestId(
+      'translation-row-reviewer-f-open',
     ) as HTMLSelectElement;
-    expect(assigned.value).toBe(CHEN.id);
+    expect(assigned.value).toBe('');
     expect(assigned.getAttribute('aria-label')).toBe(
-      translate('translation.files.assignReviewerAria', { path: 'topics/gateway-setup.dita' }),
+      translate('translation.files.assignReviewerAria', { path: 'topics/open.dita' }),
     );
     const labels = [...assigned.querySelectorAll('option')].map((option) => option.textContent);
     expect(labels).toContain(translate('translation.queue.unassigned'));
@@ -4204,9 +4466,7 @@ describe('Phase 16 file-level reviewer assignment', () => {
     expect(labels).toContain(USER.displayName);
 
     // Changing the row select writes exactly one path.
-    const open = within(tab).getByTestId('translation-row-reviewer-f-open') as HTMLSelectElement;
-    expect(open.value).toBe('');
-    fireEvent.change(open, { target: { value: CHEN.id } });
+    fireEvent.change(assigned, { target: { value: CHEN.id } });
 
     await waitFor(() =>
       expect(
@@ -4241,11 +4501,12 @@ describe('Phase 16 file-level reviewer assignment', () => {
     renderCenter();
 
     const tab = await screen.findByTestId('translation-files-tab');
+    // The synced row sits in the settled group, which starts collapsed — open it first.
+    fireEvent.click(within(tab).getByTestId('translation-ledger-head-synced'));
     const assignedRow = await within(tab).findByTestId('translation-file-row-f-assigned');
 
     expect(within(assignedRow).queryByTestId('translation-row-reviewer-f-assigned')).toBeNull();
-    const name = within(assignedRow).getByText(CHEN.displayName);
-    expect(name.getAttribute('title')).toBe(CHEN.displayName);
+    expect(within(assignedRow).getByText('—')).toBeTruthy();
     // An unassigned row says so in grey text instead of an empty cell.
     const openRow = within(tab).getByTestId('translation-file-row-f-open');
     expect(within(openRow).getByText(translate('translation.queue.unassigned'))).toBeTruthy();
@@ -4262,6 +4523,8 @@ describe('Phase 16 file-level reviewer assignment', () => {
     renderCenter();
 
     const tab = await screen.findByTestId('translation-files-tab');
+    // The synced row sits in the settled group, which starts collapsed — open it first.
+    fireEvent.click(within(tab).getByTestId('translation-ledger-head-synced'));
     await within(tab).findByTestId('translation-file-row-f-assigned');
     fireEvent.click(
       within(tab).getByLabelText(
@@ -4272,6 +4535,8 @@ describe('Phase 16 file-level reviewer assignment', () => {
       within(tab).getByLabelText(translate('translation.files.selectRow', { path: 'topics/open.dita' })),
     );
 
+    // Reviewer assignment lives inside the tray's "更多操作" popover.
+    fireEvent.click(within(tab).getByTestId('translation-batch-more'));
     const picker = (await within(tab).findByLabelText(
       translate('translation.batch.assignReviewer'),
     )) as HTMLSelectElement;
@@ -4311,6 +4576,8 @@ describe('Phase 16 file-level reviewer assignment', () => {
     renderCenter();
 
     const tab = await screen.findByTestId('translation-files-tab');
+    // The synced row sits in the settled group, which starts collapsed — open it first.
+    fireEvent.click(within(tab).getByTestId('translation-ledger-head-synced'));
     await within(tab).findByTestId('translation-file-row-f-assigned');
     const rows = () => within(tab).queryAllByTestId(/^translation-file-row-/).length;
     expect(rows()).toBe(2);

@@ -1,13 +1,17 @@
 import {
   AlertCircle,
   Check,
+  ChevronDown,
+  ChevronRight,
   FileCode2,
+  FileText,
   GitBranch,
-  HelpCircle,
   Image as ImageGlyph,
   Loader2,
+  Map as MapGlyph,
+  MoreHorizontal,
+  RefreshCw,
   Search,
-  SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
@@ -16,30 +20,38 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n, type MessageKey } from '../i18n/index.js';
 import type { IdentityResponse } from '../services/identity-api.js';
 import type {
+  TranslationFileKind,
   TranslationFileStateView,
   TranslationLinkView,
+  TranslationScanSummary,
 } from '../services/translation-api.js';
 import { useGitStore } from '../store/git-store';
 import { useTranslationStore } from '../store/translation-store';
 import { TranslationPipelineBar } from './TranslationPipelineBar.js';
 import { TranslationScenarioBanner } from './TranslationScenarioBanner.js';
+import { COMPACT_QUERY, useMediaQuery } from './use-media-query.js';
 import {
   classifyWorkspaceScope,
   computeScopeCounts,
   computeScopePendingCounts,
   computeStageCounts,
+  defaultCollapsedStages,
   deriveRecommendedScenario,
   filterByReviewer,
   firstActiveItemId,
   getBatchCapabilities,
   getRowCapabilities,
+  getRowMenuActions,
+  groupFilesByStage,
   isForeignDraft,
   isSvgAssetPath,
   pathClickTarget,
   stageOfFile,
+  type FileStage,
   type PipelineStage,
   type ReviewerFilter,
   type RowActionId,
+  type RowHintId,
   type WorkspaceScope,
 } from './translation-workflow.js';
 
@@ -61,81 +73,16 @@ const KIND_LABEL: Record<TranslationFileStateView['fileKind'], MessageKey> = {
   asset: 'translation.fileKind.asset',
 };
 
-const STATUS_LABEL: Record<TranslationFileStateView['status'], MessageKey> = {
-  untranslated: 'translation.fileStatus.untranslated',
-  outdated: 'translation.fileStatus.outdated',
-  outdated_metadata_only: 'translation.fileStatus.outdated_metadata_only',
-  synced: 'translation.fileStatus.synced',
-  in_queue: 'translation.fileStatus.in_queue',
-  in_review: 'translation.fileStatus.in_review',
-  draft_ready: 'translation.fileStatus.draft_ready',
-  source_deleted: 'translation.fileStatus.source_deleted',
-  source_renamed: 'translation.fileStatus.source_renamed',
+/** Per-kind glyph in the ledger path cell (topic stays glyph-only, everything else gets a tag). */
+const KIND_ICON: Record<TranslationFileKind, typeof FileText> = {
+  topic: FileText,
+  map: MapGlyph,
+  keydef_map: MapGlyph,
+  ditaval: FileCode2,
+  asset: ImageGlyph,
 };
 
-/**
- * The four-tone rule: a status may only wear neutral (nothing has happened yet), in-flight (a
- * machine is working on it), needs-you (a human must act) or broken (failed / deleted / conflict) —
- * always with text, never colour alone. `synced` is deliberately *settled*: text only, no chip
- * chrome, because the healthy default of a pair must not paint the whole table green.
- *
- * A fifth hue here is a bug. Mint / violet / indigo chips turn process state into classification
- * decoration, and the design system allows exactly one accent (drafting blue) plus three semantic
- * colours that encode process state only.
- */
-const STATUS_TONE: Record<TranslationFileStateView['status'], string> = {
-  // Done and nothing to do: settled, text only.
-  synced: 'border-transparent bg-transparent text-slate-500',
-  // A human must act: caution ochre. `draft_ready` uses the stronger end of the same hue because a
-  // single click finishes the work — still amber, never a new colour.
-  outdated: 'border-amber-200 bg-amber-50 text-amber-700',
-  // Nothing has happened yet / low-stakes metadata: neutral slate.
-  untranslated: 'border-slate-200 bg-slate-50 text-slate-600',
-  outdated_metadata_only: 'border-slate-200 bg-slate-50 text-slate-600',
-  // A machine owns it right now: drafting blue.
-  in_queue: 'border-blue-200 bg-blue-50 text-blue-700',
-  in_review: 'border-amber-200 bg-amber-50 text-amber-700',
-  draft_ready: 'border-amber-300 bg-amber-100 text-amber-800',
-  // Failed / deleted: conflict rose.
-  source_deleted: 'border-rose-200 bg-rose-50 text-rose-700',
-  source_renamed: 'border-amber-200 bg-amber-50 text-amber-700',
-};
-
-/** Plain-language meaning of every status, used as the badge tooltip and the legend body. */
-const STATUS_DESC: Record<TranslationFileStateView['status'], MessageKey> = {
-  untranslated: 'translation.statusDesc.untranslated',
-  outdated: 'translation.statusDesc.outdated',
-  outdated_metadata_only: 'translation.statusDesc.outdated_metadata_only',
-  synced: 'translation.statusDesc.synced',
-  in_queue: 'translation.statusDesc.in_queue',
-  in_review: 'translation.statusDesc.in_review',
-  draft_ready: 'translation.statusDesc.draft_ready',
-  source_deleted: 'translation.statusDesc.source_deleted',
-  source_renamed: 'translation.statusDesc.source_renamed',
-};
-
-/** The five pipeline stages, so the legend reads like the lifecycle instead of a status dump. */
-const STATUS_LEGEND_GROUPS: readonly {
-  label: MessageKey;
-  statuses: readonly TranslationFileStateView['status'][];
-}[] = [
-  {
-    label: 'translation.statusLegend.group.todo',
-    statuses: [
-      'untranslated',
-      'outdated',
-      'outdated_metadata_only',
-      'source_renamed',
-      'source_deleted',
-    ],
-  },
-  { label: 'translation.statusLegend.group.translating', statuses: ['in_queue'] },
-  { label: 'translation.statusLegend.group.review', statuses: ['in_review'] },
-  { label: 'translation.statusLegend.group.checkin', statuses: ['draft_ready'] },
-  { label: 'translation.statusLegend.group.synced', statuses: ['synced'] },
-];
-
-const HINT_LABEL: Record<string, MessageKey> = {
+const HINT_LABEL: Record<RowHintId, MessageKey> = {
   keydef_map: 'translation.row.hint.keydef_map',
   map: 'translation.row.hint.map',
   svg: 'translation.row.hint.svg',
@@ -163,23 +110,47 @@ const ROW_ACTION: Record<RowActionId, { label: MessageKey; tone: 'primary' | 'qu
   migrate_renamed: { label: 'translation.row.migrateRenamed', tone: 'primary' },
 };
 
-const ROW_BUTTON_TONE = {
-  primary:
-    'border-blue-200 bg-blue-50 text-blue-700 hover:border-blue-300 hover:bg-blue-100 focus-visible:outline-blue-600',
-  quiet:
-    'border-transparent bg-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-blue-600',
-  danger:
-    'border-rose-200 bg-white text-rose-700 hover:border-rose-300 hover:bg-rose-50 focus-visible:outline-rose-600',
-} as const;
+/** Row primary button: white mini button, per the proof-desk row spec (ink is reserved for the
+    tray and the band, so a table full of rows never turns into a wall of black buttons). */
+const ROW_BUTTON_MINI =
+  'inline-flex items-center gap-0.5 rounded border border-slate-300 bg-white px-1.5 py-px text-[10.5px] font-medium text-slate-800 transition-colors hover:border-slate-500 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-40';
+const ROW_MENU_ITEM =
+  'flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-[10.5px] text-slate-700 transition-colors hover:bg-slate-100 focus-visible:outline-none';
 
 const BATCH_BUTTON =
   'inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50';
-const BATCH_PRIMARY =
-  'inline-flex items-center gap-1 rounded-md border border-blue-600 bg-blue-600 px-2 py-1 text-[11px] font-semibold text-white shadow-xs transition-colors hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50';
+/** Tray / band primary: ink black — the "hands on the object" action of the Two Hands Rule. */
+const TRAY_PRIMARY =
+  'inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white shadow-xs transition-colors hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50';
 const BATCH_DANGER =
-  'inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2 py-1 text-[11px] font-medium text-rose-700 transition-colors hover:border-rose-300 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600';
+  'inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2 py-1 text-[11px] font-medium text-rose-700 transition-colors hover:border-rose-300 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 disabled:cursor-not-allowed disabled:opacity-50';
 
 type CheckinMode = 'checkin' | 'apply' | 'sync' | 'rename';
+
+/** Ledger group-head metadata, shared with the pipeline bar's stage list. */
+const STAGE_LABEL: Record<FileStage, MessageKey> = {
+  todo: 'translation.pipeline.todo',
+  translating: 'translation.pipeline.translating',
+  review: 'translation.pipeline.review',
+  checkin: 'translation.pipeline.checkin',
+  synced: 'translation.pipeline.synced',
+};
+
+const STAGE_HINT: Record<FileStage, MessageKey> = {
+  todo: 'translation.pipeline.hint.todo',
+  translating: 'translation.pipeline.hint.translating',
+  review: 'translation.pipeline.hint.review',
+  checkin: 'translation.pipeline.hint.checkin',
+  synced: 'translation.pipeline.hint.synced',
+};
+
+const STAGE_DOT: Record<FileStage, string> = {
+  todo: 'bg-slate-400',
+  translating: 'bg-blue-500',
+  review: 'bg-amber-400',
+  checkin: 'bg-amber-500',
+  synced: 'bg-emerald-500',
+};
 
 interface CheckinRequest {
   mode: CheckinMode;
@@ -239,21 +210,39 @@ export function TranslationFilesTab({
   const [retranslateRequest, setRetranslateRequest] = useState<{ paths: string[] } | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [loadedLinkId, setLoadedLinkId] = useState<string | null>(null);
-  const [legendOpen, setLegendOpen] = useState(false);
-  const legendRef = useRef<HTMLDivElement | null>(null);
+  /** Explicitly collapsed ledger groups; `null` falls back to `defaultCollapsedStages(files)`. */
+  const [collapsedStages, setCollapsedStages] = useState<ReadonlySet<FileStage> | null>(null);
+  const [rowMenuId, setRowMenuId] = useState<string | null>(null);
+  const [trayMoreOpen, setTrayMoreOpen] = useState(false);
+  /**
+   * Scan summaries are keyed by link, not held globally: switching a pair after scanning used to
+   * carry the previous pair's "last check" into the new colophon. Session-only by design — the
+   * proof desk reports what this session actually ran, never a guessed timestamp.
+   */
+  const [scanSummaries, setScanSummaries] = useState<Record<string, TranslationScanSummary>>({});
+  const rowMenuRef = useRef<HTMLDivElement | null>(null);
+  const trayMoreRef = useRef<HTMLDivElement | null>(null);
+  const selectAllRef = useRef<HTMLInputElement | null>(null);
   const autoScanned = useRef<Set<string>>(new Set());
   const subscribedJob = useRef<string | null>(null);
+  const compact = useMediaQuery(COMPACT_QUERY);
 
   const canEdit = !currentUser || currentUser.role !== 'viewer';
 
-  // Transient legend: an outside pointer or Escape closes it, so it never covers the row actions.
+  // Transient row menu: an outside pointer or Escape closes it, so it never covers the ledger.
   useEffect(() => {
-    if (!legendOpen) return;
+    if (!rowMenuId && !trayMoreOpen) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!legendRef.current?.contains(event.target as Node)) setLegendOpen(false);
+      if (rowMenuId && !rowMenuRef.current?.contains(event.target as Node)) setRowMenuId(null);
+      if (trayMoreOpen && !trayMoreRef.current?.contains(event.target as Node)) {
+        setTrayMoreOpen(false);
+      }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setLegendOpen(false);
+      if (event.key === 'Escape') {
+        setRowMenuId(null);
+        setTrayMoreOpen(false);
+      }
     };
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -261,9 +250,9 @@ export function TranslationFilesTab({
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [legendOpen]);
+  }, [rowMenuId, trayMoreOpen]);
 
-  // The confirmation is a transient row, so Escape dismisses it exactly like the legend.
+  // The confirmation is a transient row, so Escape dismisses it.
   useEffect(() => {
     if (!retranslateRequest) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -280,6 +269,11 @@ export function TranslationFilesTab({
   useEffect(() => {
     let cancelled = false;
     setLoadedLinkId(null);
+    setCollapsedStages(null);
+    setRowMenuId(null);
+    setTrayMoreOpen(false);
+    // Selection is path-keyed and the same path can exist in two pairs; never carry it across.
+    setSelected(new Set());
     void store()
       .loadFiles(link.id)
       .finally(() => {
@@ -317,6 +311,7 @@ export function TranslationFilesTab({
     setFeedback(null);
     const result = await store().scanLink(link.id);
     if (!result) return;
+    setScanSummaries((prev) => ({ ...prev, [link.id]: result.summary }));
     const { created, updated, removed, renames } = result.summary;
     setFeedback({
       tone: 'ok',
@@ -711,11 +706,6 @@ export function TranslationFilesTab({
     );
   };
 
-  const selectablePaths = visibleFiles
-    .map((file) => file.sourcePath)
-    .filter((path) => !selected.has(path));
-  const allSelected = visibleFiles.length > 0 && selectablePaths.length === 0;
-
   const togglePath = (path: string) => {
     setSelected((current) => {
       const next = new Set(current);
@@ -762,7 +752,9 @@ export function TranslationFilesTab({
         setStage('todo');
         return;
       case 'all_synced':
-        onOpenTargetEditor();
+        // Proof-desk decision: the fully-synced primary action is the source check; the editor
+        // moves to the masthead / quiet secondary so no green banner is needed.
+        void runScan();
         return;
       case 'empty':
         void runScan();
@@ -771,7 +763,7 @@ export function TranslationFilesTab({
   };
 
   const runScenarioSecondary = () => {
-    if (scenario.id === 'draft_ready') {
+    if (scenario.id === 'draft_ready' || scenario.id === 'all_synced') {
       onOpenTargetEditor();
       return;
     }
@@ -781,6 +773,12 @@ export function TranslationFilesTab({
     }
   };
 
+  const cancelLiveJob = () => {
+    if (!liveJob) return;
+    setFeedback(null);
+    void store().cancelJob(liveJob.id);
+  };
+
   const guidance =
     scope === 'assets'
       ? t('translation.scope.guidance.assets')
@@ -788,31 +786,492 @@ export function TranslationFilesTab({
         ? t('translation.scope.guidance.structure')
         : null;
 
-  const progressPercent = link.counts.progressPercent;
   const busy = syncBusy || filesLoading;
+  const lastScan = scanSummaries[link.id] ?? null;
+
+  /**
+   * Ledger groups come from the *visible* rows, so the group counts always agree with the table
+   * (and with the rail above). Collapsed groups keep their header counts but hide their rows.
+   */
+  const ledgerGroups = useMemo(() => groupFilesByStage(visibleFiles), [visibleFiles]);
+  const effectiveCollapsed = collapsedStages ?? defaultCollapsedStages(files);
+  /**
+   * Rail filter and group collapse share the same lifecycle names, so filtering to a stage must
+   * expand that group: landing on a collapsed, empty ledger after clicking its own segment reads
+   * as a broken filter. Clearing back to `all` restores the ledger's default folded state.
+   */
+  const changeStageFilter = (next: PipelineStage) => {
+    setStage(next);
+    if (next === 'all') {
+      setCollapsedStages(null);
+      return;
+    }
+    setCollapsedStages((current) => {
+      const base = current ?? defaultCollapsedStages(files);
+      if (!base.has(next)) return current;
+      const copy = new Set(base);
+      copy.delete(next);
+      return copy;
+    });
+  };
+  const toggleStage = (target: FileStage) => {
+    setCollapsedStages((current) => {
+      const base = current ?? defaultCollapsedStages(files);
+      const next = new Set(base);
+      if (next.has(target)) next.delete(target);
+      else next.add(target);
+      return next;
+    });
+  };
+
+  /**
+   * The toolbar select-all sweeps exactly the rows the ledger is showing: collapsed groups stay
+   * out of the sweep, so the tray count always matches the checked boxes on screen. Expanding a
+   * group before ticking is the explicit way to include its settled rows in a batch.
+   */
+  const renderedPaths = ledgerGroups
+    .filter((group) => !effectiveCollapsed.has(group.stage))
+    .flatMap((group) => group.files.map((file) => file.sourcePath));
+  const allSelected =
+    renderedPaths.length > 0 && renderedPaths.every((path) => selected.has(path));
+  const someSelected = renderedPaths.some((path) => selected.has(path));
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someSelected && !allSelected;
+    }
+  }, [someSelected, allSelected]);
+
+  const toggleVisibleSelection = () => {
+    setSelected((current) => {
+      const next = new Set(current);
+      const everySelected =
+        renderedPaths.length > 0 && renderedPaths.every((path) => current.has(path));
+      for (const path of renderedPaths) {
+        if (everySelected) next.delete(path);
+        else next.add(path);
+      }
+      return next;
+    });
+  };
+
+  /**
+   * The tray's single ink primary follows the same urgency order as the band: check-in first,
+   * then review, apply, translate — the rest moves into the "more actions" popover.
+   */
+  const trayActions = useMemo(() => {
+    const entries: { id: string; label: string; testid: string | null; onClick: () => void; disabled?: boolean }[] = [];
+    if (batch.draftReadyPaths.length > 0) {
+      entries.push({
+        id: 'checkin',
+        label: t('translation.batch.checkin', { count: batch.draftReadyPaths.length }),
+        testid: 'translation-batch-checkin',
+        onClick: () => requestCheckin(batch.draftReadyPaths, 'checkin'),
+      });
+    }
+    if (batch.reviewablePaths.length > 0) {
+      entries.push({
+        id: 'review',
+        label: t('translation.batch.review', { count: batch.reviewablePaths.length }),
+        testid: 'translation-batch-review',
+        onClick: () => {
+          const itemId = firstActiveItemId(selectedFiles, batch.reviewablePaths);
+          if (itemId) onOpenReview(itemId);
+        },
+      });
+    }
+    if (batch.applicablePaths.length > 0) {
+      entries.push({
+        id: 'apply',
+        label: t('translation.files.batchApplyDraft'),
+        testid: 'translation-files-batch-apply',
+        onClick: () => void applyDrafts(batch.applicablePaths),
+      });
+    }
+    if (batch.translatablePaths.length > 0) {
+      entries.push({
+        id: 'translate',
+        label: t('translation.batch.translate', { count: batch.translatablePaths.length }),
+        testid: 'translation-batch-translate',
+        onClick: () => void enqueueJob(batch.translatablePaths, 'incremental'),
+      });
+    }
+    if (batch.syncableAssetPaths.length > 0) {
+      entries.push({
+        id: 'sync-assets',
+        label: t('translation.batch.reuseSource', { count: batch.syncableAssetPaths.length }),
+        testid: 'translation-batch-sync-assets',
+        onClick: () => void runSyncAssets(batch.syncableAssetPaths, false),
+      });
+    }
+    if (batch.syncableDitavalPaths.length > 0) {
+      entries.push({
+        id: 'sync-config',
+        label: t('translation.batch.syncConfig', { count: batch.syncableDitavalPaths.length }),
+        testid: 'translation-batch-sync-config',
+        onClick: () => void runSyncPassthrough(batch.syncableDitavalPaths),
+      });
+    }
+    if (batch.metadataOnlyPaths.length > 0) {
+      entries.push({
+        id: 'confirm-synced',
+        label: t('translation.batch.confirmSynced', { count: batch.metadataOnlyPaths.length }),
+        testid: 'translation-batch-confirm-synced',
+        onClick: () => void runMarkSynced(batch.metadataOnlyPaths),
+      });
+    }
+    if (batch.keepLocalPaths.length > 0) {
+      entries.push({
+        id: 'keep-local',
+        label: t('translation.batch.keepLocal', { count: batch.keepLocalPaths.length }),
+        testid: 'translation-batch-keep-local',
+        onClick: () => void runMarkSynced(batch.keepLocalPaths),
+      });
+    }
+    if (batch.migratableRenamedPaths.length > 0) {
+      entries.push({
+        id: 'migrate-renamed',
+        label: t('translation.batch.migrateRenamed', { count: batch.migratableRenamedPaths.length }),
+        testid: 'translation-batch-migrate-renamed',
+        onClick: () => void runResolveRenamed(batch.migratableRenamedPaths),
+      });
+    }
+    return entries;
+    // Handlers close over the same `files`/`batch` snapshots the buttons render with.
+  }, [batch, selectedFiles, t]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const trayPrimary = trayActions[0] ?? null;
+  const trayRest = trayActions.slice(1);
+  const noLegalBatchAction =
+    !canEdit &&
+    batch.translatablePaths.length === 0 &&
+    batch.reviewablePaths.length === 0 &&
+    batch.applicablePaths.length === 0 &&
+    batch.draftReadyPaths.length === 0 &&
+    batch.foreignDraftReadyPaths.length === 0 &&
+    batch.syncableAssetPaths.length === 0 &&
+    batch.keepLocalPaths.length === 0 &&
+    batch.syncableDitavalPaths.length === 0 &&
+    batch.metadataOnlyPaths.length === 0 &&
+    batch.deletedPaths.length === 0 &&
+    batch.migratableRenamedPaths.length === 0;
 
   /* -------------------------------------------------------------- render */
 
+  const renderRowNotes = (file: TranslationFileStateView) => {
+    const hintKey = getRowCapabilities(file).hint;
+    return (
+      <>
+        {file.needsHumanReview ? (
+          <span
+            className="flex shrink-0 items-center gap-1 text-[10px] text-amber-800"
+            data-testid={`translation-needs-review-${file.id}`}
+          >
+            <span aria-hidden="true">·</span>
+            <span>{t('translation.files.needsHumanReview')}</span>
+          </span>
+        ) : null}
+        {file.localizedAssetOverride ? (
+          <span
+            className="flex shrink-0 items-center gap-1 text-[10px] text-slate-500"
+            data-testid={`translation-asset-override-${file.id}`}
+          >
+            <span aria-hidden="true">·</span>
+            <span>{t('translation.files.assetOverride')}</span>
+          </span>
+        ) : null}
+        {hintKey && !(file.needsHumanReview && hintKey === 'keydef_map') ? (
+          <span
+            className="flex shrink-0 items-center gap-1 text-[10px] text-slate-500"
+            data-testid={`translation-row-hint-${file.id}`}
+          >
+            <span aria-hidden="true">·</span>
+            <span>{t(HINT_LABEL[hintKey])}</span>
+          </span>
+        ) : null}
+      </>
+    );
+  };
+
+  const renderReviewerCell = (file: TranslationFileStateView) => {
+    // A synced row is settled: it shows a quiet em dash instead of an "unassigned" nag.
+    if (file.status === 'synced') {
+      return (
+        <span className="block truncate text-[10.5px] text-slate-400" aria-label={t('translation.files.reviewerSettled')}>
+          —
+        </span>
+      );
+    }
+    // The compact card has no room for a 120px select: a native chevron floating far from the
+    // name read as a broken control. Assignment stays on the desktop table; the phone shows the
+    // settled fact (who owns the row), which is all the second line is for.
+    if (compact) {
+      return (
+        <span
+          className={`block truncate text-[10.5px] ${file.reviewer ? 'text-slate-600' : 'text-slate-400'}`}
+          title={file.reviewer?.userName}
+        >
+          {file.reviewer?.userName ?? t('translation.queue.unassigned')}
+        </span>
+      );
+    }
+    if (canEdit) {
+      return (
+        <select
+          data-testid={`translation-row-reviewer-${file.id}`}
+          aria-label={t('translation.files.assignReviewerAria', { path: file.sourcePath })}
+          title={t('translation.files.assignReviewerAria', { path: file.sourcePath })}
+          value={file.reviewer?.userId ?? ''}
+          onChange={(event) =>
+            void store().assignFileReviewer(link.id, [file.sourcePath], event.target.value || null)
+          }
+          className="h-5 w-full max-w-[7.5rem] rounded border border-transparent bg-transparent px-1 text-[10.5px] text-slate-700 transition-colors hover:border-slate-200 hover:bg-white focus-visible:border-blue-400 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
+        >
+          <option value="">{t('translation.queue.unassigned')}</option>
+          {(identity?.users ?? []).map((user) => (
+            <option key={user.id} value={user.id}>
+              {user.displayName}
+            </option>
+          ))}
+        </select>
+      );
+    }
+    if (file.reviewer) {
+      return (
+        <span className="block truncate text-[10.5px] text-slate-600" title={file.reviewer.userName}>
+          {file.reviewer.userName}
+        </span>
+      );
+    }
+    return (
+      <span className="block truncate text-[10.5px] text-slate-400">
+        {t('translation.queue.unassigned')}
+      </span>
+    );
+  };
+
+  const renderRowMenu = (file: TranslationFileStateView) => {
+    const menu = getRowMenuActions(file);
+    if (menu.primary === null && menu.menu.length === 0 && menu.danger.length === 0) {
+      return <span className="text-[10.5px] text-slate-300">—</span>;
+    }
+    const open = rowMenuId === file.id;
+    const foreign = isForeignDraft(file);
+    const actionLabel = (action: RowActionId, inMenu: boolean) => {
+      if (foreign && action === 'open_target_editor') return t('translation.row.preview');
+      if (inMenu && action === 'open_review') return t('translation.row.reviewHistory');
+      return t(ROW_ACTION[action].label);
+    };
+    return (
+      <div ref={open ? rowMenuRef : undefined} className="relative flex items-center justify-end gap-0.5">
+        {menu.primary ? (
+          <button
+            type="button"
+            data-testid={`translation-row-action-${menu.primary}-${file.id}`}
+            onClick={() => runRowAction(file, menu.primary!)}
+            disabled={!canEdit || busy}
+            className={ROW_BUTTON_MINI}
+          >
+            {actionLabel(menu.primary, false)}
+          </button>
+        ) : null}
+        {menu.menu.length > 0 || menu.danger.length > 0 ? (
+          <>
+            <button
+              type="button"
+              data-testid={`translation-row-menu-${file.id}`}
+              aria-haspopup="menu"
+              aria-expanded={open}
+              aria-label={t('translation.row.more')}
+              title={t('translation.row.more')}
+              onClick={() => setRowMenuId(open ? null : file.id)}
+              className="inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
+            >
+              <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+            {open ? (
+              <div
+                role="menu"
+                data-testid={`translation-row-menu-list-${file.id}`}
+                className="absolute right-0 top-full z-30 mt-1 w-48 rounded-lg border border-slate-200 bg-white p-1 shadow-lg"
+              >
+                {menu.menu.map((action) => (
+                  <button
+                    key={action}
+                    type="button"
+                    role="menuitem"
+                    data-testid={`translation-row-action-${action}-${file.id}`}
+                    onClick={() => {
+                      setRowMenuId(null);
+                      runRowAction(file, action);
+                    }}
+                    disabled={!canEdit || busy}
+                    className={ROW_MENU_ITEM}
+                  >
+                    {actionLabel(action, true)}
+                  </button>
+                ))}
+                {menu.danger.length > 0 ? (
+                  <>
+                    <div className="my-1 border-t border-slate-100" aria-hidden="true" />
+                    {menu.danger.map((action) => (
+                      <button
+                        key={action}
+                        type="button"
+                        role="menuitem"
+                        data-testid={`translation-row-action-${action}-${file.id}`}
+                        onClick={() => {
+                          setRowMenuId(null);
+                          runRowAction(file, action);
+                        }}
+                        disabled={!canEdit || busy}
+                        className={`${ROW_MENU_ITEM} text-rose-700 hover:bg-rose-50`}
+                      >
+                        <Trash2 className="h-3 w-3" aria-hidden="true" />
+                        {t(ROW_ACTION[action].label)}
+                      </button>
+                    ))}
+                  </>
+                ) : null}
+              </div>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+    );
+  };
+
+  const renderRow = (file: TranslationFileStateView) => {
+    const KindIcon = KIND_ICON[file.fileKind];
+    const selectedRow = selected.has(file.sourcePath);
+    const pathTarget = pathClickTarget(file);
+    const foreign = isForeignDraft(file);
+    const pathCell = (
+      <>
+        <KindIcon
+          className={`h-3 w-3 shrink-0 ${foreign ? 'text-amber-600' : 'text-slate-400'}`}
+          aria-hidden="true"
+        />
+        {file.fileKind !== 'topic' ? (
+          <span className="shrink-0 rounded border border-slate-200 bg-white px-[3px] text-[10px] leading-[14px] text-slate-500">
+            {isSvgAssetPath(file.sourcePath) ? t('translation.row.svgKind') : t(KIND_LABEL[file.fileKind])}
+          </span>
+        ) : null}
+        <span
+          className="min-w-0 truncate font-mono text-[11px] text-slate-800"
+          title={file.sourcePath}
+        >
+          {pathTarget ? (
+            <button
+              type="button"
+              data-testid={
+                pathTarget.kind === 'review'
+                  ? `translation-file-open-review-${file.id}`
+                  : `translation-file-open-target-${file.id}`
+              }
+              onClick={() => {
+                if (pathTarget.kind === 'review') onOpenReview(pathTarget.itemId);
+                else onOpenTargetEditor();
+              }}
+              title={
+                pathTarget.kind === 'review'
+                  ? pathTarget.readOnly
+                    ? t('translation.files.openCheckedInReview')
+                    : t('translation.files.openReview')
+                  : t('translation.files.openTargetEditor')
+              }
+              className="block max-w-full truncate text-left transition-colors hover:text-blue-700 hover:underline hover:underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+            >
+              {file.sourcePath}
+            </button>
+          ) : (
+            file.sourcePath
+          )}
+        </span>
+        {foreign ? (
+          <span
+            data-testid={`translation-foreign-draft-badge-${file.id}`}
+            className="shrink-0 text-[10px] font-medium text-amber-800"
+            title={t('translation.batch.foreignDraftsHint', {
+              count: 1,
+              owners: file.draftOwner?.userName ?? '',
+            })}
+          >
+            · {t('translation.files.foreignDraftBadge', { owner: file.draftOwner?.userName ?? '' })}
+          </span>
+        ) : null}
+        {renderRowNotes(file)}
+      </>
+    );
+
+    if (compact) {
+      // <900px: a two-line card — path + actions on line one, reviewer + notes on line two.
+      return (
+        <div
+          key={file.id}
+          data-testid={`translation-file-row-${file.id}`}
+          data-selected={selectedRow || undefined}
+          className="relative flex flex-col gap-0.5 border-t border-slate-100 bg-white px-3 py-1.5 pl-8 hover:bg-slate-50/70"
+        >
+          <input
+            type="checkbox"
+            checked={selectedRow}
+            onChange={() => togglePath(file.sourcePath)}
+            aria-label={t('translation.files.selectRow', { path: file.sourcePath })}
+            className="absolute left-3 top-2.5 h-3 w-3 rounded border-slate-300 text-blue-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
+          />
+          <div className="flex min-w-0 items-center gap-1.5">
+            {pathCell}
+            <span className="min-w-2 flex-1" aria-hidden="true" />
+            {renderRowMenu(file)}
+          </div>
+          <div className="flex min-w-0 items-center gap-1.5 pl-4 text-[10px] text-slate-500">
+            {renderReviewerCell(file)}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div
+        key={file.id}
+        data-testid={`translation-file-row-${file.id}`}
+        data-selected={selectedRow || undefined}
+        className="grid h-[34px] grid-cols-[22px_minmax(0,1fr)_96px_96px] items-center border-t border-slate-100 bg-white px-2.5 py-0 hover:bg-slate-50/70 min-[1025px]:grid-cols-[22px_minmax(0,1fr)_112px_104px] min-[1025px]:px-3"
+      >
+        <input
+          type="checkbox"
+          checked={selectedRow}
+          onChange={() => togglePath(file.sourcePath)}
+          aria-label={t('translation.files.selectRow', { path: file.sourcePath })}
+          className="h-3 w-3 rounded border-slate-300 text-blue-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
+        />
+        <div className="flex min-w-0 items-center gap-1.5 pr-3">{pathCell}</div>
+        <div className="min-w-0 pr-1">{renderReviewerCell(file)}</div>
+        <div className="flex min-w-0 items-center justify-end">{renderRowMenu(file)}</div>
+      </div>
+    );
+  };
+
   return (
-    <section data-testid="translation-files-tab" className="space-y-2.5">
+    <section data-testid="translation-files-tab" className="flex min-w-0 flex-1 flex-col">
+      <TranslationPipelineBar counts={stageCounts} stage={stage} onChange={changeStageFilter} />
+
       <TranslationScenarioBanner
         scenario={scenario}
         files={files}
-        progressPercent={progressPercent}
-        scanning={scanning}
+        progressPercent={link.counts.progressPercent}
         busy={busy}
         canEdit={canEdit}
         onPrimary={runScenarioPrimary}
         onSecondary={runScenarioSecondary}
-        onScan={() => void runScan()}
+        onCancelJob={liveJob && canEdit ? cancelLiveJob : null}
       />
 
       {feedback ? (
         <p
-          className={`flex items-start gap-1 rounded-md border px-2.5 py-1.5 text-[11px] ${
-            feedback.tone === 'ok'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-              : 'border-rose-200 bg-rose-50 text-rose-700'
+          className={`flex items-start gap-1 border-b border-slate-100 px-4 py-1.5 text-[11px] ${
+            feedback.tone === 'ok' ? 'bg-white text-emerald-700' : 'bg-white text-rose-700'
           }`}
         >
           {feedback.tone === 'ok' ? (
@@ -825,29 +1284,45 @@ export function TranslationFilesTab({
       ) : null}
 
       {actionError ? (
-        <p className="flex items-start gap-1 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-700">
+        <p className="flex items-start gap-1 border-b border-slate-100 bg-white px-4 py-1.5 text-[11px] text-rose-700">
           <AlertCircle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
           {t('translation.error', { message: actionError })}
         </p>
       ) : null}
 
       {filesError ? (
-        <p className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-700">
+        <p className="border-b border-slate-100 bg-white px-4 py-1.5 text-[11px] text-rose-700">
           {t('translation.error.loadFailed', { message: filesError })}
         </p>
       ) : null}
 
-      <TranslationPipelineBar counts={stageCounts} stage={stage} onChange={setStage} />
-
-      {/* One toolbar for "which slice am I looking at": scope chips on the left, people/search
-          filters on the right. It is deliberately a bordered control bar, not a tab strip — the
-          rail above already owns the lifecycle, and two underlined rows read as one broken rail. */}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1.5">
-        <div
-          role="group"
-          aria-label={t('translation.scope.aria')}
-          className="flex flex-wrap items-center gap-1"
+      {/* One toolbar row: scope chips on the left, people/search filters on the right. Filters
+          belong to the toolbar, never to the navigation — the rail above owns the lifecycle. */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-slate-200 bg-white px-4 py-1.5">
+        <label
+          className="inline-flex shrink-0 cursor-pointer select-none items-center gap-1.5 text-[10.5px] font-medium text-slate-500"
+          title={t(
+            allSelected ? 'translation.files.deselectAllAria' : 'translation.files.selectAllAria',
+            { count: visibleFiles.length },
+          )}
         >
+          <input
+            ref={selectAllRef}
+            type="checkbox"
+            data-testid="translation-files-select-all"
+            checked={allSelected}
+            disabled={visibleFiles.length === 0}
+            onChange={toggleVisibleSelection}
+            aria-label={t(
+              allSelected ? 'translation.files.deselectAllAria' : 'translation.files.selectAllAria',
+              { count: visibleFiles.length },
+            )}
+            className="h-3 w-3 cursor-pointer rounded border-slate-300 accent-blue-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-40"
+          />
+          {t('translation.files.selectAll')}
+        </label>
+        <span className="h-3.5 w-px shrink-0 bg-slate-200" aria-hidden="true" />
+        <div role="group" aria-label={t('translation.scope.aria')} className="flex flex-wrap items-center gap-1">
           {SCOPE_ORDER.map((entry) => {
             const active = scope === entry;
             const total = scopeCounts[entry];
@@ -859,7 +1334,7 @@ export function TranslationFilesTab({
                 aria-pressed={active}
                 data-testid={`translation-files-scope-${entry}`}
                 onClick={() => setScope(entry)}
-                className={`inline-flex items-center gap-1.5 rounded border px-2 py-[3px] text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600 ${
+                className={`inline-flex items-center gap-1.5 rounded border px-2 py-[3px] text-[10.5px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600 ${
                   active
                     ? 'border-blue-200 bg-blue-50 text-blue-800'
                     : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-800'
@@ -898,7 +1373,7 @@ export function TranslationFilesTab({
             aria-label={t('translation.files.colReviewer')}
             value={reviewerFilterValue}
             onChange={(event) => changeReviewerFilter(event.target.value)}
-            className="h-6 max-w-[9rem] rounded-md border border-slate-200 bg-white px-1 text-[11px] text-slate-700 focus:border-blue-400 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
+            className="h-6 max-w-[9rem] rounded border border-slate-200 bg-white px-1 text-[10.5px] text-slate-700 focus:border-blue-400 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
           >
             <option value="all">{t('translation.files.reviewerAll')}</option>
             <option value="unassigned">{t('translation.queue.unassigned')}</option>
@@ -920,7 +1395,7 @@ export function TranslationFilesTab({
               onChange={(event) => setSearch(event.target.value)}
               placeholder={t('translation.scope.searchPlaceholder')}
               aria-label={t('translation.scope.searchAria')}
-              className="h-6 w-52 rounded-md border border-slate-200 bg-white pl-6 pr-2 text-[11px] text-slate-700 placeholder:text-slate-400 focus:border-blue-400 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
+              className="h-6 w-52 rounded border border-slate-200 bg-white pl-6 pr-2 text-[10.5px] text-slate-700 placeholder:text-slate-400 focus:border-blue-400 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
             />
           </div>
         </div>
@@ -929,282 +1404,68 @@ export function TranslationFilesTab({
       {guidance ? (
         <p
           data-testid="translation-scope-guidance"
-          className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] leading-relaxed text-slate-600"
+          className="border-b border-slate-100 bg-white px-4 py-1.5 text-[10.5px] leading-relaxed text-slate-600"
         >
           {guidance}
         </p>
       ) : null}
 
-      {selectedFiles.length > 0 ? (
-        <div
-          data-testid="translation-files-batch-bar"
-          className="flex flex-wrap items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/60 px-2.5 py-1.5"
-        >
-          <span className="text-[11px] font-semibold text-blue-900">
-            {t('translation.files.selected', { count: selectedFiles.length })}
-          </span>
-          <button
-            type="button"
-            onClick={() => setSelected(new Set())}
-            className="inline-flex items-center gap-0.5 text-[10.5px] font-medium text-slate-500 hover:text-blue-700"
-          >
-            <X className="h-3 w-3" aria-hidden="true" />
-            {t('translation.files.clearSelection')}
-          </button>
-          <span className="mx-0.5 h-3.5 w-px bg-blue-200" aria-hidden="true" />
+      {/* --------------------------------------------------------------- ledger */}
+      <div className="min-h-0 flex-1 bg-white" data-testid="translation-ledger">
+        {visibleFiles.length === 0 ? (
+          <div className="flex items-center gap-2 px-4 py-6 text-[11.5px] text-slate-500">
+            {filesLoading && files.length === 0 ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : null}
+            {filesLoading && files.length === 0
+              ? t('translation.loading')
+              : files.length === 0
+                ? t('translation.files.empty')
+                : scopeCounts[scope] === 0
+                  ? t('translation.scope.empty')
+                  : t('translation.files.emptyFiltered')}
+          </div>
+        ) : (
+          ledgerGroups.map((group) => {
+            const collapsed = effectiveCollapsed.has(group.stage);
+            const empty = stageCounts[group.stage] === 0;
+            return (
+              <section key={group.stage} data-stage={group.stage} data-testid={`translation-ledger-group-${group.stage}`}>
+                <button
+                  type="button"
+                  data-collapsed={collapsed || undefined}
+                  aria-expanded={!collapsed}
+                  data-testid={`translation-ledger-head-${group.stage}`}
+                  onClick={() => toggleStage(group.stage)}
+                  aria-label={t('translation.ledger.toggleAria', { stage: t(STAGE_LABEL[group.stage]) })}
+                  className="flex h-[30px] w-full items-center gap-1.5 border-t border-slate-200 bg-slate-50/60 px-3 text-left first:border-t-0 hover:bg-slate-100/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 min-[1025px]:px-4"
+                >
+                  {collapsed ? (
+                    <ChevronRight className="h-3 w-3 shrink-0 text-slate-400" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-3 w-3 shrink-0 text-slate-400" aria-hidden="true" />
+                  )}
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${STAGE_DOT[group.stage]} ${empty ? 'opacity-40' : ''}`} aria-hidden="true" />
+                  <span className="shrink-0 text-[11px] font-semibold text-slate-800">
+                    {t(STAGE_LABEL[group.stage])}
+                  </span>
+                  <span className="shrink-0 rounded bg-slate-200/70 px-1 text-[10px] font-semibold tabular-nums text-slate-500">
+                    {group.files.length}
+                  </span>
+                  <span className="min-w-0 truncate text-[10.5px] text-slate-400">
+                    {t(STAGE_HINT[group.stage])}
+                  </span>
+                </button>
+                {!collapsed ? (
+                  <div className="flex flex-col">{group.files.map((file) => renderRow(file))}</div>
+                ) : null}
+              </section>
+            );
+          })
+        )}
+      </div>
 
-          {/* Reviewer assignment works on any status, including already-synced rows (pre-assign). */}
-          {canEdit ? (
-            <span className="inline-flex items-center gap-1">
-              <select
-                aria-label={t('translation.batch.assignReviewer')}
-                value={batchReviewerId}
-                onChange={(event) => setBatchReviewerId(event.target.value)}
-                className="h-6 max-w-[9rem] rounded border border-slate-200 bg-white px-1 text-[10.5px] text-slate-700 focus-visible:border-blue-400 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
-              >
-                <option value="">{t('translation.queue.unassigned')}</option>
-                {(identity?.users ?? []).map((user) => (
-                  <option key={user.id} value={user.id}>
-                    {user.displayName}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                data-testid="translation-batch-assign-reviewer"
-                disabled={busy}
-                onClick={() => void assignSelectedReviewer(batchReviewerId || null)}
-                className={BATCH_BUTTON}
-              >
-                {t('translation.batch.assignReviewerApply')}
-              </button>
-            </span>
-          ) : null}
-
-          {batch.translatablePaths.length > 0 ? (
-            <>
-              <button
-                type="button"
-                disabled={!canEdit || busy}
-                onClick={() => void enqueueJob(batch.translatablePaths, 'incremental')}
-                className={BATCH_PRIMARY}
-              >
-                {t('translation.batch.translate', { count: batch.translatablePaths.length })}
-              </button>
-              <button
-                type="button"
-                disabled={!canEdit || busy}
-                onClick={() => requestRetranslate(batch.translatablePaths)}
-                className={BATCH_BUTTON}
-              >
-                {t('translation.batch.translateFull', { count: batch.translatablePaths.length })}
-              </button>
-            </>
-          ) : null}
-
-          {batch.reviewablePaths.length > 0 ? (
-            <button
-              type="button"
-              disabled={!canEdit || busy}
-              onClick={() => {
-                const itemId = firstActiveItemId(selectedFiles, batch.reviewablePaths);
-                if (itemId) onOpenReview(itemId);
-              }}
-              className={BATCH_BUTTON}
-            >
-              {t('translation.batch.review', { count: batch.reviewablePaths.length })}
-            </button>
-          ) : null}
-
-          {batch.applicablePaths.length > 0 ? (
-            <button
-              type="button"
-              data-testid="translation-files-batch-apply"
-              disabled={!canEdit || busy}
-              onClick={() => void applyDrafts(batch.applicablePaths)}
-              className={BATCH_BUTTON}
-            >
-              {t('translation.files.batchApplyDraft')}
-            </button>
-          ) : null}
-
-          {batch.draftReadyPaths.length > 0 ? (
-            <button
-              type="button"
-              data-testid="translation-batch-checkin"
-              disabled={!canEdit || busy}
-              onClick={() => requestCheckin(batch.draftReadyPaths, 'checkin')}
-              className={BATCH_PRIMARY}
-            >
-              {t('translation.batch.checkin', { count: batch.draftReadyPaths.length })}
-            </button>
-          ) : null}
-
-          {batch.syncableAssetPaths.length > 0 ? (
-            <button
-              type="button"
-              disabled={!canEdit || busy}
-              onClick={() => void runSyncAssets(batch.syncableAssetPaths, false)}
-              className={BATCH_PRIMARY}
-            >
-              {t('translation.batch.reuseSource', { count: batch.syncableAssetPaths.length })}
-            </button>
-          ) : null}
-
-          {batch.keepLocalPaths.length > 0 ? (
-            <button
-              type="button"
-              disabled={!canEdit || busy}
-              onClick={() => void runMarkSynced(batch.keepLocalPaths)}
-              className={BATCH_BUTTON}
-            >
-              {t('translation.batch.keepLocal', { count: batch.keepLocalPaths.length })}
-            </button>
-          ) : null}
-
-          {batch.syncableDitavalPaths.length > 0 ? (
-            <button
-              type="button"
-              disabled={!canEdit || busy}
-              onClick={() => void runSyncPassthrough(batch.syncableDitavalPaths)}
-              className={BATCH_PRIMARY}
-            >
-              {t('translation.batch.syncConfig', { count: batch.syncableDitavalPaths.length })}
-            </button>
-          ) : null}
-
-          {batch.metadataOnlyPaths.length > 0 ? (
-            <button
-              type="button"
-              disabled={!canEdit || busy}
-              onClick={() => void runMarkSynced(batch.metadataOnlyPaths)}
-              className={BATCH_BUTTON}
-            >
-              {t('translation.batch.confirmSynced', { count: batch.metadataOnlyPaths.length })}
-            </button>
-          ) : null}
-
-          {batch.deletedPaths.length > 0 ? (
-            <>
-              <button
-                type="button"
-                disabled={!canEdit || busy}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      t('translation.batch.deleteConfirm', { count: batch.deletedPaths.length }),
-                    )
-                  ) {
-                    void runResolveDeleted(batch.deletedPaths, 'stage_delete');
-                  }
-                }}
-                className={BATCH_DANGER}
-              >
-                <Trash2 className="h-3 w-3" aria-hidden="true" />
-                {t('translation.batch.stageDelete', { count: batch.deletedPaths.length })}
-              </button>
-              <button
-                type="button"
-                disabled={!canEdit || busy}
-                onClick={() => void runResolveDeleted(batch.deletedPaths, 'keep_target')}
-                className={BATCH_BUTTON}
-              >
-                {t('translation.batch.keepTarget', { count: batch.deletedPaths.length })}
-              </button>
-            </>
-          ) : null}
-
-          <span className="mx-0.5 h-3.5 w-px bg-blue-200" aria-hidden="true" />
-
-          {batch.applicablePaths.length > 0 ? (
-            <button
-              type="button"
-              disabled={!canEdit || busy}
-              data-testid="translation-batch-apply-and-checkin"
-              onClick={() => requestCheckin(batch.applicablePaths, 'apply')}
-              className={BATCH_PRIMARY}
-            >
-              {t('translation.batch.applyAndCheckin', { count: batch.applicablePaths.length })}
-            </button>
-          ) : null}
-
-          {batch.syncableAssetPaths.length + batch.syncableDitavalPaths.length > 0 ? (
-            <button
-              type="button"
-              disabled={!canEdit || busy}
-              data-testid="translation-batch-sync-and-checkin"
-              onClick={() =>
-                requestCheckin(
-                  [...batch.syncableAssetPaths, ...batch.syncableDitavalPaths],
-                  'sync',
-                )
-              }
-              className={BATCH_PRIMARY}
-            >
-              {t('translation.batch.syncAndCheckin', {
-                count: batch.syncableAssetPaths.length + batch.syncableDitavalPaths.length,
-              })}
-            </button>
-          ) : null}
-
-          {batch.migratableRenamedPaths.length > 0 ? (
-            <>
-              <button
-                type="button"
-                disabled={!canEdit || busy}
-                data-testid="translation-batch-migrate-renamed"
-                onClick={() => void runResolveRenamed(batch.migratableRenamedPaths)}
-                className={BATCH_BUTTON}
-              >
-                <GitBranch className="h-3 w-3 shrink-0" aria-hidden="true" />
-                {t('translation.batch.migrateRenamed', {
-                  count: batch.migratableRenamedPaths.length,
-                })}
-              </button>
-              <button
-                type="button"
-                disabled={!canEdit || busy}
-                data-testid="translation-batch-migrate-and-checkin"
-                onClick={() => requestCheckin(batch.migratableRenamedPaths, 'rename')}
-                className={BATCH_PRIMARY}
-              >
-                {t('translation.batch.migrateAndCheckin', {
-                  count: batch.migratableRenamedPaths.length,
-                })}
-              </button>
-            </>
-          ) : null}
-
-          {batch.foreignDraftReadyPaths.length > 0 ? (
-            <span
-              data-testid="translation-batch-foreign-drafts"
-              className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[10.5px] font-medium text-amber-800"
-            >
-              <AlertCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
-              {t('translation.batch.foreignDraftsHint', {
-                count: batch.foreignDraftReadyPaths.length,
-                owners: batch.foreignDraftOwners.join(', '),
-              })}
-            </span>
-          ) : null}
-
-          {!canEdit &&
-          batch.translatablePaths.length === 0 &&
-          batch.reviewablePaths.length === 0 &&
-          batch.applicablePaths.length === 0 &&
-          batch.draftReadyPaths.length === 0 &&
-          batch.foreignDraftReadyPaths.length === 0 &&
-          batch.syncableAssetPaths.length === 0 &&
-          batch.keepLocalPaths.length === 0 &&
-          batch.syncableDitavalPaths.length === 0 &&
-          batch.metadataOnlyPaths.length === 0 &&
-          batch.deletedPaths.length === 0 &&
-          batch.migratableRenamedPaths.length === 0 ? (
-            <span className="text-[10.5px] text-slate-500">{t('translation.batch.noLegal')}</span>
-          ) : null}
-        </div>
-      ) : null}
-
+      {/* ---------------------------------------------------------------- forms */}
       {checkinRequest ? (
         <form
           data-testid="translation-files-checkin-form"
@@ -1212,7 +1473,7 @@ export function TranslationFilesTab({
             event.preventDefault();
             void confirmCheckin();
           }}
-          className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+          className="flex flex-wrap items-center gap-1.5 border-t border-slate-200 bg-white px-4 py-2"
         >
           <label className="text-[11px] font-medium text-slate-700" htmlFor="translation-checkin-message">
             {t('translation.batch.checkinMessage')}
@@ -1226,9 +1487,9 @@ export function TranslationFilesTab({
             }}
             placeholder={t('translation.batch.checkinPlaceholder')}
             aria-invalid={checkinMissing}
-            className="h-6 min-w-[16rem] flex-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] text-slate-700 placeholder:text-slate-400 focus:border-blue-400 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
+            className="h-6 min-w-[16rem] flex-1 rounded border border-slate-200 bg-white px-2 text-[11px] text-slate-700 placeholder:text-slate-400 focus:border-blue-400 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
           />
-          <button type="submit" disabled={!canEdit || busy} className={BATCH_PRIMARY}>
+          <button type="submit" disabled={!canEdit || busy} className={TRAY_PRIMARY}>
             {t('translation.batch.checkinConfirm')}
           </button>
           <button
@@ -1242,9 +1503,7 @@ export function TranslationFilesTab({
             {t('translation.batch.checkinCancel')}
           </button>
           {checkinMissing ? (
-            <span className="text-[10.5px] text-rose-600">
-              {t('translation.batch.checkinRequired')}
-            </span>
+            <span className="text-[10.5px] text-rose-600">{t('translation.batch.checkinRequired')}</span>
           ) : null}
         </form>
       ) : null}
@@ -1256,7 +1515,7 @@ export function TranslationFilesTab({
             event.preventDefault();
             confirmRetranslate();
           }}
-          className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+          className="flex flex-wrap items-center gap-1.5 border-t border-slate-200 bg-white px-4 py-2"
         >
           <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden="true" />
           <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-slate-700">
@@ -1268,334 +1527,268 @@ export function TranslationFilesTab({
             type="submit"
             data-testid="translation-files-retranslate-confirm-button"
             disabled={!canEdit || busy}
-            className={BATCH_PRIMARY}
+            className={TRAY_PRIMARY}
           >
             {t('translation.files.retranslateConfirm')}
           </button>
-          <button
-            type="button"
-            onClick={() => setRetranslateRequest(null)}
-            className={BATCH_BUTTON}
-          >
+          <button type="button" onClick={() => setRetranslateRequest(null)} className={BATCH_BUTTON}>
             {t('translation.batch.checkinCancel')}
           </button>
         </form>
       ) : null}
 
-      <div className="dita-scroller rounded-lg border border-slate-200 bg-white">
-        {/* `min-w` keeps the path column readable: the scroller takes over on narrow viewports
-            instead of squeezing every column into unreadable slivers. */}
-        <table className="w-full min-w-[60rem] table-fixed border-collapse text-[11.5px]">
-          <colgroup>
-            <col className="w-7" />
-            {/* Path owns the remaining width — it is the row's identity, everything else is meta. */}
-            <col />
-            <col className="w-[5.5rem]" />
-            <col className="w-[8.5rem]" />
-            <col className="w-[7.5rem]" />
-            <col className="w-[11.5rem]" />
-          </colgroup>
-          <thead>
-            <tr className="border-b border-slate-200 text-left text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">
-              <th scope="col" className="px-1.5 py-1.5">
-                <input
-                  type="checkbox"
-                  checked={allSelected}
-                  onChange={() => {
-                    setSelected((current) => {
-                      const next = new Set(current);
-                      if (allSelected) visibleFiles.forEach((file) => next.delete(file.sourcePath));
-                      else selectablePaths.forEach((path) => next.add(path));
-                      return next;
-                    });
-                  }}
-                  aria-label={t('translation.files.selectAll')}
-                  className="h-3 w-3 rounded border-slate-300 text-blue-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
-                />
-              </th>
-              <th scope="col" className="px-1.5 py-1.5 font-semibold">
-                {t('translation.files.colPath')}
-              </th>
-              <th scope="col" className="px-1.5 py-1.5 font-semibold">
-                {t('translation.files.colKind')}
-              </th>
-              <th scope="col" className="px-1.5 py-1.5 font-semibold">
-                <div ref={legendRef} className="relative flex items-center gap-1">
-                  {t('translation.files.colStatus')}
-                  <button
-                    type="button"
-                    data-testid="translation-status-legend-button"
-                    onClick={() => setLegendOpen((open) => !open)}
-                    aria-expanded={legendOpen}
-                    aria-label={t('translation.statusLegend.buttonAria')}
-                    title={t('translation.statusLegend.buttonAria')}
-                    className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full text-slate-400 transition-colors hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
-                  >
-                    <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                  {legendOpen ? (
-                    <div
-                      data-testid="translation-status-legend"
-                      className="absolute left-0 top-full z-30 mt-1 w-72 max-w-[18rem] rounded-lg border border-slate-200 bg-white p-2 text-left font-normal normal-case tracking-normal text-slate-600 shadow-lg"
-                    >
-                      <p className="mb-1 text-[11px] font-semibold text-slate-900">
-                        {t('translation.statusLegend.title')}
-                      </p>
-                      <div className="space-y-1.5">
-                        {STATUS_LEGEND_GROUPS.map((group) => (
-                          <div key={group.label}>
-                            <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                              {t(group.label)}
-                            </p>
-                            <ul className="space-y-0.5">
-                              {group.statuses.map((status) => (
-                                <li key={status} className="flex items-start gap-1.5">
-                                  <span
-                                    className={`mt-[1px] shrink-0 rounded border px-1 py-[1px] text-[10px] font-semibold ${STATUS_TONE[status]}`}
-                                  >
-                                    {t(STATUS_LABEL[status])}
-                                  </span>
-                                  <span className="text-[10.5px] leading-relaxed">
-                                    {t(STATUS_DESC[status])}
-                                  </span>
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
+      {/* ----------------------------------------------------------- selection tray */}
+      {selectedFiles.length > 0 ? (
+        <div
+          data-testid="translation-files-batch-bar"
+          className="sticky bottom-11 z-20 mx-auto my-3 flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 shadow-lg"
+        >
+          <span className="text-[10.5px] text-slate-500">
+            <b className="font-semibold text-slate-900">
+              {t('translation.tray.selected', { count: selectedFiles.length })}
+            </b>
+            {batch.reviewablePaths.length > 0 || batch.draftReadyPaths.length > 0 ? (
+              <span className="ml-1.5 font-mono text-slate-600">
+                {t('translation.tray.breakdown', {
+                  review: batch.reviewablePaths.length,
+                  checkin: batch.draftReadyPaths.length,
+                })}
+              </span>
+            ) : null}
+          </span>
+          <span className="h-4 w-px bg-slate-200" aria-hidden="true" />
+
+          {batch.foreignDraftReadyPaths.length > 0 ? (
+            <span
+              data-testid="translation-batch-foreign-drafts"
+              className="inline-flex items-center gap-1 text-[10.5px] font-medium text-amber-800"
+            >
+              <AlertCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
+              {t('translation.batch.foreignDraftsHint', {
+                count: batch.foreignDraftReadyPaths.length,
+                owners: batch.foreignDraftOwners.join(', '),
+              })}
+            </span>
+          ) : null}
+
+          {trayPrimary ? (
+            <button
+              type="button"
+              data-testid={trayPrimary.testid ?? undefined}
+              disabled={!canEdit || busy}
+              onClick={trayPrimary.onClick}
+              className={TRAY_PRIMARY}
+            >
+              {trayPrimary.label}
+            </button>
+          ) : null}
+
+          {trayRest.length > 0 || canEdit ? (
+            <div ref={trayMoreRef} className="relative">
+              <button
+                type="button"
+                data-testid="translation-batch-more"
+                aria-haspopup="menu"
+                aria-expanded={trayMoreOpen}
+                onClick={() => setTrayMoreOpen((open) => !open)}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+              >
+                {t('translation.tray.more')}
+                <ChevronDown className="h-3 w-3" aria-hidden="true" />
+              </button>
+              {trayMoreOpen ? (
+                <div
+                  role="menu"
+                  data-testid="translation-batch-more-menu"
+                  className="absolute bottom-full left-0 z-30 mb-1.5 flex w-64 flex-col gap-0.5 rounded-lg border border-slate-200 bg-white p-2 shadow-lg"
+                >
+                  {/* Reviewer assignment works on any status, including already-synced rows. */}
+                  {canEdit ? (
+                    <div className="flex items-center gap-1 border-b border-slate-100 pb-1.5">
+                      <select
+                        aria-label={t('translation.batch.assignReviewer')}
+                        value={batchReviewerId}
+                        onChange={(event) => setBatchReviewerId(event.target.value)}
+                        className="h-6 min-w-0 flex-1 rounded border border-slate-200 bg-white px-1 text-[10.5px] text-slate-700 focus-visible:border-blue-400 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
+                      >
+                        <option value="">{t('translation.queue.unassigned')}</option>
+                        {(identity?.users ?? []).map((user) => (
+                          <option key={user.id} value={user.id}>
+                            {user.displayName}
+                          </option>
                         ))}
-                      </div>
+                      </select>
+                      <button
+                        type="button"
+                        data-testid="translation-batch-assign-reviewer"
+                        disabled={busy}
+                        onClick={() => void assignSelectedReviewer(batchReviewerId || null)}
+                        className={BATCH_BUTTON}
+                      >
+                        {t('translation.batch.assignReviewerApply')}
+                      </button>
                     </div>
                   ) : null}
-                </div>
-              </th>
-              <th scope="col" className="px-1.5 py-1.5 font-semibold">
-                {t('translation.files.colReviewer')}
-              </th>
-              <th scope="col" className="px-1.5 py-1.5 text-right font-semibold">
-                {t('translation.files.colActions')}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {visibleFiles.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-3 py-6 text-center text-[11.5px] text-slate-500">
-                  {files.length === 0
-                    ? t('translation.files.empty')
-                    : scopeCounts[scope] === 0
-                      ? t('translation.scope.empty')
-                      : t('translation.files.emptyFiltered')}
-                </td>
-              </tr>
-            ) : (
-              visibleFiles.map((file) => {
-                const capabilities = getRowCapabilities(file);
-                const svg = file.fileKind === 'asset' && isSvgAssetPath(file.sourcePath);
-                const hint = capabilities.hint ? HINT_LABEL[capabilities.hint] : null;
-                const actions = [
-                  ...capabilities.primary.map((id) => ({ id, tone: ROW_ACTION[id].tone })),
-                  ...capabilities.secondary.map((id) => ({ id, tone: ROW_ACTION[id].tone })),
-                  ...capabilities.danger.map((id) => ({ id, tone: ROW_ACTION[id].tone })),
-                ];
-                /**
-                 * The path is the row's identity, so the *whole cell* is the review door: a synced
-                 * pair opens its last checked-in record read-only, a never-translated pair opens
-                 * the target edition, and only rows with nothing to open (queued job, staged
-                 * delete) stay plain text.
-                 */
-                const pathTarget = pathClickTarget(file);
-                const pathLines = (
-                  <>
-                    <span
-                      className="block truncate font-mono text-[11px] font-medium text-slate-800"
-                      title={file.sourcePath}
+                  {trayRest.map((entry) => (
+                    <div key={entry.id} className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        data-testid={entry.testid ?? undefined}
+                        disabled={!canEdit || busy}
+                        onClick={entry.onClick}
+                        className={`${BATCH_BUTTON} flex-1 justify-start`}
+                      >
+                        {entry.label}
+                      </button>
+                    </div>
+                  ))}
+                  {batch.translatablePaths.length > 0 ? (
+                    <button
+                      type="button"
+                      disabled={!canEdit || busy}
+                      onClick={() => requestRetranslate(batch.translatablePaths)}
+                      className={`${BATCH_BUTTON} justify-start`}
                     >
-                      {file.sourcePath}
-                    </span>
-                    {file.targetPath !== file.sourcePath ? (
-                      <span
-                        className="block truncate font-mono text-[10.5px] text-slate-400"
-                        title={file.targetPath}
+                      {t('translation.batch.translateFull', { count: batch.translatablePaths.length })}
+                    </button>
+                  ) : null}
+                  {batch.applicablePaths.length > 0 ? (
+                    <button
+                      type="button"
+                      disabled={!canEdit || busy}
+                      data-testid="translation-batch-apply-and-checkin"
+                      onClick={() => requestCheckin(batch.applicablePaths, 'apply')}
+                      className={`${BATCH_BUTTON} justify-start`}
+                    >
+                      {t('translation.batch.applyAndCheckin', { count: batch.applicablePaths.length })}
+                    </button>
+                  ) : null}
+                  {batch.syncableAssetPaths.length + batch.syncableDitavalPaths.length > 0 ? (
+                    <button
+                      type="button"
+                      disabled={!canEdit || busy}
+                      data-testid="translation-batch-sync-and-checkin"
+                      onClick={() =>
+                        requestCheckin(
+                          [...batch.syncableAssetPaths, ...batch.syncableDitavalPaths],
+                          'sync',
+                        )
+                      }
+                      className={`${BATCH_BUTTON} justify-start`}
+                    >
+                      {t('translation.batch.syncAndCheckin', {
+                        count: batch.syncableAssetPaths.length + batch.syncableDitavalPaths.length,
+                      })}
+                    </button>
+                  ) : null}
+                  {batch.migratableRenamedPaths.length > 0 ? (
+                    <button
+                      type="button"
+                      disabled={!canEdit || busy}
+                      data-testid="translation-batch-migrate-and-checkin"
+                      onClick={() => requestCheckin(batch.migratableRenamedPaths, 'rename')}
+                      className={`${BATCH_BUTTON} justify-start`}
+                    >
+                      <GitBranch className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      {t('translation.batch.migrateAndCheckin', {
+                        count: batch.migratableRenamedPaths.length,
+                      })}
+                    </button>
+                  ) : null}
+                  {batch.deletedPaths.length > 0 ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={!canEdit || busy}
+                        onClick={() => void runResolveDeleted(batch.deletedPaths, 'keep_target')}
+                        className={`${BATCH_BUTTON} justify-start`}
                       >
-                        → {file.targetPath}
-                      </span>
-                    ) : null}
-                    {file.renamedFromPath ? (
-                      <span
-                        className="block truncate text-[10px] text-slate-500"
-                        title={file.renamedFromPath}
-                      >
-                        {t('translation.files.renamedFrom', { path: file.renamedFromPath })}
-                      </span>
-                    ) : null}
-                  </>
-                );
-                return (
-                  <tr
-                    key={file.id}
-                    data-testid={`translation-file-row-${file.id}`}
-                    className={`border-b border-slate-100 last:border-b-0 ${
-                      selected.has(file.sourcePath) ? 'bg-blue-50/40' : ''
-                    }`}
-                  >
-                    <td className="px-1.5 py-1.5 align-top">
-                      <input
-                        type="checkbox"
-                        checked={selected.has(file.sourcePath)}
-                        onChange={() => togglePath(file.sourcePath)}
-                        aria-label={t('translation.files.selectRow', { path: file.sourcePath })}
-                        className="h-3 w-3 rounded border-slate-300 text-blue-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
-                      />
-                    </td>
-                    <td className="min-w-0 px-1.5 py-1.5 align-top">
-                      {pathTarget ? (
-                        <button
-                          type="button"
-                          data-testid={
-                            pathTarget.kind === 'review'
-                              ? `translation-file-open-review-${file.id}`
-                              : `translation-file-open-target-${file.id}`
-                          }
-                          onClick={() => {
-                            if (pathTarget.kind === 'review') onOpenReview(pathTarget.itemId);
-                            else onOpenTargetEditor();
-                          }}
-                          title={
-                            pathTarget.kind === 'review'
-                              ? pathTarget.readOnly
-                                ? t('translation.files.openCheckedInReview')
-                                : t('translation.files.openReview')
-                              : t('translation.files.openTargetEditor')
-                          }
-                          className="block w-full min-w-0 rounded-sm text-left transition-colors hover:text-blue-700 hover:underline hover:underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-                        >
-                          {pathLines}
-                        </button>
-                      ) : (
-                        <div className="min-w-0">{pathLines}</div>
-                      )}
-                    </td>
-                    <td className="px-1.5 py-1.5 align-top">
-                      <span className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-1 py-[1px] text-[10px] font-medium text-slate-600">
-                        {svg ? (
-                          <ImageGlyph className="h-2.5 w-2.5" aria-hidden="true" />
-                        ) : file.fileKind === 'asset' ? (
-                          <ImageGlyph className="h-2.5 w-2.5" aria-hidden="true" />
-                        ) : (
-                          <FileCode2 className="h-2.5 w-2.5" aria-hidden="true" />
-                        )}
-                        {svg ? t('translation.row.svgKind') : t(KIND_LABEL[file.fileKind])}
-                      </span>
-                    </td>
-                    <td className="px-1.5 py-1.5 align-top">
-                      <span
-                        className={`inline-flex items-center rounded border px-1 py-[1px] text-[10px] font-semibold ${STATUS_TONE[file.status]}`}
-                        title={t(STATUS_DESC[file.status])}
-                      >
-                        {t(STATUS_LABEL[file.status])}
-                      </span>
-                      {isForeignDraft(file) ? (
-                        <span
-                          data-testid={`translation-foreign-draft-badge-${file.id}`}
-                          className="ml-1 inline-flex items-center gap-0.5 rounded border border-amber-200 bg-amber-50 px-1 py-[1px] text-[10px] font-medium text-amber-800"
-                          title={t('translation.batch.foreignDraftsHint', {
-                            count: 1,
-                            owners: file.draftOwner?.userName ?? '',
-                          })}
-                        >
-                          {t('translation.files.foreignDraftBadge', {
-                            owner: file.draftOwner?.userName ?? '',
-                          })}
-                        </span>
-                      ) : null}
-                      <div className="mt-0.5 flex flex-wrap gap-x-1.5 text-[10px] text-slate-500">
-                        {file.needsHumanReview ? (
-                          <span className="text-amber-700">
-                            {t('translation.files.needsHumanReview')}
-                          </span>
-                        ) : null}
-                        {file.localizedAssetOverride ? (
-                          <span className="text-slate-600">{t('translation.files.assetOverride')}</span>
-                        ) : null}
-                        {hint ? <span className="truncate">{t(hint)}</span> : null}
-                      </div>
-                    </td>
-                    <td className="px-1.5 py-1.5 align-top">
-                      {canEdit ? (
-                        <select
-                          data-testid={`translation-row-reviewer-${file.id}`}
-                          aria-label={t('translation.files.assignReviewerAria', {
-                            path: file.sourcePath,
-                          })}
-                          title={t('translation.files.assignReviewerAria', {
-                            path: file.sourcePath,
-                          })}
-                          value={file.reviewer?.userId ?? ''}
-                          onChange={(event) =>
-                            void store().assignFileReviewer(
-                              link.id,
-                              [file.sourcePath],
-                              event.target.value || null,
+                        {t('translation.batch.keepTarget', { count: batch.deletedPaths.length })}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canEdit || busy}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              t('translation.batch.deleteConfirm', {
+                                count: batch.deletedPaths.length,
+                              }),
                             )
+                          ) {
+                            void runResolveDeleted(batch.deletedPaths, 'stage_delete');
                           }
-                          className="h-6 w-full rounded border border-transparent bg-transparent px-1 text-[10.5px] text-slate-700 transition-colors hover:border-slate-200 hover:bg-white focus-visible:border-blue-400 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600"
-                        >
-                          <option value="">{t('translation.queue.unassigned')}</option>
-                          {(identity?.users ?? []).map((user) => (
-                            <option key={user.id} value={user.id}>
-                              {user.displayName}
-                            </option>
-                          ))}
-                        </select>
-                      ) : file.reviewer ? (
-                        <span
-                          className="block truncate text-[10.5px] text-slate-600"
-                          title={file.reviewer.userName}
-                        >
-                          {file.reviewer.userName}
-                        </span>
-                      ) : (
-                        <span className="block truncate text-[10.5px] text-slate-400">
-                          {t('translation.queue.unassigned')}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-1.5 py-1.5 align-top">
-                      <div className="flex flex-wrap items-center justify-end gap-1">
-                        {actions.length === 0 ? (
-                          <span className="text-[10.5px] text-slate-400">
-                            <SlidersHorizontal className="inline h-3 w-3" aria-hidden="true" />
-                          </span>
-                        ) : (
-                          actions.map(({ id, tone }) => (
-                            <button
-                              key={id}
-                              type="button"
-                              data-testid={`translation-row-action-${id}-${file.id}`}
-                              onClick={() => runRowAction(file, id)}
-                              disabled={!canEdit || busy}
-                              className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-[1px] text-[10.5px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 disabled:cursor-not-allowed disabled:opacity-40 ${ROW_BUTTON_TONE[tone]}`}
-                            >
-                              {t(ROW_ACTION[id].label)}
-                            </button>
-                          ))
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+                        }}
+                        className={`${BATCH_DANGER} justify-start`}
+                      >
+                        <Trash2 className="h-3 w-3" aria-hidden="true" />
+                        {t('translation.batch.stageDelete', { count: batch.deletedPaths.length })}
+                      </button>
+                    </>
+                  ) : null}
+                  {noLegalBatchAction ? (
+                    <span className="text-[10.5px] text-slate-500">
+                      {t('translation.batch.noLegal')}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          <button
+            type="button"
+            onClick={() => setSelected(new Set())}
+            className="px-1 text-[10.5px] font-medium text-slate-500 transition-colors hover:text-slate-800"
+          >
+            <X className="mr-0.5 inline h-3 w-3 align-[-2px]" aria-hidden="true" />
+            {t('translation.files.clearSelection')}
+          </button>
+        </div>
+      ) : null}
+      {/* ------------------------------------------------------------- colophon */}
+      <div
+        data-testid="translation-colophon"
+        className="flex min-h-8 flex-wrap items-center gap-1.5 border-t border-slate-200 bg-white px-4 py-1 text-[10.5px] text-slate-400"
+      >
+        <button
+          type="button"
+          data-testid="translation-files-scan"
+          onClick={() => void runScan()}
+          disabled={scanning || !canEdit}
+          title={t('translation.scenario.scan')}
+          className="inline-flex items-center gap-1 text-[10.5px] font-medium text-slate-500 transition-colors hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {scanning ? (
+            <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+          ) : (
+            <RefreshCw className="h-3 w-3" aria-hidden="true" />
+          )}
+          {scanning ? t('translation.scenario.scanBusy') : t('translation.scenario.scan')}
+        </button>
+        <span aria-hidden="true">·</span>
+        {lastScan ? (
+          <span data-testid="translation-colophon-lastscan">
+            {t('translation.colophon.lastScan', {
+              created: lastScan.created,
+              updated: lastScan.updated,
+              removed: lastScan.removed,
+              renames: lastScan.renames,
+            })}
+          </span>
+        ) : (
+          <span>{t('translation.colophon.noScan')}</span>
+        )}
+        <span className="ml-auto hidden tabular-nums sm:inline">
+          {t('translation.colophon.totals', {
+            count: files.length,
+            docs: scopeCounts.docs,
+            assets: scopeCounts.assets,
+            structure: scopeCounts.structure,
+          })}
+        </span>
       </div>
 
-      {filesLoading && files.length === 0 ? (
-        <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
-          <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-          {t('translation.loading')}
-        </p>
-      ) : null}
     </section>
   );
 }

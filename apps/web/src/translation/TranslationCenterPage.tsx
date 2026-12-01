@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   BookMarked,
+  CheckCircle2,
   FileText,
   Languages,
   ListChecks,
@@ -125,9 +126,6 @@ export function TranslationCenterPage({
   const activeTab: TranslationCenterTab = tab ?? 'files';
   const sourceLang = activeLink?.sourceLang ?? manualSourceLang ?? null;
   const resolvedManualName = manualName ?? activeLink?.sourceManual?.name ?? manualId;
-  const lineagePath =
-    activeMeta?.pathLangs ??
-    (activeLink ? [activeLink.sourceLang, activeLink.targetLang] : sourceLang ? [sourceLang] : []);
   const upstreamPending = activeMeta?.upstreamPending ?? [];
   const upstreamPendingFiles = upstreamPending.reduce(
     (sum, ancestor) => sum + Math.max(0, ancestor.counts.total - ancestor.counts.synced),
@@ -323,7 +321,7 @@ export function TranslationCenterPage({
       ) : null}
 
       {links.length > 0 ? (
-        <div className="flex min-w-0 flex-1 flex-col lg:flex-row">
+        <div className="flex min-w-0 flex-1 flex-col min-[901px]:flex-row">
           <TranslationLineageSidebar
             lineage={lineage}
             entryManualId={manualId}
@@ -339,70 +337,102 @@ export function TranslationCenterPage({
             }}
           />
 
-          <main className="min-w-0 flex-1 px-4 py-3">
-            {/* Left-aligned on purpose: centering inside `flex-1` opened a dead gap next to the
-                lineage sidebar on wide screens, so the working area drifted away from it. */}
-            <div className="w-full max-w-6xl">
+          <main className="flex min-w-0 flex-1 flex-col px-4 py-3">
+            {/* Full-width sheet: the proof-desk paper that every tab renders into. It is
+                `flex-1` all the way down from the min-h-screen shell, so the colophon sits on
+                the bottom edge of the paper instead of ending a short card mid-canvas. */}
+            <div className="flex w-full flex-1 flex-col rounded-xl border border-slate-200 bg-white">
               {activeLink ? (
-                <div className="flex flex-wrap items-center gap-2 rounded-md border border-blue-200/70 bg-blue-50/40 px-2.5 py-1.5">
-                  <div
-                    data-testid="translation-lineage-breadcrumb"
-                    className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5"
-                  >
-                    {/* The pair is the signature of this page: the source stays quiet, the working
-                        target gets the accent chip, and the arrow carries the direction. */}
-                    <span className="flex min-w-0 flex-wrap items-baseline gap-1 font-mono text-[13px] font-semibold tracking-tight">
-                      {lineagePath.map((lang, index) => (
-                        <span
-                          key={`${lang}-${index}`}
-                          className="flex min-w-0 items-baseline gap-1"
-                        >
-                          {index > 0 ? (
-                            <span
-                              className="text-[11px] font-normal text-blue-500/80"
-                              aria-hidden="true"
-                            >
-                              {' → '}
-                            </span>
-                          ) : null}
-                          <span
-                            className={
-                              index === lineagePath.length - 1
-                                ? 'truncate rounded bg-white px-1 text-blue-700 ring-1 ring-blue-200'
-                                : 'truncate text-slate-600'
-                            }
-                          >
-                            {lang}
-                          </span>
-                        </span>
-                      ))}
-                    </span>
-                    <span className="h-3 w-px shrink-0 bg-blue-200" aria-hidden="true" />
-                    <span className="truncate text-[11.5px] text-slate-600">
-                      {t('translation.settings.targetManual', {
-                        name: activeLink.targetManual?.name ?? activeLink.targetManualId,
+                <header
+                  data-testid="translation-masthead"
+                  className="flex flex-wrap items-start gap-x-4 gap-y-2 px-4 pb-2 pt-2.5"
+                >
+                  <div className="min-w-0">
+                    {/* The pair is the page title: 17px mono, source quiet, the working target
+                        underlined with the single drafting blue. */}
+                    <h1
+                      aria-label={t('translation.masthead.pairAria', {
+                        source: sourceLang ?? '',
+                        target: activeLink.targetLang,
                       })}
-                    </span>
+                      className="flex flex-wrap items-baseline gap-1.5 font-mono text-[17px] font-semibold leading-tight tracking-tight"
+                    >
+                      <span className="font-medium text-slate-400">{sourceLang ?? '—'}</span>
+                      <span className="text-[12px] font-normal text-slate-300" aria-hidden="true">
+                        →
+                      </span>
+                      <span
+                        data-testid="translation-masthead-target"
+                        className="pb-0.5 text-slate-900 [box-shadow:inset_0_-2px_0_0_#2563eb]"
+                      >
+                        {activeLink.targetLang}
+                      </span>
+                    </h1>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-500">
+                      <span className="max-w-[16rem] truncate text-slate-600">
+                        {t('translation.masthead.manual', {
+                          name: activeLink.sourceManual?.name ?? resolvedManualName,
+                          lang: activeLink.targetLang,
+                        })}
+                      </span>
+                      <span className="text-slate-300" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="rounded border border-slate-200 bg-slate-50 px-1 py-px font-mono text-[10px] text-slate-600">
+                        {activeLink.targetBranch}
+                      </span>
+                      <span className="text-slate-300" aria-hidden="true">
+                        ·
+                      </span>
+                      {activeLink.counts.synced >= activeLink.counts.total &&
+                      activeLink.counts.total > 0 ? (
+                        <span
+                          data-testid="translation-masthead-sync"
+                          className="inline-flex items-center gap-0.5 font-medium text-emerald-700"
+                        >
+                          <CheckCircle2 className="h-2.5 w-2.5" aria-hidden="true" />
+                          {t('translation.masthead.syncedAll', { total: activeLink.counts.total })}
+                        </span>
+                      ) : (
+                        <span data-testid="translation-masthead-sync">
+                          {t('translation.masthead.syncedProgress', {
+                            synced: activeLink.counts.synced,
+                            total: activeLink.counts.total,
+                          })}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => openTargetInEditor(activeLink)}
-                    disabled={activeLink.targetManual?.exists === false}
-                    data-testid="translation-lineage-breadcrumb-open"
-                    title={t('translation.openTargetInEditorTitle', { lang: activeLink.targetLang })}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-blue-200 bg-white px-2 py-0.5 text-[10.5px] font-medium text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <Pencil className="h-3 w-3" aria-hidden="true" />
-                    {t('translation.openTargetInEditor')}
-                  </button>
-                </div>
+                  <div className="ml-auto flex shrink-0 items-center gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => openTargetInEditor(activeLink)}
+                      disabled={activeLink.targetManual?.exists === false}
+                      data-testid="translation-masthead-open-editor"
+                      title={t('translation.openTargetInEditorTitle', { lang: activeLink.targetLang })}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <Pencil className="h-3 w-3" aria-hidden="true" />
+                      {t('translation.openTargetInEditor')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openAddDialog(null)}
+                      data-testid="translation-masthead-add-target"
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                    >
+                      <Plus className="h-3 w-3" aria-hidden="true" />
+                      {t('translation.addTargetLanguage')}
+                    </button>
+                  </div>
+                </header>
               ) : null}
 
               {upstreamPending.length > 0 ? (
                 <div
                   role="status"
                   data-testid="translation-upstream-banner"
-                  className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800"
+                  className="mx-4 mb-2 flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800"
                 >
                   <TriangleAlert className="h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden="true" />
                   <span className="min-w-0 flex-1">
@@ -426,12 +456,14 @@ export function TranslationCenterPage({
                 </div>
               ) : null}
 
-              <div className="pt-3">
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 {linksLoading && links.length === 0 ? (
-                  <div className="flex items-center gap-2 py-10 text-[12px] text-slate-500">
+                  <div className="flex items-center gap-2 px-4 py-10 text-[12px] text-slate-500">
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                     {t('translation.loading')}
                   </div>
+                ) : activeTab !== 'files' ? (
+                  <div className="flex-1 p-4">{renderTab()}</div>
                 ) : (
                   renderTab()
                 )}

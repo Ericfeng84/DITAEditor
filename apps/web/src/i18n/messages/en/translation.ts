@@ -114,6 +114,8 @@ export const enTranslation = {
   'translation.files.searchPlaceholder': 'Search source or target path',
   'translation.files.searchAria': 'Search translation files',
   'translation.files.selected': '{count} files selected',
+  'translation.files.selectAllAria': 'Select all {count} files in the current view',
+  'translation.files.deselectAllAria': 'Deselect all {count} files in the current view',
   'translation.files.clearSelection': 'Clear selection',
   'translation.files.translateIncremental': 'Incremental AI translate',
   'translation.files.translateFull': 'Full AI translate',
@@ -133,7 +135,7 @@ export const enTranslation = {
   'translation.files.openCheckedInReview': 'View the last checked-in review (read-only)',
   'translation.files.openTargetEditor': 'Not translated yet — open the target edition',
   'translation.files.translateOne': 'Translate this file',
-  'translation.files.selectAll': 'Select every visible file',
+  'translation.files.selectAll': 'Select all',
   'translation.files.selectRow': 'Select {path}',
   'translation.files.empty': 'No files scanned yet — run "Scan for changes" first.',
   'translation.files.emptyFiltered': 'No file matches the current filters.',
@@ -214,6 +216,34 @@ export const enTranslation = {
   'translation.scenario.scanSummary':
     '{created} added · {updated} updated · {removed} removed · {renames} renamed',
   'translation.scenario.blocked': 'Your role cannot modify this manual — progress stays read-only.',
+  'translation.scenario.runningJob.cancel': 'Cancel job',
+
+  /* -------------------------------------------------------- proof desk */
+  'translation.masthead.pairAria': 'Language pair {source} → {target}',
+  'translation.masthead.manual': '{name} ({lang})',
+  // Link counters include assets and config, so this must say files, not docs.
+  'translation.masthead.syncedProgress': 'Synced {synced} / {total} files',
+  'translation.masthead.syncedAll': 'All {total} files synced',
+  'translation.band.eyebrow': 'Next',
+  'translation.pipeline.stageTitle': '{name}, {count} files',
+  'translation.pipeline.helpAria': 'View stage legend',
+  'translation.pipeline.legendTitle': 'Stage legend',
+  'translation.pipeline.legendFoot':
+    'Group-head counts share the same source as this list and always describe the current workspace scope.',
+  'translation.lineage.selectLabel': 'Target language',
+  'translation.lineage.selectAria': 'Select language pair',
+  'translation.ledger.toggleAria': 'Expand or collapse the "{stage}" group',
+  'translation.row.more': 'More actions',
+  'translation.row.preview': 'Preview',
+  'translation.row.reviewHistory': 'View review record',
+  'translation.files.reviewerSettled': 'Synced; no reviewer needed',
+  'translation.tray.selected': '{count} selected',
+  'translation.tray.breakdown': '{review} in review · {checkin} to check in',
+  'translation.tray.more': 'More actions',
+  'translation.colophon.lastScan':
+    'Last check: {created} added · {updated} updated · {removed} removed · {renames} renamed',
+  'translation.colophon.noScan': 'The source has not been checked in this session.',
+  'translation.colophon.totals': '{count} files ({docs} docs · {assets} assets · {structure} config)',
 
   /* ----------------------------------------------------- workspace scope */
   'translation.scope.aria': 'Workspace scope',
@@ -295,7 +325,7 @@ export const enTranslation = {
 
   /* -------------------------------------------------------- row actions */
   'translation.row.aiTranslate': 'AI translate',
-  'translation.row.retranslate': 'Re-translate',
+  'translation.row.retranslate': 'Re-translate (full)',
   'translation.row.openQueue': 'View queue',
   'translation.row.openReview': 'Bilingual review',
   'translation.row.applyDraft': 'Apply to draft',
@@ -307,7 +337,7 @@ export const enTranslation = {
   'translation.row.syncPassthrough': 'Sync source config',
   'translation.row.stageDelete': 'Delete from target draft',
   'translation.row.keepTarget': 'Keep target file',
-  'translation.row.openTarget': 'Target editor',
+  'translation.row.openTarget': 'Preview in target editor',
   'translation.row.migrateRenamed': 'Migrate translated file',
   'translation.row.svgKind': 'SVG',
   'translation.row.hint.keydef_map': 'Titles and key definitions need a human check',

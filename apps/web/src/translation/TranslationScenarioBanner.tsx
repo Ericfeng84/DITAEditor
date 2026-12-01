@@ -1,4 +1,16 @@
-import { ArrowRight, CheckCheck, ClipboardCheck, FileWarning, Images, Languages, Loader2, RefreshCw, ShieldCheck, Sparkles, Layers } from 'lucide-react';
+import {
+  ArrowRight,
+  CheckCheck,
+  ClipboardCheck,
+  FileWarning,
+  Images,
+  Languages,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Layers,
+} from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useMemo } from 'react';
 
@@ -6,39 +18,38 @@ import { useI18n, type MessageKey } from '../i18n/index.js';
 import type { TranslationFileStateView } from '../services/translation-api.js';
 import type { RecommendedScenario, ScenarioId } from './translation-workflow.js';
 
-interface ScenarioCopy {
+interface BandCopy {
   icon: LucideIcon;
+  spin?: boolean;
   title: MessageKey;
   body: MessageKey;
-  cta: MessageKey;
+  /** Ink primary button. `null` renders no primary at all (foreign-draft band). */
+  cta: MessageKey | null;
+  /** Quiet white secondary button on the primary's left. */
   secondary: MessageKey | null;
-  frame: string;
-  iconTone: string;
-  /**
-   * The CTA only *shows* something (preview a target editor) instead of advancing the workflow, so
-   * it must not wear the page's single primary action style.
-   */
-  quietCta?: boolean;
+  /** Left tone bar: blue = in flight, ochre = blocked on someone else, quiet = settled. */
+  tone: 'blue' | 'ochre' | 'quiet';
+  /** Amber explanation text (title + body) instead of ink/slate. */
+  ochreText?: boolean;
 }
 
-const SCENARIO_COPY: Record<ScenarioId, ScenarioCopy> = {
+const SCENARIO_COPY: Record<ScenarioId, BandCopy> = {
   empty: {
     icon: Languages,
     title: 'translation.scenario.empty.title',
     body: 'translation.scenario.empty.body',
     cta: 'translation.scenario.empty.cta',
     secondary: null,
-    frame: 'border-dashed border-slate-300 bg-white',
-    iconTone: 'text-slate-400',
+    tone: 'quiet',
   },
   running_job: {
     icon: Loader2,
+    spin: true,
     title: 'translation.scenario.runningJob.title',
     body: 'translation.scenario.runningJob.body',
     cta: 'translation.scenario.runningJob.cta',
     secondary: null,
-    frame: 'border-blue-200 bg-blue-50/70',
-    iconTone: 'text-blue-600',
+    tone: 'blue',
   },
   draft_ready: {
     icon: ClipboardCheck,
@@ -46,8 +57,7 @@ const SCENARIO_COPY: Record<ScenarioId, ScenarioCopy> = {
     body: 'translation.scenario.draftReady.body',
     cta: 'translation.scenario.draftReady.cta',
     secondary: 'translation.scenario.draftReady.secondary',
-    frame: 'border-amber-200 bg-amber-50/70',
-    iconTone: 'text-amber-600',
+    tone: 'ochre',
   },
   in_review: {
     icon: ShieldCheck,
@@ -55,8 +65,7 @@ const SCENARIO_COPY: Record<ScenarioId, ScenarioCopy> = {
     body: 'translation.scenario.inReview.body',
     cta: 'translation.scenario.inReview.cta',
     secondary: 'translation.scenario.inReview.secondary',
-    frame: 'border-amber-200 bg-amber-50/70',
-    iconTone: 'text-amber-600',
+    tone: 'ochre',
   },
   first_translation: {
     icon: Sparkles,
@@ -64,8 +73,7 @@ const SCENARIO_COPY: Record<ScenarioId, ScenarioCopy> = {
     body: 'translation.scenario.firstTranslation.body',
     cta: 'translation.scenario.firstTranslation.cta',
     secondary: null,
-    frame: 'border-blue-200 bg-blue-50/70',
-    iconTone: 'text-blue-600',
+    tone: 'blue',
   },
   source_updated: {
     icon: RefreshCw,
@@ -73,8 +81,7 @@ const SCENARIO_COPY: Record<ScenarioId, ScenarioCopy> = {
     body: 'translation.scenario.sourceUpdated.body',
     cta: 'translation.scenario.sourceUpdated.cta',
     secondary: null,
-    frame: 'border-blue-200 bg-blue-50/70',
-    iconTone: 'text-blue-600',
+    tone: 'blue',
   },
   assets_or_structure: {
     icon: Images,
@@ -82,35 +89,35 @@ const SCENARIO_COPY: Record<ScenarioId, ScenarioCopy> = {
     body: 'translation.scenario.assetsOrStructure.body',
     cta: 'translation.scenario.assetsOrStructure.cta',
     secondary: null,
-    frame: 'border-amber-200 bg-amber-50/70',
-    iconTone: 'text-amber-600',
+    tone: 'ochre',
   },
+  // Fully synced: the primary action is now the source check, not the editor — the editor is
+  // demoted to the quiet secondary, and no green banner is painted for the healthy default.
   all_synced: {
-    icon: CheckCheck,
+    icon: RefreshCw,
     title: 'translation.scenario.allSynced.title',
     body: 'translation.scenario.allSynced.body',
-    cta: 'translation.scenario.allSynced.cta',
+    cta: 'translation.scenario.scan',
+    // The editor already sits in the masthead as the quiet white button (comp board B), so the
+    // band keeps exactly one action: the source check. Repeating it here would be two identical
+    // secondary buttons on one screen.
     secondary: null,
-    frame: 'border-emerald-200 bg-emerald-50/70',
-    iconTone: 'text-emerald-600',
+    tone: 'quiet',
   },
 };
 
 /**
- * Copy used when every `draft_ready` file belongs to someone else: the same scenario id, but the
- * CTA can only preview the target editor because Phase 13 lets the owner alone check the draft in.
+ * Copy used when every `draft_ready` file belongs to someone else: the band carries only the
+ * amber explanation plus a quiet preview — never a primary button for work Phase 13 would reject.
  */
-const FOREIGN_DRAFT_COPY: ScenarioCopy = {
+const FOREIGN_DRAFT_COPY: BandCopy = {
   icon: FileWarning,
   title: 'translation.scenario.foreignDraft.title',
   body: 'translation.scenario.foreignDraft.body',
-  cta: 'translation.scenario.foreignDraft.cta',
-  secondary: null,
-  // A foreign draft is someone else's blocker, not this user's next step: keep the card neutral
-  // and the only button quiet so it never outranks real work (see `deriveRecommendedScenario`).
-  frame: 'border-slate-200 bg-white',
-  iconTone: 'text-amber-600',
-  quietCta: true,
+  cta: null,
+  secondary: 'translation.scenario.foreignDraft.cta',
+  tone: 'ochre',
+  ochreText: true,
 };
 
 /**
@@ -118,14 +125,13 @@ const FOREIGN_DRAFT_COPY: ScenarioCopy = {
  * copying a `.ditaval`, reusing a bitmap or staging a delete/rename — never from the AI pipeline —
  * so "the AI drafts are ready" would be a false claim.
  */
-const CONFIG_DRAFT_COPY: ScenarioCopy = {
+const CONFIG_DRAFT_COPY: BandCopy = {
   icon: Layers,
   title: 'translation.scenario.draftReadyConfig.title',
   body: 'translation.scenario.draftReadyConfig.body',
   cta: 'translation.scenario.draftReady.cta',
   secondary: 'translation.scenario.draftReady.secondary',
-  frame: 'border-amber-200 bg-amber-50/70',
-  iconTone: 'text-amber-600',
+  tone: 'ochre',
 };
 
 export interface TranslationScenarioBannerProps {
@@ -133,31 +139,30 @@ export interface TranslationScenarioBannerProps {
   files: readonly TranslationFileStateView[];
   /** Live percent from the link counters; only used when no job snapshot is available. */
   progressPercent: number;
-  scanning: boolean;
   busy: boolean;
   canEdit: boolean;
   onPrimary: () => void;
   onSecondary: () => void;
-  onScan: () => void;
+  /** Quiet secondary for the running band: cancels the live job. `null` hides it. */
+  onCancelJob: (() => void) | null;
 }
 
 /**
- * The one thing to do next.
+ * The one thing to do next, as a single 42px band under the masthead.
  *
- * While a job is live this card *is* the progress bar (fed by the Files tab's own SSE
- * subscription), so a translator never has to switch to the Queue tab to watch a run. Otherwise it
- * renders the recommended scenario with a single primary CTA plus an optional quiet secondary one.
+ * While a job is live this band *is* the progress bar (fed by the Files tab's own SSE
+ * subscription). Otherwise it renders the recommended scenario with one ink primary plus an
+ * optional quiet secondary — never a coloured card.
  */
 export function TranslationScenarioBanner({
   scenario,
   files,
   progressPercent,
-  scanning,
   busy,
   canEdit,
   onPrimary,
   onSecondary,
-  onScan,
+  onCancelJob,
 }: TranslationScenarioBannerProps) {
   const { t } = useI18n();
   const foreignOnly = scenario.foreignOnly === true;
@@ -191,118 +196,138 @@ export function TranslationScenarioBanner({
     files: files.length,
     owners: (scenario.foreignDraftOwners ?? []).join(', '),
   };
-  // A foreign-only draft scenario never mutates anything (it only previews), so a viewer can use it.
-  const primaryDisabled = busy || (!canEdit && scenario.id !== 'all_synced' && !foreignOnly);
-  const primaryAction = scenario.id === 'empty' ? onScan : onPrimary;
+  // A foreign-only draft band never mutates anything, so a viewer may still use its preview.
+  const primaryDisabled = busy || (!canEdit && !live);
+  const secondaryDisabled = busy;
 
   return (
     <section
       data-testid="translation-scenario-banner"
       data-scenario={scenario.id}
       data-variant={foreignOnly ? 'foreign' : nonDocDraftsOnly ? 'config' : undefined}
-      className={`rounded-lg border px-3 py-2.5 ${copy.frame}`}
+      data-tone={copy.tone}
+      className={`flex min-h-[42px] flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-200 border-t border-t-slate-100 bg-white px-3 py-1.5 ${
+        copy.tone === 'blue'
+          ? 'border-l-blue-600 border-l-2'
+          : copy.tone === 'ochre'
+            ? 'border-l-amber-500 border-l-2'
+            : 'border-l-slate-300 border-l-2'
+      }`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <Icon
-              className={`h-3.5 w-3.5 shrink-0 ${copy.iconTone} ${live ? 'animate-spin' : ''}`}
-              aria-hidden="true"
-            />
-            <h2 className="truncate text-[12.5px] font-semibold text-slate-900">
-              {t(copy.title, params)}
-            </h2>
-          </div>
-          <p className="mt-0.5 max-w-2xl text-[11.5px] leading-relaxed text-slate-600">
-            {t(copy.body, params)}
-          </p>
-          {live ? (
-            <div className="mt-1.5 flex items-center gap-2" data-testid="translation-scenario-progress">
-              <div className="h-1.5 min-w-[8rem] flex-1 overflow-hidden rounded-full bg-blue-100">
-                <div
-                  className="h-full rounded-full bg-blue-600 transition-all"
-                  style={{ width: `${percent}%` }}
-                />
-              </div>
-              <span className="shrink-0 text-[10.5px] font-medium tabular-nums text-blue-800">
-                {t('translation.scenario.runningJob.progress', { done, total })}
-              </span>
-            </div>
-          ) : null}
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            data-testid="translation-scenario-primary"
-            data-quiet={copy.quietCta ? 'true' : undefined}
-            onClick={primaryAction}
-            disabled={primaryDisabled}
-            className={
-              copy.quietCta
-                ? 'inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-700 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50'
-                : 'inline-flex items-center gap-1 rounded-md border border-blue-600 bg-blue-600 px-2.5 py-1 text-[11.5px] font-semibold text-white shadow-xs transition-colors hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50'
-            }
-          >
-            {busy && scenario.id !== 'running_job' ? (
-              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-            ) : (
-              <ArrowRight className="h-3 w-3" aria-hidden="true" />
-            )}
-            {t(copy.cta, params)}
-          </button>
-          {copy.secondary ? (
-            <button
-              type="button"
-              data-testid="translation-scenario-secondary"
-              onClick={onSecondary}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11.5px] font-medium text-slate-600 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-            >
-              {t(copy.secondary, params)}
-            </button>
-          ) : null}
-        </div>
-      </div>
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-200/70 pt-1.5">
-        <button
-          type="button"
-          data-testid="translation-files-scan"
-          onClick={onScan}
-          disabled={scanning || !canEdit}
-          title={t('translation.scenario.scan')}
-          className="inline-flex items-center gap-1 text-[10.5px] font-medium text-slate-500 transition-colors hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+      <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.06em] text-slate-400">
+        {t('translation.band.eyebrow')}
+      </span>
+      <span className="h-3 w-px shrink-0 bg-slate-200" aria-hidden="true" />
+      <Icon
+        className={`h-3.5 w-3.5 shrink-0 ${copy.ochreText ? 'text-amber-600' : 'text-slate-400'} ${
+          copy.spin ? 'animate-spin' : ''
+        }`}
+        aria-hidden="true"
+      />
+      <h2
+        className={`shrink-0 text-[12px] font-semibold tracking-tight ${
+          copy.ochreText ? 'text-amber-800' : 'text-slate-900'
+        }`}
+      >
+        {t(copy.title, params)}
+      </h2>
+      {!live ? (
+        <span
+          className={`shrink-0 text-[10px] ${copy.ochreText ? 'text-amber-400' : 'text-slate-300'}`}
+          aria-hidden="true"
         >
-          {scanning ? (
-            <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-          ) : (
-            <RefreshCw className="h-3 w-3" aria-hidden="true" />
-          )}
-          {scanning ? t('translation.scenario.scanBusy') : t('translation.scenario.scan')}
-        </button>
-        {!canEdit ? (
-          <span className="inline-flex items-center gap-1 text-[10.5px] text-amber-700">
-            <FileWarning className="h-3 w-3" aria-hidden="true" />
-            {t('translation.scenario.blocked')}
+          ·
+        </span>
+      ) : null}
+      {live ? (
+        <span
+          data-testid="translation-scenario-progress"
+          className="inline-flex min-w-0 items-center gap-2"
+        >
+          <span className="h-1 w-28 overflow-hidden rounded-full bg-blue-100">
+            <span
+              className="block h-full rounded-full bg-blue-600 transition-all"
+              style={{ width: `${percent}%` }}
+            />
           </span>
-        ) : null}
-        {/* Someone else's draft never owns the hero CTA, but it must not vanish either: it is the
-            reason this user may be stuck one stage later. */}
-        {!foreignOnly && (scenario.foreignDraftOwners?.length ?? 0) > 0 ? (
-          <span
-            data-testid="translation-scenario-foreign-note"
-            className="inline-flex items-center gap-1 text-[10.5px] text-amber-700"
-          >
-            <FileWarning className="h-3 w-3 shrink-0" aria-hidden="true" />
+          <span className="shrink-0 text-[10.5px] font-medium tabular-nums text-blue-800">
+            {t('translation.scenario.runningJob.progress', { done, total })}
+          </span>
+        </span>
+      ) : (
+        <span
+          className={`min-w-0 truncate text-[10.5px] max-[1025px]:hidden ${
+            copy.ochreText ? 'text-amber-700' : 'text-slate-500'
+          }`}
+        >
+          {t(copy.body, params)}
+        </span>
+      )}
+
+      {!foreignOnly && (scenario.foreignDraftOwners?.length ?? 0) > 0 ? (
+        <span
+          data-testid="translation-scenario-foreign-note"
+          className="inline-flex min-w-0 shrink items-center gap-1 text-[10.5px] text-amber-700"
+        >
+          <FileWarning className="h-3 w-3 shrink-0" aria-hidden="true" />
+          <span className="truncate">
             {t('translation.scenario.foreignDraftNote', {
               count: scenario.foreignDraftCount ?? 0,
               owners: params.owners,
             })}
           </span>
-        ) : null}
-        <span className="ml-auto inline-flex items-center gap-1 text-[10.5px] text-slate-400">
-          <Layers className="h-3 w-3" aria-hidden="true" />
-          {t('translation.counts.total', { count: files.length })}
         </span>
-      </div>
+      ) : null}
+
+      <span className="min-w-2 flex-1" aria-hidden="true" />
+      <span className="flex shrink-0 items-center gap-1.5">
+        {copy.secondary ? (
+          <button
+            type="button"
+            data-testid="translation-scenario-secondary"
+            onClick={onSecondary}
+            disabled={secondaryDisabled}
+            className="inline-flex h-[25px] items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-600 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {t(copy.secondary, params)}
+          </button>
+        ) : null}
+        {live && onCancelJob ? (
+          <button
+            type="button"
+            data-testid="translation-scenario-cancel-job"
+            onClick={onCancelJob}
+            disabled={busy}
+            className="inline-flex h-[25px] items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-600 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {t('translation.scenario.runningJob.cancel')}
+          </button>
+        ) : null}
+        {copy.cta ? (
+          <button
+            type="button"
+            data-testid="translation-scenario-primary"
+            onClick={onPrimary}
+            disabled={primaryDisabled}
+            className="inline-flex h-[25px] items-center gap-1 rounded-md bg-slate-900 px-2.5 text-[11px] font-semibold text-white shadow-xs transition-colors hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy && !live ? (
+              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+            ) : live ? (
+              <Layers className="h-3 w-3" aria-hidden="true" />
+            ) : (
+              <ArrowRight className="h-3 w-3" aria-hidden="true" />
+            )}
+            {t(copy.cta, params)}
+          </button>
+        ) : null}
+        {!canEdit && !live ? (
+          <span className="inline-flex items-center gap-1 text-[10.5px] text-amber-700">
+            <FileWarning className="h-3 w-3" aria-hidden="true" />
+            {t('translation.scenario.blocked')}
+          </span>
+        ) : null}
+      </span>
     </section>
   );
 }
