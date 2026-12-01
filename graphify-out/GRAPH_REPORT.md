@@ -1,17 +1,17 @@
 # Graph Report - DITAEditor  (2026-12-01)
 
 ## Corpus Check
-- 691 files · ~845,484 words
+- 695 files · ~853,059 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 81 file(s) not represented in the graph (top: .dita 30, .css 26, (none) 6)
 
 ## Summary
-- 8614 nodes · 25323 edges · 250 communities (242 shown, 8 thin omitted)
-- Extraction: 94% EXTRACTED · 6% INFERRED · 0% AMBIGUOUS · INFERRED: 1606 edges (avg confidence: 0.92)
+- 8643 nodes · 25397 edges · 272 communities (264 shown, 8 thin omitted)
+- Extraction: 94% EXTRACTED · 6% INFERRED · 0% AMBIGUOUS · INFERRED: 1619 edges (avg confidence: 0.92)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `072e21e5`
+- Built from commit: `00fdfd91`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -20,7 +20,7 @@
 - git-store.ts
 - modules/ai/types.ts
 - ref_react
-- messages/en.ts
+- zh-CN.ts
 - Core Package Manifest
 - api/package.json
 - Root Monorepo Manifest
@@ -33,21 +33,21 @@
 - pnpm Workspace Config
 - Graphify Agent Instructions
 - Web HTML Entrypoint
-- manuals-api.ts
+- WorkbenchHubPage.tsx
 - env
-- MessageKey
+- ai-store.ts
 - parser-settings-service.ts
 - site/package.json
 - publish/routes.ts
 - scripts
-- version-and-updates.test.tsx
+- desktop-bridge.ts
 - playground-presets.ts
 - theme-runtime.js
-- decorations-and-inserter.test.ts
+- ref_vitest
 - deploy-site.yml
 - electron-builder.yml
 - api/src/index.ts
-- xmlToPmDoc
+- dita-rules.ts
 - with
 - web/test/phase15-pdf-themes.test.ts
 - locales.ts
@@ -58,17 +58,17 @@
 - 4. 核心元素写作细则
 - DraftService
 - parser-router.ts
-- extractDataUriImages
+- planner-agent.ts
 - devDependencies
 - DITA Concept（概念）主题编写规范
-- helpers.ts
-- IdentityUser
+- translation/index.ts
+- review-apply-service.ts
 - ingest-routes.test.ts
 - VisualEditor.tsx
 - translation-queue-ai.test.ts
 - DITA Reference（参考）主题编写规范
 - theme-enhancer.ts
-- TopicAuthoringGuide.tsx
+- ai-types.ts
 - phase16-translation-ui.test.tsx
 - web/package.json
 - normalizePosixPath
@@ -84,14 +84,14 @@
 - ingest-agent.test.ts
 - en/architecture.md
 - getPmNodeTagName
-- checkXmlWellFormed
+- fragment-splice.ts
 - Phase 18 规划蓝图：管理员物理删除手册与多语言手册导出
 - zh/architecture.md
 - Phase 12 规划与实施蓝图：HTML5 发布样式主题与多套专业文档模板
 - ai-output-parser.ts
 - SearchModal.astro
 - docker-entrypoint.sh
-- HtmlThemeId
+- publish-profiles.ts
 - GCP Cloud Run 低成本试用部署指南（子路径反代 + Push 自动部署）
 - dita-core/src/index.ts
 - devDependencies
@@ -100,39 +100,39 @@
 - dita-log-parser.ts
 - environment
 - html-themes.ts
-- dita-plan-builder.ts
+- ingest-service.ts
 - en/ai-setup.md
 - translation-links-sync.test.ts
 - zh/ai-setup.md
 - compilerOptions
 - Changelog
-- ref_node_fs
-- 方案评估与实施蓝图：`<fig>` 图片块级渲染、`<alt>` 元素建模与图片可编辑性修复
+- manual-registry-service.ts
+- dita-runtime.ts
 - main.ts
 - publish-api.ts
-- .scanWorkspace
+- Map 加载性能分析与优化方案
 - ingest-parsers.test.ts
 - MiniRoundTripDemo.tsx
 - glossary-codec.ts
 - en/getting-started.md
 - api/test/phase15-pdf-themes.test.ts
-- publish-service.ts
+- PublishService
 - environment-service.ts
 - en/local-development.md
 - zh/getting-started.md
-- HttpError
+- MergeService
 - converter.ts
 - migration.ts
 - zh/local-development.md
 - IngestService
-- manual-registry-service.ts
+- ManualRegistryService
 - git-restore-revert.test.ts
 - scripts
 - Phase 13 补充修复方案：还原此版本（Restore）与撤销该提交（Revert）前端无响应根因与测试构建
 - ref_node_os
-- zh-CN.ts
+- ai-workbench.test.ts
 - parseXml
-- TranslationLinkView
+- TranslationQueueTab.tsx
 - HomePage.astro
 - index.tsx
 - translation-reviewer-assign.test.ts
@@ -142,51 +142,51 @@
 - segment-extractor.ts
 - assignment-service.ts
 - sync-hf-space.sh
-- workspace-fs.ts
+- WorkspaceManager
 - site/src/i18n/index.ts
 - Domain Docs
 - ingest-markitdown-media.test.ts
 - Issue tracker: Local Markdown
-- ai-prompt.ts
+- getCurrentUserId
 - PublishDialog.tsx
 - 4. 详细改动清单
-- phase6-ai-api.test.ts
-- ref_node_child_process
-- manual-lifecycle.test.ts
+- ai-prompt.ts
+- version.test.ts
+- 11. 实施记录（2026-11-30，P0 于 2026-12-01 补齐）
 - Design System: DITAEditor Workbench
-- ingest-service.ts
+- dita-plan-builder.ts
 - docling-parser.ts
 - cloudbuild.yaml
 - html-theme-model.ts
-- translation-workflow.test.ts
+- strict-validator.ts
 - validator-repair-agent.ts
 - phase13-overlay-versioning.test.ts
-- pdf-theme-preview.ts
+- SourceEditor.tsx
 - key-management-integration.test.tsx
 - zh/features.md
 - bump-version.mjs
 - TranslationFilesTab.tsx
 - SideBySideView.tsx
 - DITAEditor 文档导航
-- glossary-routes.test.ts
+- git-restore-revert.test.tsx
 - translation-qa.ts
 - vite-env.d.ts
 - desktop/package.json
-- AsyncSemaphore
+- phase6-ai-api.test.ts
 - astro.config.ts
 - env
-- translation/index.ts
+- ai-service.ts
 - build-desktop
 - with
 - en/authoring-guide.md
-- document-outline-ui.test.tsx
+- manual-lifecycle.test.ts
 - warehouse.ts
 - tag
-- Phase 15 规划与实施蓝图：PDF 发布样式主题与多套专业印刷排版模板
+- link-service.ts
 - desktop/tsconfig.json
 - CHANGELOG.md
 - release-desktop.yml
-- use-outline-drag.ts
+- workspace-api.ts
 - e2e-ai-live.mts
 - steps
 - markitdown-media-helper.ts
@@ -194,30 +194,30 @@
 - bilingual-review-redesign.test.tsx
 - bootstrap.test.ts
 - en/features.md
-- theme-preview.ts
+- Phase 15 规划与实施蓝图：PDF 发布样式主题与多套专业印刷排版模板
 - Design principles
 - Phase 16 补充方案：文件级审阅人指派（批量指派 / 筛选 / 草稿状态提示）
 - deploy-cloudrun.sh
 - en/translation.md
 - translation-review-and-strict.test.ts
-- translation-workflow.ts
+- glossary-routes.test.ts
 - components.ts
 - zh/translation.md
-- en
+- Product
 - fop-font-config.ts
 - ensure-electron.mjs
-- phase17-map-checkout.test.tsx
-- KeyspaceResult
-- .getPublicConfig
-- buildHelpSections
-- TranslationScenarioBanner.tsx
+- map-target-status-ui.test.tsx
+- ConrefReusePanel.tsx
+- strict-problems-integration.test.tsx
+- ai-config-and-model.test.ts
+- materializeNewManual
 - translate
-- ditaval.ts
+- ref_node_url
 - ingest-api.ts
 - parsers/assets.ts
 - outline-model.ts
 - DocsLayout.astro
-- createMapTemplate
+- UiLocale
 - 快速开始
 - Model each Manual as an independent workspace and Git repository
 - en/dita-spec.md
@@ -228,43 +228,65 @@
 - DITAEditor 内置演示手册
 - dita-ot-validator.ts
 - pdf-customization.ts
-- latest.ts
-- topic-authoring-guide.test.ts
+- stage.mjs
+- BilingualReviewPage.tsx
 - 设计原则
 - 3. 核心模块与接口契约
 - Phase 14 规划与实施蓝图：文档智能导入与 AI Agent 撰写校验闭环（Docling + MarkItDown → Markdown → DITA）
-- seedTranslatedPair
-- vite.config.ts
+- AiDiffDialog.tsx
+- staleIdenticalDraft
 - AddTargetLanguageDialog.tsx
 - Language
 - semantic-engine.ts
-- phase8-i18n.test.ts
-- 3. SQLite 数据模型与迁移设计
+- checkin-validation.test.ts
+- RichInlineSegmentEditor.tsx
 - 帮助中心与 DITA 规范文档
 - 4. Non-Negotiable Engineering Invariants
 - download.ts
 - Phase 16 补充方案：翻译双 AI 独立审查、QA 自动修复与整批 DITA-OT 严格校验
-- DocumentOutlinePanel.tsx
+- CreateReusableSnippetDialog.tsx
 - 3.1 后端 Git 与覆盖层安全（`@dita/api`）
 - Phase 16 补充方案：双语审校界面（Bilingual Review Workbench）UI 全面重构
-- TranslationPipelineBar.tsx
-- compare.ts
-- GET
+- scripts
+- QuickStartTabs.tsx
+- phase4-git-locks.test.ts
 - Keep branch worktrees clean at HEAD and isolate uncommitted edits in a per-user Draft Overlay
-- GitHub Pages 免费部署指南（官网 + 离线三栏工作台）
-- sqliteRows
-- SseClient
+- map-edit-lock-guard.test.ts
+- DocsIndex.astro
+- ai-context.ts
 - web/test/phase15-pdf-themes.test.ts
-- DITAEditor — Web DITA 1.3 Workbench (Live Demo)
+- zh/authoring-guide.md
+- phase8-i18n.test.ts
+- en
 - Getting started
 - apiUrl
-- com.ditaeditor.pdf-cjk
+- Phase 6 实施文档：DeepSeek AI 辅助文档编写、标签优化与错误处理
+- compare.ts
+- conref-reuse-panel-ui.test.tsx
+- Phase 13 规划与实施蓝图：Git 干净基线 + 个人草稿叠加层（版本管理重构与合并闭环）
 - commitWithModifyAndDelete
 - git
+- 5. Web 层
+- 6. 手册导出设计
+- applyDraft
 - Store Topic Assignments in SQLite as soft guidance decoupled from XML and locks
+- use-conref-row-drag.ts
 - BilingualReviewPage.tsx
-- 5. 测试与验收
+- PDF theme assets (Phase 15)
+- [1.8.0] — 2026-11-28
+- zip-store.ts
+- DITAEditor — Web DITA 1.3 Workbench (Live Demo)
+- GitHub Pages 免费部署指南（官网 + 离线三栏工作台）
+- 签入前置校验门禁与 AI 修复「检出—草稿—提交」闭环方案与测试案例
+- [0.5.0] — 2026-11-21
 - phase12-publish-themes.test.ts
+- 内容复用工作流：复用仓库、片段创建与全入口交互设计
+- 3. SQLite 数据模型与迁移设计
+- Scope backend workspace and semantic index per request by Manual ID and branch
+- Model multi-language manuals as paired independent manuals linked in SQLite
+- 3. 数据层
+- boot
+- [1.11.0] — 2026-11-29
 
 ## God Nodes (most connected - your core abstractions)
 1. `useI18n()` - 232 edges
@@ -272,7 +294,7 @@
 3. `createServer()` - 136 edges
 4. `requestJson()` - 134 edges
 5. `IdentityUser` - 124 edges
-6. `lucide-react` - 106 edges
+6. `lucide-react` - 107 edges
 7. `App()` - 104 edges
 8. `GitManager` - 103 edges
 9. `DraftService` - 92 edges
@@ -281,14 +303,14 @@
 ## Surprising Connections (you probably didn't know these)
 - `3.2 `apps/api/src/db/client.ts`` --references--> `openDatabase()`  [INFERRED]
   docs/plans/phase16-reviewer-assignment.md → apps/api/src/db/client.ts
+- `Fixed` --references--> `resolveDitaSpawn()`  [INFERRED]
+  CHANGELOG.md → apps/api/src/modules/dita-ot/dita-runtime.ts
 - `7.1 必须保持的不变量` --references--> `readFileWithOverlay()`  [INFERRED]
   docs/plans/map-load-performance-optimization.md → apps/api/src/modules/files/overlay-workspace.ts
 - `P2：Map 闭包一次请求 + 渐进渲染` --references--> `readFileWithOverlay()`  [INFERRED]
   docs/plans/map-load-performance-optimization.md → apps/api/src/modules/files/overlay-workspace.ts
 - `1.2 `POST /api/git/revert-commit` 未检查文件锁与个人草稿，导致草稿遮蔽回退结果` --references--> `readFileWithOverlay()`  [INFERRED]
   docs/plans/phase13-restore-revert-fix.md → apps/api/src/modules/files/overlay-workspace.ts
-- `4.9 HTML5 Publish Themes (`Phase 12`)` --references--> `resolveSafeWorkspacePath()`  [INFERRED]
-  AGENTS.md → apps/api/src/modules/files/workspace-fs.ts
 
 ## Import Cycles
 - 2-file cycle: `apps/api/src/modules/translation/link-service.ts -> apps/api/src/modules/translation/sync-service.ts -> apps/api/src/modules/translation/link-service.ts`
@@ -301,27 +323,27 @@
 ## Hyperedges (group relationships)
 - **Phase 0 Lossless XML Core** — docs_architecture_and_plan_dita_core_shared_kernel, docs_architecture_and_plan_lossless_xml_roundtrip, docs_architecture_and_plan_passthrough_nodes, docs_architecture_and_plan_cals_table_adapter, docs_architecture_and_plan_dual_mode_state_machine [EXTRACTED 1.00]
 
-## Communities (250 total, 8 thin omitted)
+## Communities (272 total, 8 thin omitted)
 
 ### Community 0 - "translation-api.ts"
 Cohesion: 0.06
-Nodes (105): listIngestJobs(), applyTranslationToDraft(), assignTranslationItemReviewer(), assignTranslationLinkReviewer(), BatchApplyDraftInput, BatchApplyDraftResult, BatchApplyDraftSkip, batchApplyTranslationDrafts() (+97 more)
+Nodes (112): fetchPublishLog(), ApplyTranslationDraftResult, applyTranslationToDraft(), assignTranslationItemReviewer(), assignTranslationLinkReviewer(), BatchApplyDraftInput, BatchApplyDraftResult, BatchApplyDraftSkip (+104 more)
 
 ### Community 1 - "git-store.ts"
-Cohesion: 0.03
-Nodes (100): zustand@^5.1.0, DiffDialogProps, changeLabelKey(), draftOpKey(), draftOpTone, GitPanel(), GitPanelProps, shortDate() (+92 more)
+Cohesion: 0.05
+Nodes (64): DiffDialogProps, revisionLabel(), checkResolutionXml(), MergeDialog(), MergeDialogProps, XmlCheck, cancelCheckout(), checkinFiles() (+56 more)
 
 ### Community 2 - "modules/ai/types.ts"
-Cohesion: 0.09
-Nodes (31): AiUsageLogRow, addTokens(), AiUsageStatus, AiUsageSummaryOptions, emptyTokens(), toDayBucketKey(), toIso(), toLogView() (+23 more)
+Cohesion: 0.08
+Nodes (33): AiUsageLogRow, addTokens(), AiUsageRecordInput, AiUsageStatus, AiUsageSummaryOptions, emptyTokens(), toDayBucketKey(), toIso() (+25 more)
 
 ### Community 3 - "ref_react"
 Cohesion: 0.04
-Nodes (96): AttributeField(), AttributeFieldControlContext, AttributeFieldProps, AttributeFilterBar(), AttributeFilterBarProps, AttributeGroupSection(), AttributeGroupSectionProps, attributeMatchesQuery() (+88 more)
+Nodes (107): AttributeField(), AttributeFieldControlContext, AttributeFieldProps, AttributeFilterBar(), AttributeFilterBarProps, AttributeGroupSection(), AttributeGroupSectionProps, attributeMatchesQuery() (+99 more)
 
-### Community 4 - "messages/en.ts"
-Cohesion: 0.12
-Nodes (12): enAi, enAssignments, enCollab, enCommon, enDesktop, enEditor, enGuide, enHelp (+4 more)
+### Community 4 - "zh-CN.ts"
+Cohesion: 0.05
+Nodes (30): TOPIC_AUTHORING_GUIDES, TopicGuideType, enAi, enAssignments, enCollab, enCommon, enDesktop, enEditor (+22 more)
 
 ### Community 5 - "Core Package Manifest"
 Cohesion: 0.09
@@ -363,20 +385,20 @@ Nodes (6): compilerOptions, jsx, noEmit, extends, include, ../../tsconfig.base.j
 Cohesion: 0.20
 Nodes (9): allowBuilds, better-sqlite3, electron, electron-winstaller, esbuild, sharp, overrides, @electron/get@^3.0.0 (+1 more)
 
-### Community 17 - "manuals-api.ts"
-Cohesion: 0.03
-Nodes (104): ManualAssignmentsPanelProps, applyScopeHeaders(), Assignment, AssignmentCreateInput, AssignmentListQuery, AssignmentPerson, AssignmentScope, AssignmentStatus (+96 more)
+### Community 17 - "WorkbenchHubPage.tsx"
+Cohesion: 0.02
+Nodes (160): zustand@^5.1.0, AppShell(), EditorState, loadManualOnce(), manualLoads, ManualAssignmentsPanelProps, DesktopBootstrapBanner(), AppRoute (+152 more)
 
 ### Community 18 - "env"
 Cohesion: 0.06
 Nodes (33): concurrency, cancel-in-progress, group, GIT_AUTHOR_EMAIL, GIT_AUTHOR_NAME, HAS_HF_TOKEN, HF_SPACE_REPO, HF_TOKEN (+25 more)
 
-### Community 19 - "MessageKey"
-Cohesion: 0.03
-Nodes (130): 4.7 AI Assistance (`Phase 6`), abortError(), AiStreamHandlers, dispatchFrame(), fetchAiConfig(), fetchAiUsage(), parseAiSseFrame(), ParsedSseFrame (+122 more)
+### Community 19 - "ai-store.ts"
+Cohesion: 0.09
+Nodes (37): abortError(), AiStreamHandlers, dispatchFrame(), fetchAiConfig(), fetchAiUsage(), parseAiSseFrame(), ParsedSseFrame, saveAiConfig() (+29 more)
 
 ### Community 20 - "parser-settings-service.ts"
-Cohesion: 0.14
+Cohesion: 0.13
 Nodes (24): ingestParserSettings, IngestParserSettingsRow, assertDoclingMode(), assertEngineChoice(), assertTableMode(), clampInt(), extractVersionFromBody(), INGEST_PARSER_SETTINGS_ID (+16 more)
 
 ### Community 21 - "site/package.json"
@@ -385,27 +407,27 @@ Nodes (52): dependencies, @codemirror/autocomplete@^6.20.4, @codemirror/commands
 
 ### Community 22 - "publish/routes.ts"
 Cohesion: 0.07
-Nodes (47): isValidAccent(), DITA_OT_FONT_KEYS, listPdfThemes(), localizedDescriptor(), PDF_FONT_FAMILIES, PDF_FONT_SIZES, PDF_MARGINS, PDF_PAGE_SIZES (+39 more)
+Nodes (53): isValidAccent(), cleanText(), DITA_OT_FONT_KEYS, getPdfTheme(), isPdfThemeId(), isRecord(), listPdfThemes(), localizedDescriptor() (+45 more)
 
 ### Community 23 - "scripts"
 Cohesion: 0.40
 Nodes (5): scripts, build, dev, test, typecheck
 
-### Community 24 - "version-and-updates.test.tsx"
-Cohesion: 0.03
-Nodes (160): AppShell(), EditorState, loadManualOnce(), manualLoads, IdentitySwitcher(), LocaleSwitcher(), OPTIONS, SessionSettingsMenu() (+152 more)
+### Community 24 - "desktop-bridge.ts"
+Cohesion: 0.04
+Nodes (114): IdentitySwitcher(), LocaleSwitcher(), OPTIONS, SessionSettingsMenu(), COMPONENT_LABEL_KEYS, DesktopBootstrapBannerProps, PHASE_LABEL_KEYS, DesktopPluginBanner() (+106 more)
 
 ### Community 25 - "playground-presets.ts"
-Cohesion: 0.15
-Nodes (6): PLAYGROUND_PRESETS, PlaygroundDitavalProfile, PlaygroundKeyspaceFixture, PlaygroundPreset, PlaygroundPresetId, LocalizedString
+Cohesion: 0.12
+Nodes (11): CAPABILITIES, Capability, FeatureIcon, QuickStartTab, PLAYGROUND_PRESETS, PlaygroundDitavalProfile, PlaygroundKeyspaceFixture, PlaygroundPreset (+3 more)
 
 ### Community 26 - "theme-runtime.js"
 Cohesion: 0.07
 Nodes (80): absolutePath(), activateOnpage(), addSkipLink(), applyMode(), assembleLayout(), boot(), buildOnpage(), buildPager() (+72 more)
 
-### Community 27 - "decorations-and-inserter.test.ts"
-Cohesion: 0.07
-Nodes (20): ancestorChains(), childTags(), ditaTagOf(), FakeDomElement, FakeDomEvent, findNodes(), noopCallbacks, ParsedGapKey (+12 more)
+### Community 27 - "ref_vitest"
+Cohesion: 0.06
+Nodes (27): DEFAULT_SNIPPET_TAG, DITA_ELEMENT_ID_PATTERN, SNIPPET_TAGS, validateSnippetId(), findBoldPos(), makeSnapshot(), buildState(), buildTaskState() (+19 more)
 
 ### Community 28 - "deploy-site.yml"
 Cohesion: 0.05
@@ -416,40 +438,40 @@ Cohesion: 0.05
 Nodes (41): appId, asar, asarUnpack, copyright, directories, app, buildResources, output (+33 more)
 
 ### Community 30 - "api/src/index.ts"
-Cohesion: 0.03
-Nodes (155): firstHeaderValue(), RequestLike, resolveRequestLocale(), apiCatalogue(), ApiMessageKey, ApiMessageParams, apiMessagesEn, apiMessagesZh (+147 more)
+Cohesion: 0.02
+Nodes (161): firstHeaderValue(), RequestLike, resolveRequestLocale(), apiCatalogue(), ApiMessageParams, apiMessagesEn, apiMessagesZh, apiT() (+153 more)
 
-### Community 31 - "xmlToPmDoc"
+### Community 31 - "dita-rules.ts"
 Cohesion: 0.03
-Nodes (100): 4.8 DITA 1.3 Ordered Content Models (`Phase 9`), TaskModelSwitchProps, BuildDocumentOutlineOptions, SourceEditorProps, StructureIssueLike, getTaskContentModel(), resolveTaskModelForXml(), buildStructureDecorations() (+92 more)
+Nodes (121): 4.8 DITA 1.3 Ordered Content Models (`Phase 9`), createDitaXmlCompletionSource(), ditaXmlCompletionSource, findEnclosingXmlContext(), findEnclosingXmlTag(), PROFILING_ATTR_SET, stripNonTagXml(), createDitaXmlLinter() (+113 more)
 
 ### Community 32 - "with"
 Cohesion: 0.05
 Nodes (43): concurrency, cancel-in-progress, group, runs-on, steps, env, DEEPSEEK_API_KEY, GCP_AR_REPO (+35 more)
 
 ### Community 33 - "web/test/phase15-pdf-themes.test.ts"
-Cohesion: 0.13
-Nodes (27): collectPdfLogoPaths(), FEATURE_KEYS, LOGO_EXTENSIONS, PDF_FONT_FAMILIES, PDF_FONT_SIZES, PDF_MARGINS, PDF_PAGE_SIZES, PDF_THEME_TEXT_LIMITS (+19 more)
+Cohesion: 0.11
+Nodes (31): FEATURE_KEYS, LOGO_EXTENSIONS, PDF_FONT_FAMILIES, PDF_FONT_SIZES, PDF_MARGINS, PDF_PAGE_SIZES, PDF_THEME_TEXT_LIMITS, PdfThemeDraft (+23 more)
 
 ### Community 34 - "locales.ts"
 Cohesion: 0.15
 Nodes (25): anchor(), columns, dict, home, Props, year, dict, isDocs (+17 more)
 
 ### Community 35 - "Phase 6 实施文档：DeepSeek AI 辅助文档编写、标签优化与错误处理"
-Cohesion: 0.08
-Nodes (25): 1.1 已确认设计边界（Non-Negotiables & Non-Goals）, 1) 全局共享系统底稿（`BASE_DITA_SYSTEM_PROMPT`）, 1. 目标与边界, 1) 配置与审计 REST API, 2) 核心流式端点：`POST /api/ai/stream`, 2. 端到端架构与数据流, 2) 能力 1：`authoring`（辅助文档编写）任务提示词, 3.1 Drizzle 表结构（`apps/api/src/db/schema.ts`） (+17 more)
+Cohesion: 0.14
+Nodes (14): 1) 全局共享系统底稿（`BASE_DITA_SYSTEM_PROMPT`）, 1) 配置与审计 REST API, 2) 核心流式端点：`POST /api/ai/stream`, 2) 能力 1：`authoring`（辅助文档编写）任务提示词, 3) 能力 2：`optimize_tags`（优化标签：语义精细化 + 结构重构 + Keyref 推荐）, 4) 能力 3：`fix_error`（错误处理：XML 良构 / 项目语义 / DITA-OT 严格校验）, 5.2 API 与 SSE 接口契约, 5.3 模型输出协议与自动纠错重试闭环 (+6 more)
 
 ### Community 36 - "glossary-service.ts"
-Cohesion: 0.08
-Nodes (37): glossaries, GlossaryRow, GlossaryTermRow, glossaryTerms, GlossaryTranslationRow, glossaryTranslations, httpError(), normalizeRevision() (+29 more)
+Cohesion: 0.05
+Nodes (60): GlossaryRow, GlossaryTermRow, IdentityUser, ReviewSegmentsInput, RepairSegmentsInput, EXPORT_META, GlossaryService, parseStringArray() (+52 more)
 
 ### Community 37 - "版本管理与并发协作模型（现状说明）"
-Cohesion: 0.12
-Nodes (16): 1.1 四层对象模型, 1.2 三层读视图定义, 1.3 五条工程不变量, 1. 核心对象模型与三层视图, 2.1 仓库身份与初始化, 2.2 分支与 worktree 管理, 2. 仓库身份、分支与请求隔离, 3.1 SQLite 核心表结构 (+8 more)
+Cohesion: 0.08
+Nodes (28): 4.10 Versioning: Clean Baseline + Personal Draft Overlay (`Phase 13`), GET(), file(), [1.4.0] — 2026-11-25, Changed, Fixed, 1.1 四层对象模型, 1.2 三层读视图定义 (+20 more)
 
 ### Community 38 - "useI18n"
 Cohesion: 0.03
-Nodes (141): App(), AppProps, resolveWarehouseTargetValue(), DelegateTopicButton(), DiffDialog(), revisionLabel(), EditorTabBar(), TAB_TYPE_BADGE (+133 more)
+Nodes (179): AiAssistantPanel(), App(), AppProps, CheckinDialog(), DelegateTopicButton(), DiffDialog(), EditorTabBar(), EditorTabBarProps (+171 more)
 
 ### Community 39 - "4. 核心元素写作细则"
 Cohesion: 0.08
@@ -457,43 +479,43 @@ Nodes (23): 1.1 适用范围, 1.2 核心编写原则, 1. 概述与基本原则, 
 
 ### Community 40 - "DraftService"
 Cohesion: 0.05
-Nodes (51): WorkingDraftRow, AssetRouteOptions, buildMapClosureBundle(), DEFAULT_MAP_CLOSURE_LIMITS, MapClosureBundle, MapClosureLimits, MapClosureTruncationReason, readMapContent() (+43 more)
+Nodes (40): DitaDatabase, FileLockRow, WorkingDraftRow, AssetRouteOptions, parseDetails(), toView(), VersionAuditService, MergeServiceOptions (+32 more)
 
 ### Community 41 - "parser-router.ts"
-Cohesion: 0.17
-Nodes (19): dedupe(), defaultAvailability(), doclingOrder(), parseDirect(), parseDocumentToMarkdown(), ParserEngineId, resolveParserEnginePlan(), ALL_INGEST_EXTENSIONS (+11 more)
+Cohesion: 0.16
+Nodes (20): dedupe(), defaultAvailability(), doclingOrder(), parseDirect(), parseDocumentToMarkdown(), ParserEngineId, resolveParserEnginePlan(), runEngine() (+12 more)
 
-### Community 42 - "extractDataUriImages"
-Cohesion: 0.22
-Nodes (9): [1.13.0] — 2026-11-30, Added, Changed, Verification, decodedByteLength(), extractDataUriImages(), formatAssetId(), nextAssetIndex() (+1 more)
+### Community 42 - "planner-agent.ts"
+Cohesion: 0.17
+Nodes (19): buildPlannerSystemPrompt(), buildPlannerUserPrompt(), coercePlan(), coerceTopic(), defaultCreateKeysMap(), describeError(), enforceTargetMode(), extractJsonCandidate() (+11 more)
 
 ### Community 43 - "devDependencies"
-Cohesion: 0.14
-Nodes (14): devDependencies, jsdom@^31.0.1, @testing-library/dom@^10.4.2, @testing-library/react@^16.3.3, @types/react@^19.0.0, @types/react-dom@^19.0.0, typescript@^5.8.0, vitest@^3.1.0 (+6 more)
+Cohesion: 0.11
+Nodes (18): devDependencies, jsdom@^31.0.1, @testing-library/dom@^10.4.2, @testing-library/react@^16.3.3, @types/react@^19.0.0, @types/react-dom@^19.0.0, typescript@^5.8.0, vite@^6.2.0 (+10 more)
 
 ### Community 44 - "DITA Concept（概念）主题编写规范"
 Cohesion: 0.11
 Nodes (17): 1.1 适用范围, 1.2 核心编写原则, 1. 概述与基本原则, 2. 文件命名与 ID 规范, 3. 标准标签层级结构, 4.1 标题（`<title>`）— 必填, 4.2 简述（`<shortdesc>`）— 强烈推荐, 4.3 正文容器（`<conbody>`）与分段（`<section>`） (+9 more)
 
-### Community 45 - "helpers.ts"
+### Community 45 - "translation/index.ts"
 Cohesion: 0.11
-Nodes (25): computeXmlLineDiffStats(), formatDitaXml(), SourceToVisualResult, syncSourceToVisual(), syncVisualToSource(), VisualToSourceResult, PM_NODE_TO_DITA_TAG, countCalsTgroups() (+17 more)
+Nodes (40): 3.1 共享同构翻译内核（`packages/dita-core/src/translation/`，零 `node:*` 导入）, AlignmentResult, alignSegments(), AlignSegmentsOptions, asEntries(), assembleTranslatedXml(), AssembleTranslatedXmlInput, cloneNodeIntoDocument() (+32 more)
 
-### Community 46 - "IdentityUser"
-Cohesion: 0.03
-Nodes (123): FileLockRow, TranslationFileStateRow, TranslationLinkRow, GitCommitEntry, MergePreview, buildDraftDiff(), IdentityUser, CheckinResult (+115 more)
+### Community 46 - "review-apply-service.ts"
+Cohesion: 0.04
+Nodes (78): TranslationFileStateRow, TranslationItemRow, TranslationLinkRow, ApiMessageKey, ValidatedTranslationItem, readLinkRow(), assertWriter(), countReviewIssues() (+70 more)
 
 ### Community 47 - "ingest-routes.test.ts"
 Cohesion: 0.07
 Nodes (16): IngestStreamEvent, ADMIN, App, createApp(), Fixture, multipart(), ONE_TOPIC_MARKDOWN, Role (+8 more)
 
 ### Community 48 - "VisualEditor.tsx"
-Cohesion: 0.06
-Nodes (67): BLOCK_CONTAINER_TAGS, BlockConvertOption, BlockHandleTarget, blockIndexInContainer(), blockIndexInParent(), BlockMovePlan, buildBlockHandleTarget(), canDuplicateBlock() (+59 more)
+Cohesion: 0.07
+Nodes (73): resolveTaskModelForDocument(), BLOCK_CONTAINER_TAGS, BlockConvertOption, BlockHandleTarget, blockIndexInContainer(), BlockMovePlan, buildBlockHandleTarget(), canDuplicateBlock() (+65 more)
 
 ### Community 49 - "translation-queue-ai.test.ts"
 Cohesion: 0.08
-Nodes (22): ADMIN, App, AppOptions, awaitJob(), boot(), cleanup, createApp(), currentSource() (+14 more)
+Nodes (28): ADMIN, App, awaitJob(), boot(), cleanup, commitAll(), createApp(), createLink() (+20 more)
 
 ### Community 50 - "DITA Reference（参考）主题编写规范"
 Cohesion: 0.11
@@ -501,79 +523,79 @@ Nodes (17): 1.1 适用范围, 1.2 核心编写原则, 1. 概述与基本原则, 
 
 ### Community 51 - "theme-enhancer.ts"
 Cohesion: 0.14
-Nodes (30): getHtmlTheme(), HtmlThemeFeatures, appendBodyClasses(), buildBrandVarsCss(), buildSearchEntry(), collapseWhitespace(), collectHtmlFiles(), copySharedAsset() (+22 more)
+Nodes (29): HtmlThemeFeatures, appendBodyClasses(), buildSearchEntry(), collapseWhitespace(), collectHtmlFiles(), copySharedAsset(), copyWorkspaceAsset(), decodeEntities() (+21 more)
 
-### Community 52 - "TopicAuthoringGuide.tsx"
-Cohesion: 0.11
-Nodes (36): GROUP_LABEL_KEYS, GuideTreeNode(), GuideTreeNodeProps, readInitialExpanded(), TagFacts(), TagFactsProps, TopicAuthoringGuideProps, TopicAuthoringGuideSpec (+28 more)
+### Community 52 - "ai-types.ts"
+Cohesion: 0.10
+Nodes (32): AiPanelIntent, AiApiKeySource, AiDeltaEvent, AiDiagnosticContext, AiFixContext, AiHistoryTurn, AiMetaEvent, AiReviewerConfigPatch (+24 more)
 
 ### Community 53 - "phase16-translation-ui.test.tsx"
-Cohesion: 0.08
-Nodes (37): activateSegment(), ACTIVE_ITEM, arabicLink(), baseHandler(), chrome(), emptyStream(), FetchCall, FetchHandler (+29 more)
+Cohesion: 0.06
+Nodes (51): DelegateTopicButtonProps, IdentitySwitcherProps, SessionSettingsMenuProps, TopicAssignmentBannerProps, IdentityResponse, IdentityUser, DelegateTopicDialogProps, HubHeaderProps (+43 more)
 
 ### Community 54 - "web/package.json"
 Cohesion: 0.05
 Nodes (62): dependencies, @codemirror/autocomplete@^6.20.4, @codemirror/commands@^6.11.1, @codemirror/lang-xml@^6.1.0, @codemirror/language@^6.13.1, @codemirror/lint@^6.9.8, @codemirror/merge@^6.12.3, @codemirror/search@^6.7.2 (+54 more)
 
 ### Community 55 - "normalizePosixPath"
-Cohesion: 0.19
-Nodes (5): realpathSyncOrNull(), summarizeDitaval(), WorkspaceSemanticIndexer, 4.1 `ManualContextResolver`（请求级上下文解析器）, normalizePosixPath()
+Cohesion: 0.09
+Nodes (12): realpathSyncOrNull(), summarizeDitaval(), WorkspaceSemanticIndexer, buildSemanticIndex(), 4.1 `ManualContextResolver`（请求级上下文解析器）, 3.2 `User Overlay` 读写与语义索引叠加, normalizePosixPath(), DitaSemanticIndex (+4 more)
 
 ### Community 56 - "getPmNodeRawAttrs"
-Cohesion: 0.13
-Nodes (32): DitaKeymapCallbacks, mergeCalsCellDown(), mergeCalsCellRight(), mergeCellContents(), splitCalsCell(), addTableColumn(), deleteTableColumn(), buildCalsSectionGrid() (+24 more)
+Cohesion: 0.11
+Nodes (41): mergeCalsCellDown(), mergeCalsCellRight(), mergeCellContents(), splitCalsCell(), addTableColumn(), deleteTableColumn(), buildCalsSectionGrid(), CalsGridCell (+33 more)
 
 ### Community 57 - "queue-service.ts"
-Cohesion: 0.10
-Nodes (30): TranslationItemRow, TranslationJobRow, ACTIVE_ITEM_STATUSES, assertSafePath(), clampRepairRounds(), COMPLETED_ITEM_STATUSES, describeError(), isAbortLike() (+22 more)
+Cohesion: 0.09
+Nodes (32): TranslationJobRow, httpError(), normalizeRevision(), ACTIVE_ITEM_STATUSES, assertSafePath(), clampRepairRounds(), COMPLETED_ITEM_STATUSES, describeError() (+24 more)
 
 ### Community 58 - "DITA 通用 Topic（基本主题）编写规范"
 Cohesion: 0.12
 Nodes (17): 1.1 适用范围, 1.2 核心编写原则, 1. 概述与基本原则, 2. 文件命名与 ID 规范, 3. 标准标签层级结构, 4.1 标题（`<title>`）— 必填, 4.2 简述（`<shortdesc>`）— 强烈推荐, 4.3 正文（`<body>`）与分节（`<section>` / `<bodydiv>`） (+9 more)
 
 ### Community 59 - "GitManager"
-Cohesion: 0.07
-Nodes (27): changeLabel(), GitBranchInfo, GitFileChange, GitFileDiff, GitManager, GitManagerOptions, GitStatusSummary, GitTagInfo (+19 more)
+Cohesion: 0.09
+Nodes (16): GitManager, parseCommits(), parseNameStatusZ(), parseStatus(), resolveKey(), textLooksBinary(), validateBranchName(), validateRevisionRef() (+8 more)
 
 ### Community 60 - "ai-translator.ts"
 Cohesion: 0.06
-Nodes (65): aiReviewCategorySchema, aiReviewIssueSchema, AiReviewReply, aiReviewReplySchema, AiTranslationReviewer, buildReviewBatches(), buildReviewHumanPrompt(), buildReviewSystemPrompt() (+57 more)
+Nodes (68): aiReviewCategorySchema, aiReviewIssueSchema, AiReviewReply, aiReviewReplySchema, buildReviewBatches(), buildReviewHumanPrompt(), buildReviewSystemPrompt(), describeQaIssue() (+60 more)
 
 ### Community 61 - "Phase 7 规划与实施蓝图：项目官网、交互式 DITA 沙箱与快速上手文档"
 Cohesion: 0.09
 Nodes (21): 1.1 已确认设计决策（Non-Negotiables & Non-Goals）, 1. 目标、定位与决策边界, 2.1 技术栈选型, 2.2 系统依赖与边界图, 2.3 关键工程约束与避坑设计, 2. 技术选型与架构设计, 3.1 色彩与对比规范, 3.2 排版与版式规范 (+13 more)
 
 ### Community 62 - "HoverReadingView.tsx"
-Cohesion: 0.17
-Nodes (14): BlockRole, resolveBlockRole(), buildReadingOutline(), GROUP_TAGS, parentStepsFor(), parseSteps(), pruneEmptyGroups(), ReadingGroup (+6 more)
+Cohesion: 0.12
+Nodes (20): BlockRole, BlockTypography, CODE_TAGS, PROSE_CLASS, resolveBlockRole(), ROLE_CLASS, segmentTagLabel(), structuralIndent() (+12 more)
 
 ### Community 63 - "updater.ts"
-Cohesion: 0.11
-Nodes (27): checkForDesktopUpdate(), CheckForDesktopUpdateOptions, comparePrereleaseIdentifiers(), compareSemver(), createInitialUpdateState(), DEFAULT_RELEASE_API_URL, DEFAULT_RELEASE_WEB_URL, DEFAULT_UPDATE_TIMEOUT_MS (+19 more)
+Cohesion: 0.10
+Nodes (30): DesktopUpdateState, checkForDesktopUpdate(), CheckForDesktopUpdateOptions, comparePrereleaseIdentifiers(), compareSemver(), createInitialUpdateState(), DEFAULT_RELEASE_API_URL, DEFAULT_RELEASE_WEB_URL (+22 more)
 
 ### Community 64 - "checkin-validation-ui.test.tsx"
-Cohesion: 0.06
-Nodes (41): applyCheckinAiFix(), BLOCKING_ERROR_SOURCES, CheckinCandidate, CheckinDialog(), CheckinDialogProps, CheckinIssue, CheckinIssueSources, collectCheckinIssues() (+33 more)
+Cohesion: 0.11
+Nodes (22): applyCheckinAiFix(), BLOCKING_ERROR_SOURCES, CheckinCandidate, CheckinDialogProps, CheckinIssue, CheckinIssueSources, collectCheckinIssues(), countCheckinIssues() (+14 more)
 
 ### Community 65 - "ingest-agent.test.ts"
-Cohesion: 0.06
-Nodes (32): CreateServerOptions, AiModelFactory, AiServiceDeps, AiSettingsService, AiUsageService, IngestStrictValidator, IngestServiceOptions, ParsedDocumentOutput (+24 more)
+Cohesion: 0.09
+Nodes (13): layer1(), MARKDOWN, minimalStrictResult(), posix(), Role, roleOf(), scriptedModel(), ScriptedModelOptions (+5 more)
 
 ### Community 66 - "en/architecture.md"
 Cohesion: 0.13
 Nodes (14): Concurrency model, `@dita/api`, `@dita/core`, `@dita/site`, `@dita/web`, Editor data flow, Further reading, Package boundaries (+6 more)
 
 ### Community 67 - "getPmNodeTagName"
-Cohesion: 0.08
-Nodes (73): resolveTaskModelForDocument(), insertBlockDitaElement(), insertBlockDitaElementAtPos(), insertMissingTopicBody(), resolveLegalBlockInsertion(), resolveSequenceAnchor(), TOPIC_BODY_WRAPPER, insertReuseElementAtPos() (+65 more)
+Cohesion: 0.11
+Nodes (48): insertMissingTopicBody(), TOPIC_BODY_WRAPPER, createDitaElementSkeleton(), makeAltNode(), splitImageAltAttrs(), exitCodeblockToParagraph(), handleDitaEnter(), insertInlineImage() (+40 more)
 
-### Community 68 - "checkXmlWellFormed"
-Cohesion: 0.03
-Nodes (107): buildWriterSystemPrompt(), AI assistance, AI 辅助, element(), [1.0.0] — 2026-11-22, Added, Changed, Fixed (+99 more)
+### Community 68 - "fragment-splice.ts"
+Cohesion: 0.05
+Nodes (72): AI assistance, AI 辅助, element(), [1.0.0] — 2026-11-22, Added, Changed, Fixed, Phase 6 概要 (+64 more)
 
 ### Community 69 - "Phase 18 规划蓝图：管理员物理删除手册与多语言手册导出"
 Cohesion: 0.08
-Nodes (25): 10. 与现有不变量的关系, 12. 主要风险与应对, 1. 背景与目标, 2. 已确认的设计决策, 3. 术语, 4.1 物理删除预览, 4.2 物理删除, 4.3 手册导出 (+17 more)
+Nodes (26): 10. 与现有不变量的关系, 11. 实施清单（已完成）, 12. 主要风险与应对, 1. 背景与目标, 2. 已确认的设计决策, 3. 术语, 4.1 物理删除预览, 4.2 物理删除 (+18 more)
 
 ### Community 70 - "zh/architecture.md"
 Cohesion: 0.13
@@ -584,40 +606,40 @@ Cohesion: 0.11
 Nodes (19): 1.1 已确认设计决策（Design Tree 共识清单）, 1. 目标、痛点与设计树共识, 2. 首批内置 HTML5 样式模板设计矩阵, 3.1 为什么将主题资产存放在 `dita-ot-plugins/html5-themes/`？, 3.2 `Html5ThemeEnhancer` 关键实现细节, 3. 总体架构与发布增强流水线, 4.1 SQLite 数据表：`manual_publish_profiles`, 4.2 TypeScript 类型契约 (+11 more)
 
 ### Community 72 - "ai-output-parser.ts"
-Cohesion: 0.11
-Nodes (23): BASIC_XML_ENTITIES, createExplanationStreamFilter(), decodeBasicXmlEntities(), ExplanationStreamFilter, parseAiOutput(), ParsedAiOutput, stripExplanationTags(), 1.1 签入链路完全缺少 XML 与 DITA 结构门禁 (+15 more)
+Cohesion: 0.24
+Nodes (10): BASIC_XML_ENTITIES, createExplanationStreamFilter(), decodeBasicXmlEntities(), ExplanationStreamFilter, parseAiOutput(), ParsedAiOutput, stripExplanationTags(), 1.4 AI `<explanation>` 中的 XML 实体未解码 (+2 more)
 
 ### Community 73 - "SearchModal.astro"
 Cohesion: 0.14
 Nodes (12): dict, hits, input, loadPagefind(), overlay, PagefindHit, PagefindModule, Props (+4 more)
 
-### Community 75 - "HtmlThemeId"
-Cohesion: 0.23
-Nodes (12): HtmlThemeId, HtmlThemeOptions, PdfCustomizationInput, PdfThemeId, PdfThemeOptions, ManualPublishProfile, PublishProfileUpdate, CreatePublishJobInput (+4 more)
+### Community 75 - "publish-profiles.ts"
+Cohesion: 0.18
+Nodes (17): HtmlThemeId, HtmlThemeOptions, PdfCustomizationInput, PdfThemeId, PdfThemeOptions, defaultProfile(), ManualPublishProfile, normalizeStoredOptions() (+9 more)
 
 ### Community 76 - "GCP Cloud Run 低成本试用部署指南（子路径反代 + Push 自动部署）"
 Cohesion: 0.12
 Nodes (17): 1. 创建隔离的试用项目并启用 API, 1. 在 GCP 创建最小权限部署账号与 Workload Identity Federation, 2. 一键构建并部署到 Cloud Run, 2. 在 GitHub 仓库配置 Actions Variables, 3. 配置 Artifact Registry 自动清理策略（必做省钱项）, GCP Cloud Run 低成本试用部署指南（子路径反代 + Push 自动部署）, 一、总体架构与低成本设计原理, 三、首次部署步骤（GCP Cloud Run） (+9 more)
 
 ### Community 77 - "dita-core/src/index.ts"
-Cohesion: 0.05
-Nodes (71): defaultInstruction(), targetLabel(), ditaXmlCompletionSource, SourceSemanticCompletionContext, SourceEditor(), sourceEditorTheme, createDitaXmlLinter(), lintDocument() (+63 more)
+Cohesion: 0.06
+Nodes (45): defaultInstruction(), targetLabel(), BLOCK_TAG_ELEMENT_MAP, INLINE_TAG_ELEMENT_MAP, renderConrefPreviewDom(), renderDomNode(), sanitizeCssColor(), XmlLikeElement (+37 more)
 
 ### Community 78 - "devDependencies"
 Cohesion: 0.15
 Nodes (13): devDependencies, @astrojs/check@^0.9.12, pagefind@^1.6.0, @types/react@^19.0.0, @types/react-dom@^19.0.0, typescript@^5.8.0, vitest@^3.1.0, @types/react (+5 more)
 
 ### Community 79 - "bootstrap-service.ts"
-Cohesion: 0.17
-Nodes (25): abortIfCancelled(), installComponent(), installFontComponent(), installUvToolComponent(), installZipComponent(), runBootstrap(), snapshot(), toMessage() (+17 more)
+Cohesion: 0.10
+Nodes (42): abortIfCancelled(), installComponent(), installFontComponent(), installUvToolComponent(), installZipComponent(), runBootstrap(), RunBootstrapOptions, snapshot() (+34 more)
 
 ### Community 80 - "workspace-api.ts"
-Cohesion: 0.04
-Nodes (112): MapClosureEntry, WorkspaceDialogProps, setTaskContentModelSetting(), isTagDisplayMode(), persistTagDisplayMode(), readTagDisplayMode(), TAG_DISPLAY_MODE_STORAGE_KEYS, collectMissingClosurePaths() (+104 more)
+Cohesion: 0.06
+Nodes (68): countMapTreeNodes(), setTaskContentModelSetting(), isTagDisplayMode(), readTagDisplayMode(), TAG_DISPLAY_MODE_STORAGE_KEYS, t(), collectMissingClosurePaths(), collectSubmapTargetPaths() (+60 more)
 
 ### Community 81 - "dita-log-parser.ts"
-Cohesion: 0.10
-Nodes (23): DITA_FILE, DITA_PATH_IN_MESSAGE, DITA_PATH_TOKEN, DitaDiagnostic, DitaPathRoot, extractMessage(), GENERIC_WRAPPER_CODES, LOCATION_PATTERNS (+15 more)
+Cohesion: 0.17
+Nodes (16): DITA_FILE, DITA_PATH_IN_MESSAGE, DITA_PATH_TOKEN, DitaPathRoot, extractMessage(), GENERIC_WRAPPER_CODES, LOCATION_PATTERNS, LocationMatch (+8 more)
 
 ### Community 82 - "environment"
 Cohesion: 0.06
@@ -625,11 +647,11 @@ Nodes (34): INSTALL_MARKITDOWN, args, context, dockerfile, build, container_name
 
 ### Community 83 - "html-themes.ts"
 Cohesion: 0.07
-Nodes (38): ACCENT_DARK_TEXT, ACCENT_LIGHT_TEXT, accentScale(), cleanPath(), cleanText(), contrastRatio(), DEFAULT_HTML_FEATURES, findRepoRoot() (+30 more)
+Nodes (50): ACCENT_DARK_TEXT, ACCENT_LIGHT_TEXT, accentScale(), cleanPath(), cleanText(), contrastRatio(), DEFAULT_HTML_FEATURES, DEFAULT_HTML_THEME_ID (+42 more)
 
-### Community 84 - "dita-plan-builder.ts"
-Cohesion: 0.05
-Nodes (89): buildPlannerSystemPrompt(), buildPlannerUserPrompt(), coercePlan(), coerceTopic(), defaultCreateKeysMap(), describeError(), enforceTargetMode(), extractJsonCandidate() (+81 more)
+### Community 84 - "ingest-service.ts"
+Cohesion: 0.06
+Nodes (71): CreateServerOptions, DitaRuntimeOptions, DitaOtRepairAgentInput, RawPlannedTopic, RawPlanShape, ConcurrentDraftOptions, DraftAndVerifyInput, DraftTopicInput (+63 more)
 
 ### Community 85 - "en/ai-setup.md"
 Cohesion: 0.18
@@ -637,7 +659,7 @@ Nodes (10): Acceptance script, Configure a model, Cost and privacy, Endpoints an
 
 ### Community 86 - "translation-links-sync.test.ts"
 Cohesion: 0.06
-Nodes (39): addLink(), ADMIN, App, boot(), byPath(), cleanup, commitAll(), createApp() (+31 more)
+Nodes (38): addLink(), ADMIN, App, boot(), byPath(), cleanup, commitAll(), createApp() (+30 more)
 
 ### Community 87 - "zh/ai-setup.md"
 Cohesion: 0.18
@@ -648,32 +670,32 @@ Cohesion: 0.18
 Nodes (10): compilerOptions, allowJs, jsx, noEmit, types, verbatimModuleSyntax, exclude, extends (+2 more)
 
 ### Community 89 - "Changelog"
-Cohesion: 0.07
-Nodes (29): [0.6.0] — 2026-11-21, [0.7.0] — 2026-11-22, [1.10.0] — 2026-11-29, [1.12.0] — 2026-11-29, [1.1.0] — 2026-11-22, [1.2.0] — 2026-11-22, [1.4.0] — 2026-11-25, [1.6.0] — 2026-11-27 (+21 more)
+Cohesion: 0.09
+Nodes (23): [0.6.0] — 2026-11-21, [0.7.0] — 2026-11-22, [1.10.0] — 2026-11-29, [1.12.0] — 2026-11-29, [1.1.0] — 2026-11-22, [1.3.0] — 2026-11-24, [1.6.0] — 2026-11-27, Added (+15 more)
 
-### Community 90 - "ref_node_fs"
-Cohesion: 0.02
-Nodes (123): checkDatabaseFileIdentity(), DatabaseFileIdentity, fileIdentity(), migrateAiSettings(), migrateManualPublishProfiles(), migrateManuals(), migratePublishJobs(), migrateTranslationFileStates() (+115 more)
+### Community 90 - "manual-registry-service.ts"
+Cohesion: 0.04
+Nodes (86): checkDatabaseFileIdentity(), DatabaseFileIdentity, fileIdentity(), migrateAiSettings(), migrateManualPublishProfiles(), migrateManuals(), migratePublishJobs(), migrateTranslationFileStates() (+78 more)
 
-### Community 91 - "方案评估与实施蓝图：`<fig>` 图片块级渲染、`<alt>` 元素建模与图片可编辑性修复"
+### Community 91 - "dita-runtime.ts"
 Cohesion: 0.10
-Nodes (17): DitaImageNodeView, 1. 问题现象与复现结论, 2.1 块级判定只认 `@placement`，漏掉 "fig 直接子元素" 规则, 2.2 `<alt>` 子元素未建模，读写走已弃用的 `@alt`, 2. 根因（全部已验证）, 3.5 补充二：通用菜单排除 `alt` + 核心内容模型闭环, 3.7 补充四：`VisualEditor.tsx` 块句柄对齐修复, 3.8 补充五：`DitaImageNodeView` 预览防重建与显式编辑入口 (+9 more)
+Nodes (26): buildRuntimeEnv(), defaultDitaHomes(), defaultPluginDir(), detectDitaRuntime(), DetectionCacheEntry, DetectRuntimeOptions, DitaRunOptions, DitaRunResult (+18 more)
 
 ### Community 92 - "main.ts"
-Cohesion: 0.08
-Nodes (47): 3.1 Desktop (`@dita/desktop`) runtime gotchas, 3. Build, Typecheck & Test Commands, createBootstrapState(), createIdleBootstrapState(), activeSettings, ApiServer, applyAboutPanelOptions(), applyInstallerOptions() (+39 more)
+Cohesion: 0.09
+Nodes (43): 3.1 Desktop (`@dita/desktop`) runtime gotchas, activeSettings, ApiServer, applyAboutPanelOptions(), applyInstallerOptions(), applyRuntimeOptions(), bootstrapComponents, bootstrapState (+35 more)
 
 ### Community 93 - "publish-api.ts"
-Cohesion: 0.12
-Nodes (35): PdfThemeSelectorProps, cancelPublishJob(), createPublishJob(), CreatePublishJobInput, fetchHtmlThemes(), fetchPdfThemes(), fetchPublishJob(), fetchPublishJobs() (+27 more)
+Cohesion: 0.13
+Nodes (32): API_BASE, apiUrl(), cancelPublishJob(), createPublishJob(), CreatePublishJobInput, fetchHtmlThemes(), fetchPdfThemes(), fetchPublishJob() (+24 more)
 
-### Community 94 - ".scanWorkspace"
+### Community 94 - "Map 加载性能分析与优化方案"
 Cohesion: 0.06
-Nodes (39): countMapTreeNodes(), 10. 相关代码索引, 11.1 P0：启动编排, 11.3 P2：Map 闭包一次请求 + 渐进渲染, 11.5 P4：冷索引、语义上下文、诊断与重复打开, 11.6 与原始方案的差异, 11.7 验证, 11.9 浏览器启动请求实测（P0，2026-12-01） (+31 more)
+Nodes (35): buildCompositeMapTree(), resolveMapTargetStatus(), stripKeydefNodes(), buildNodes(), 10. 相关代码索引, 1. 结论, 2.1 打开一本 2 个 Map 的维修手册（dev）, 2.2 单个文件 content 请求 (+27 more)
 
 ### Community 95 - "ingest-parsers.test.ts"
-Cohesion: 0.10
-Nodes (19): DitaDatabaseHandle, toParserAvailability(), CommandResult, ADMIN, baseConfig(), createServeFetch(), ENV_KEYS, fakeCliRunner() (+11 more)
+Cohesion: 0.11
+Nodes (17): DitaDatabaseHandle, toParserAvailability(), CommandResult, ADMIN, baseConfig(), createServeFetch(), ENV_KEYS, fakeCliRunner() (+9 more)
 
 ### Community 96 - "MiniRoundTripDemo.tsx"
 Cohesion: 0.16
@@ -681,7 +703,7 @@ Nodes (17): MiniRoundTripDemo(), OutputTab, SAMPLE_TARGETS, SampleKey, MINI_DEMO
 
 ### Community 97 - "glossary-codec.ts"
 Cohesion: 0.11
-Nodes (35): RFC-4180, booleanCell(), coerceRow(), CsvColumn, descendantsByTag(), descripValue(), elementChildren(), elementText() (+27 more)
+Nodes (34): RFC-4180, booleanCell(), coerceRow(), CsvColumn, descendantsByTag(), descripValue(), elementChildren(), elementText() (+26 more)
 
 ### Community 98 - "en/getting-started.md"
 Cohesion: 0.18
@@ -691,13 +713,13 @@ Nodes (10): Desktop app (macOS / Windows, no Docker), First run, Import your own
 Cohesion: 0.11
 Nodes (14): PDF_THEME_IDS, ADMIN, EN, execFileAsync, Fixture, PDF_THEMES_DIR, PdfJobJson, PLUGIN_DIR (+6 more)
 
-### Community 100 - "publish-service.ts"
-Cohesion: 0.04
-Nodes (66): 4.12 PDF Font Embedding (FOP 2.9 + Noto CJK), PublishJobRow, publishJobs, fallbackDitaDiagnostic(), buildRuntimeEnv(), defaultDitaHomes(), defaultNotoFontDir(), defaultPluginDir() (+58 more)
+### Community 100 - "PublishService"
+Cohesion: 0.07
+Nodes (24): PublishJobRow, DitaDiagnostic, DEFAULT_PDF_THEME_ID, PublishQueue, PublishQueueOptions, EXCLUDED_SNAPSHOT_ENTRIES, findFirstPdf(), isInside() (+16 more)
 
 ### Community 101 - "environment-service.ts"
-Cohesion: 0.12
-Nodes (19): ParserRuntimeDetection, RuntimeDetectionOptions, CommandRunner, BinaryProbeResult, CommandVersionProbe, describeProbeFailure(), DetectRuntimeEnvironmentOptions, firstNonEmptyLine() (+11 more)
+Cohesion: 0.13
+Nodes (21): DitaRuntimeInfo, ParserRuntimeDetection, RuntimeDetectionOptions, BinaryProbeResult, CommandVersionProbe, describeProbeFailure(), detectRuntimeEnvironment(), DetectRuntimeEnvironmentOptions (+13 more)
 
 ### Community 102 - "en/local-development.md"
 Cohesion: 0.20
@@ -707,29 +729,29 @@ Nodes (9): Before committing, Database and identities, Debugging notes, Environm
 Cohesion: 0.18
 Nodes (10): 一条命令启动, 下一步, 关键环境变量, 前置条件, 导入自己的项目, 常见问题, 桌面版（macOS / Windows，免 Docker）, 端口与数据卷 (+2 more)
 
-### Community 104 - "HttpError"
-Cohesion: 0.11
-Nodes (19): HttpError, isInside(), MergeConflictContent, MergeConflictPreview, MergeInput, MergeResult, MergeService, normalizeRelativePath() (+11 more)
+### Community 104 - "MergeService"
+Cohesion: 0.17
+Nodes (10): isInside(), MergeConflictContent, MergeConflictPreview, MergeInput, MergePreview, MergeResult, MergeService, normalizeRelativePath() (+2 more)
 
 ### Community 105 - "converter.ts"
 Cohesion: 0.08
-Nodes (55): CalsCursor, 3.1 修正一：**不要** 把 `alt` 在 `DITA_BLOCK_TAGS` / `DITA_INLINE_TAGS` 之间搬动, 3.3 修正三：对齐 `serializer.ts` 块级判定并过滤 `dita_image_block` 内的纯格式空白（阻断序列化缩进污染）, 4.1 Core（`@dita/core`）, CalsCellSpan, CalsColSpec, CalsRowModel, CalsTgroupModel (+47 more)
+Nodes (54): CalsCursor, 3.3 修正三：对齐 `serializer.ts` 块级判定并过滤 `dita_image_block` 内的纯格式空白（阻断序列化缩进污染）, 4.1 Core（`@dita/core`）, CalsCellSpan, CalsColSpec, CalsRowModel, CalsTgroupModel, parseCalsColSpecs() (+46 more)
 
 ### Community 106 - "migration.ts"
 Cohesion: 0.10
-Nodes (28): buildPrefixPairs(), checkpointDatabase(), DB_PATH_COLUMNS, migrateDesktopDataDir(), MigrateDesktopDataDirOptions, MigrateDesktopDataDirResult, PrefixPair, pruneCopiedWorktrees() (+20 more)
+Nodes (29): buildPrefixPairs(), checkpointDatabase(), DB_PATH_COLUMNS, migrateDesktopDataDir(), MigrateDesktopDataDirOptions, MigrateDesktopDataDirResult, PrefixPair, pruneCopiedWorktrees() (+21 more)
 
 ### Community 107 - "zh/local-development.md"
 Cohesion: 0.20
 Nodes (9): 下一步, 前置条件, 安装与启动, 提交前检查, 数据库与身份, 环境变量, 目录速览, 调试建议 (+1 more)
 
 ### Community 108 - "IngestService"
-Cohesion: 0.14
-Nodes (8): IngestJobRow, IngestService, isTerminal(), normalizeIngestOptions(), parseJson(), planTopicNodes(), collectExistingPaths(), IngestJobStatus
+Cohesion: 0.15
+Nodes (7): IngestJobRow, IngestService, isTerminal(), normalizeIngestOptions(), parseJson(), planTopicNodes(), collectExistingPaths()
 
-### Community 109 - "manual-registry-service.ts"
-Cohesion: 0.03
-Nodes (76): DitaDatabase, ManualRow, translationFileStates, translationItems, translationJobs, translationLinks, WorkspaceScaffold, parseDetails() (+68 more)
+### Community 109 - "ManualRegistryService"
+Cohesion: 0.06
+Nodes (25): ManualRow, repositoryIdFor(), ManualContextResolverOptions, manualIdForRoot(), ManualPurgeService, countManualFiles(), gitFallbackBranch(), ManualRegistryService (+17 more)
 
 ### Community 110 - "git-restore-revert.test.ts"
 Cohesion: 0.09
@@ -744,56 +766,56 @@ Cohesion: 0.16
 Nodes (14): restoreFile(), 1.1 `revertCommit` 传入空路径列表，前端永远不重载已打开文件, 1.2 `POST /api/git/revert-commit` 未检查文件锁与个人草稿，导致草稿遮蔽回退结果, 1.3 `restoreFile` 对与 `HEAD` 一致的版本创建 0 差异幽灵草稿，且 Diff 统计失真, 1.4 `GitPanel` 反馈不可见且错误条位于滚出视口顶部, 1. 根因分析, 2. 已确认的核心策略决策, 4.1 后端集成测试（新建 `apps/api/test/git-restore-revert.test.ts`） (+6 more)
 
 ### Community 113 - "ref_node_os"
-Cohesion: 0.20
-Nodes (16): augmentDesktopPath(), checkDirectoryWritable(), DESKTOP_DATA_SUB_ITEMS, DesktopDirInspection, DesktopPathInput, DesktopRuntimePaths, EXISTING_DATA_MARKERS, inspectDataDirCandidate() (+8 more)
+Cohesion: 0.17
+Nodes (17): DEMO_SOURCE_DIR, __dirname, augmentDesktopPath(), checkDirectoryWritable(), DesktopPathInput, ensureInitialWorkspace(), EXISTING_DATA_MARKERS, inspectDataDirCandidate() (+9 more)
 
-### Community 114 - "zh-CN.ts"
-Cohesion: 0.12
-Nodes (12): zhCNAi, zhCNAssignments, zhCNCollab, zhCNCommon, zhCNDesktop, zhCNEditor, zhCNGuide, zhCNHelp (+4 more)
+### Community 114 - "ai-workbench.test.ts"
+Cohesion: 0.13
+Nodes (28): hasAiProposalChanges(), isAiProposalStale(), isSameXmlBuffer(), normalizeBuffer(), AI_FIX_MALFORMED_CONTEXT_LINES, AI_FIX_WINDOW_MAX_LINES, AI_SELECTED_TEXT_LIMIT, AI_TARGET_SCOPE_LABELS (+20 more)
 
 ### Community 115 - "parseXml"
-Cohesion: 0.07
-Nodes (77): RawAttributesSectionProps, buildCompositeMapTree(), isSameOrDescendantPath(), MapBufferLike, MapTargetResolution, MapTargetStatus, planMapNodeMove(), PlannedMapMoveResult (+69 more)
-
-### Community 116 - "TranslationLinkView"
 Cohesion: 0.09
-Nodes (31): TranslationDitaOtStatus, TranslationItemView, TranslationJobStatus, TranslationLinkView, buildTranslationLineage(), BuildTranslationLineageInput, compareLinks(), compareNodes() (+23 more)
+Nodes (63): isSameOrDescendantPath(), planMapNodeMove(), subtreeReferencesMap(), createMapTreeSlice(), topicrefPath(), 3.1 `@dita/core` 同构内核, 4.1 `@dita/core` 无损 Key XML 读写原语, 11.4 P3：解析去重与编辑卡顿 (+55 more)
+
+### Community 116 - "TranslationQueueTab.tsx"
+Cohesion: 0.08
+Nodes (35): TranslationDitaOtStatus, TranslationItemView, TranslationJobStatus, TranslationLinkView, AddTargetLanguageDialogProps, buildTranslationLineage(), BuildTranslationLineageInput, compareLinks() (+27 more)
 
 ### Community 117 - "HomePage.astro"
-Cohesion: 0.07
-Nodes (26): platforms, Props, Props, dict, jsonLd, layerRows, Props, screenshotUrl() (+18 more)
+Cohesion: 0.11
+Nodes (17): platforms, Props, dict, jsonLd, layerRows, Props, screenshotUrl(), showcaseImages (+9 more)
 
 ### Community 118 - "index.tsx"
 Cohesion: 0.05
-Nodes (52): HelpCenterDialog(), HelpCenterHost(), arrayBufferToBase64(), RELEVANT_EXTENSIONS, SCAFFOLD_OPTIONS, WorkspaceDialog(), WorkspaceRowBody(), CommandList() (+44 more)
+Nodes (54): DEFAULT_DIR_FOR_TYPE, NewTopicDialogProps, NewTopicMountContext, TOPIC_OPTIONS, ProblemFilter, SOURCE_KEYS, TopicAuthoringGuideSpec, arrayBufferToBase64() (+46 more)
 
 ### Community 119 - "translation-reviewer-assign.test.ts"
-Cohesion: 0.07
-Nodes (24): ADMIN, App, awaitJob(), boot(), cleanup, createApp(), createSourceManual(), enqueueJob() (+16 more)
+Cohesion: 0.06
+Nodes (28): ADMIN, App, awaitJob(), boot(), cleanup, createApp(), createSourceManual(), enqueueJob() (+20 more)
 
 ### Community 120 - "Hugging Face Spaces 部署指南（Docker 单容器方案）"
 Cohesion: 0.22
 Nodes (9): Hugging Face Spaces 部署指南（Docker 单容器方案）, 已内置的 Hugging Face 兼容适配, 常见问题排查, 持久化存储与休眠行为说明, 方式 A：通过 GitHub Actions 一键自动同步（推荐）, 方式 B：本地命令行一键推送, 第一步：在 Hugging Face 创建空白 Docker Space, 第三步：环境变量与安全建议（必读） (+1 more)
 
 ### Community 121 - "BaseLayout.astro"
-Cohesion: 0.10
-Nodes (17): bySlug, dict, groups, Props, dict, Props, getDictionary(), LOCALE_HTML_LANG (+9 more)
+Cohesion: 0.13
+Nodes (13): dict, Props, getDictionary(), LOCALE_HTML_LANG, LOCALE_OG_LOCALE, alternateEn, alternateZh, canonical (+5 more)
 
 ### Community 122 - "translation-review-overlay.test.ts"
-Cohesion: 0.07
-Nodes (31): ADMIN, App, applyDraft(), boot(), cleanup, commitAll(), createApp(), createLink() (+23 more)
+Cohesion: 0.09
+Nodes (16): ADMIN, App, cleanup, fileStates(), Fixture, jobCount(), JobItem, JobSnapshot (+8 more)
 
 ### Community 123 - "segment-extractor.ts"
 Cohesion: 0.07
-Nodes (56): [1.9.0] — 2026-11-29, Changed, Fixed, 1.2 翻译端断点：Map 结构变更漏检、水印污染与过时提案遮蔽, 1. 背景与根因诊断, 3.2 模块 B：翻译中心 Map 结构同步、水印一致性与活跃项生命周期（`@dita/core` + `@dita/api`）, 3. 分模块实施方案, 4.2 全工作区验收与文档收尾 (+48 more)
+Nodes (50): innerText(), [1.9.0] — 2026-11-29, Changed, Fixed, 1.2 翻译端断点：Map 结构变更漏检、水印污染与过时提案遮蔽, 3.2 模块 B：翻译中心 Map 结构同步、水印一致性与活跃项生命周期（`@dita/core` + `@dita/api`）, isInlineElementName(), planIncrementalTranslation() (+42 more)
 
 ### Community 124 - "assignment-service.ts"
-Cohesion: 0.06
-Nodes (34): fileLocks, TopicAssignmentRow, topicAssignments, ACTIVE_STATUSES, ALL_STATUSES, AssignmentListQuery, AssignmentPerson, AssignmentScope (+26 more)
+Cohesion: 0.07
+Nodes (32): fileLocks, TopicAssignmentRow, topicAssignments, ACTIVE_STATUSES, ALL_STATUSES, AssignmentListQuery, AssignmentPerson, AssignmentScope (+24 more)
 
-### Community 126 - "workspace-fs.ts"
-Cohesion: 0.04
-Nodes (46): normalizeOverlayPath(), defaultWorkspaceDirFor(), findRepoRootFromModule(), getBundledSampleDir(), getDefaultImportsRootDir(), getDefaultWorkspaceDir(), IGNORED_ENTRIES, isReservedWorkspaceDirName() (+38 more)
+### Community 126 - "WorkspaceManager"
+Cohesion: 0.03
+Nodes (88): ApiLocale, buildMapClosureBundle(), DEFAULT_MAP_CLOSURE_LIMITS, MapClosureBundle, MapClosureLimits, MapClosureTruncationReason, readMapContent(), collectFileNodes() (+80 more)
 
 ### Community 127 - "site/src/i18n/index.ts"
 Cohesion: 0.24
@@ -811,117 +833,117 @@ Nodes (21): alternateContentDrawing(), bracketedAltDrawing(), buildDocx(), build
 Cohesion: 0.33
 Nodes (5): Conventions, Issue tracker: Local Markdown, Wayfinding operations, When a skill says "fetch the relevant ticket", When a skill says "publish to the issue tracker"
 
-### Community 131 - "ai-prompt.ts"
-Cohesion: 0.16
-Nodes (21): AiProjectContext, AiPromptInput, buildAiMessages(), buildDiagnosticsBlock(), buildHistoryMessages(), buildHumanPrompt(), buildSystemPrompt(), buildTaskGuide() (+13 more)
+### Community 131 - "getCurrentUserId"
+Cohesion: 0.47
+Nodes (6): applyScopeHeaders(), getCurrentUserId(), ingestStreamHeaders(), exportManual(), fileNameFromDisposition(), streamHeaders()
 
 ### Community 132 - "PublishDialog.tsx"
-Cohesion: 0.11
-Nodes (24): JobLogViewer(), JobLogViewerProps, formatBytes(), formatDuration(), formatTime(), PublishDialog(), PublishTrace, publishTrace() (+16 more)
+Cohesion: 0.13
+Nodes (31): HtmlThemeSelector(), JobLogViewer(), applyPdfThemeSelection(), clampText(), collectPdfLogoPaths(), defaultPdfThemeDraft(), normalizePdfAccentColor(), normalizePdfThemeDraft() (+23 more)
 
 ### Community 133 - "4. 详细改动清单"
 Cohesion: 0.09
 Nodes (23): 1.1 底层模型天然一致（0 数据库迁移）, 1. 背景与现状诊断, 2. 已确认核心设计决策（Design Tree 共识清单）, 3.1 API 行为演进说明, 3. 总体架构与数据流, 4.1 后端：家族图遍历、唯一性守卫与签入级联（`apps/api`）, 4.2 前端纯逻辑内核：血缘树构建与 Hub/顶栏全树遍历（`apps/web`）, 4.3 翻译中心左侧血缘树、任意节点派生、解绑预警与术语库绑定（`apps/web`） (+15 more)
 
-### Community 134 - "phase6-ai-api.test.ts"
-Cohesion: 0.10
-Nodes (14): AiDonePayload, AiMetaPayload, AiProposal, ADMIN, createApp(), Fixture, readUsage(), SAMPLE_ROOT (+6 more)
+### Community 134 - "ai-prompt.ts"
+Cohesion: 0.18
+Nodes (19): AiProjectContext, AiPromptInput, buildAiMessages(), buildDiagnosticsBlock(), buildHistoryMessages(), buildHumanPrompt(), buildSystemPrompt(), buildTaskGuide() (+11 more)
 
-### Community 135 - "ref_node_child_process"
-Cohesion: 0.10
-Nodes (14): apiPkg, DESKTOP_ROOT, desktopPkg, __dirname, REPO_ROOT, requiredPaths, STAGE_DIR, stagePkg (+6 more)
+### Community 135 - "version.test.ts"
+Cohesion: 0.22
+Nodes (4): bumpScript, PackageJson, repoRoot, tempDirs
 
-### Community 136 - "manual-lifecycle.test.ts"
-Cohesion: 0.12
-Nodes (13): ADMIN, apps, createApp(), createManual(), Fixture, ManualLite, mapXml(), OTHER_WRITER (+5 more)
+### Community 136 - "11. 实施记录（2026-11-30，P0 于 2026-12-01 补齐）"
+Cohesion: 0.25
+Nodes (8): 11.1 P0：启动编排, 11.3 P2：Map 闭包一次请求 + 渐进渲染, 11.5 P4：冷索引、语义上下文、诊断与重复打开, 11.6 与原始方案的差异, 11.7 验证, 11.8 本机 API 冒烟（2-Map 维修手册，`pnpm --filter @dita/api dev`）, 11.9 浏览器启动请求实测（P0，2026-12-01）, 11. 实施记录（2026-11-30，P0 于 2026-12-01 补齐）
 
 ### Community 137 - "Design System: DITAEditor Workbench"
-Cohesion: 0.08
-Nodes (25): Buttons, Cards / Containers, Chips, Colors, Components, Design System: DITAEditor Workbench, Do:, Do's and Don'ts (+17 more)
+Cohesion: 0.05
+Nodes (39): Buttons, Cards / Containers, Chips, Colors, Components, Design System: DITAEditor Workbench, Do:, Do's and Don'ts (+31 more)
 
-### Community 138 - "ingest-service.ts"
-Cohesion: 0.10
-Nodes (36): ApiLocale, DetectRuntimeOptions, WorkspaceFileNode, IngestAgentContext, ValidateLayer1Input, ACTIVE_STATUSES, CreateIngestJobInput, delay() (+28 more)
+### Community 138 - "dita-plan-builder.ts"
+Cohesion: 0.06
+Nodes (60): planDocumentOutline(), withFallback(), normalizePlanForExistingManual(), 核心架构决策, buildFallbackOutlinePlan(), buildKeysMapXml(), buildMapXmlFromPlan(), createPlannedElement() (+52 more)
 
 ### Community 139 - "docling-parser.ts"
 Cohesion: 0.15
-Nodes (27): findProducedMarkdown(), materializeMarkdownAssets(), readTextFile(), saveDataUriImages(), createAbortError(), createCommandRunner(), isAvailable(), run() (+19 more)
+Nodes (24): findProducedMarkdown(), readTextFile(), createAbortError(), createCommandRunner(), isAvailable(), run(), killTree(), quoteForCmd() (+16 more)
 
 ### Community 140 - "cloudbuild.yaml"
 Cohesion: 0.18
 Nodes (10): images, options, logging, steps, args, name, substitutions, _DITA_BASE_PATH (+2 more)
 
 ### Community 141 - "html-theme-model.ts"
-Cohesion: 0.12
-Nodes (32): applyThemeSelection(), clampText(), collectThemeAssetPaths(), defaultThemeDraft(), FEATURE_KEYS, LOGO_EXTENSIONS, normalizeAccentColor(), normalizeThemeDraft() (+24 more)
+Cohesion: 0.10
+Nodes (35): applyThemeSelection(), clampText(), collectThemeAssetPaths(), defaultThemeDraft(), FEATURE_KEYS, LOGO_EXTENSIONS, normalizeAccentColor(), normalizeThemeDraft() (+27 more)
 
-### Community 142 - "translation-workflow.test.ts"
-Cohesion: 0.13
-Nodes (15): TranslationFileKind, TranslationFileStatus, firstActiveItemId(), ALL_KINDS, ALL_STATUSES, allActions(), ASSET_STATUSES, DOC_STATUSES (+7 more)
+### Community 142 - "strict-validator.ts"
+Cohesion: 0.16
+Nodes (16): fallbackDitaDiagnostic(), mapWithConcurrency(), normalizeLimit(), Release, Waiter, TranslationDitaOtValidatorOptions, diagnosticKey(), ensureInside() (+8 more)
 
 ### Community 143 - "validator-repair-agent.ts"
-Cohesion: 0.05
-Nodes (91): DitaRuntimeOptions, assertInsideStaging(), buildFingerprint(), buildSystemPrompt(), buildUserPrompt(), defineTool(), describeError(), DitaOtRepairAgentInput (+83 more)
+Cohesion: 0.06
+Nodes (76): assertInsideStaging(), buildFingerprint(), buildSystemPrompt(), buildUserPrompt(), defineTool(), describeError(), DitaOtRepairAgentResult, groupByFile() (+68 more)
 
 ### Community 144 - "phase13-overlay-versioning.test.ts"
 Cohesion: 0.08
 Nodes (19): ADMIN, App, branches(), CapturedPrompt, Fixture, flattenFilePaths(), freshProbes(), git() (+11 more)
 
-### Community 145 - "pdf-theme-preview.ts"
+### Community 145 - "SourceEditor.tsx"
 Cohesion: 0.16
-Nodes (19): baseCss(), cssColor(), fontStack(), NOTE_TONES, PdfThemePreviewError, PdfThemePreviewInput, PreviewStrings, renderBody() (+11 more)
+Nodes (11): SourceEditor(), sourceEditorTheme, buildConrefDragSnippet(), CONREF_DRAG_MIME, escapeXmlAttrValue(), hasConrefDragPayload(), parseConrefDragPayload(), readConrefDragPayload() (+3 more)
 
 ### Community 146 - "key-management-integration.test.tsx"
-Cohesion: 0.07
-Nodes (45): InsertKeyrefDialog(), KeyspacePanel(), samePath(), LeftSidebarProps, BindingKind, buildKeydefPreviewXml(), buildNewKeyOptions(), escapeXmlAttr() (+37 more)
+Cohesion: 0.08
+Nodes (39): InsertKeyrefDialog(), KeyspacePanel(), LeftSidebarProps, BindingKind, buildKeydefPreviewXml(), buildNewKeyOptions(), escapeXmlAttr(), inferFormatToken() (+31 more)
 
 ### Community 147 - "zh/features.md"
-Cohesion: 0.12
-Nodes (15): Conref, DITA Map, DITAVAL 投影, OASIS CALS 表格, 中英双语界面, 协作与版本, 单一信息源, 双模编辑 (+7 more)
+Cohesion: 0.13
+Nodes (14): Conref, DITA Map, DITAVAL 投影, OASIS CALS 表格, 协作与版本, 单一信息源, 双模编辑, 发布与严格校验 (+6 more)
 
 ### Community 148 - "bump-version.mjs"
 Cohesion: 0.25
 Nodes (14): args, normalizeVersion(), PACKAGE_JSON_TARGETS, packageVersionPath(), printMismatches(), readAllVersions(), readCoreVersion(), readPackageVersion() (+6 more)
 
 ### Community 149 - "TranslationFilesTab.tsx"
-Cohesion: 0.12
-Nodes (16): PathClickTarget, RowActionId, WorkspaceScope, CheckinMode, CheckinRequest, Feedback, HINT_LABEL, KIND_LABEL (+8 more)
+Cohesion: 0.05
+Nodes (93): TranslationFileKind, TranslationFileStateView, TranslationFileStatus, assetCapabilities(), BatchCapabilities, classifyWorkspaceScope(), computeScopeCounts(), computeScopePendingCounts() (+85 more)
 
 ### Community 150 - "SideBySideView.tsx"
-Cohesion: 0.11
-Nodes (39): TranslationSegmentReviewView, BlockTypography, CODE_TAGS, PROSE_CLASS, resolveBlockTypography(), ROLE_CLASS, segmentTagLabel(), structuralIndent() (+31 more)
+Cohesion: 0.18
+Nodes (26): TranslationSegmentReviewView, resolveBlockTypography(), DitaInlineRenderer(), gutterTagLabel(), HoverReadingView(), HoverReadingViewProps, ITEM_PARENTS, leafElementFor() (+18 more)
 
 ### Community 151 - "DITAEditor 文档导航"
 Cohesion: 0.33
 Nodes (6): DITAEditor 文档导航, 一、现行架构与设计（活文档 · 唯一真相源）, 三、部署与运维指南, 二、架构决策记录（ADR）, 五、阶段规划与专项方案归档, 四、DITA 1.3 编写参考与工程资产
 
-### Community 152 - "glossary-routes.test.ts"
-Cohesion: 0.15
-Nodes (10): ADMIN, App, boot(), cleanups, createApp(), GlossaryLite, makeFixture(), TermLite (+2 more)
+### Community 152 - "git-restore-revert.test.tsx"
+Cohesion: 0.13
+Nodes (13): DraftView, FileReply, HEAD_COMMIT, installFetchHub(), makeCommit(), makeHub(), makeIdentity(), makeSnapshot() (+5 more)
 
 ### Community 153 - "translation-qa.ts"
-Cohesion: 0.13
-Nodes (24): CandidateHit, dedupeKey(), GlossaryScope, isAsciiWordChar(), isBoundaryChar(), isLatinBounded(), matchGlossaryTerms(), mergeGlossaryEntries() (+16 more)
+Cohesion: 0.12
+Nodes (26): RepairDocumentForDitaOtInput, CandidateHit, dedupeKey(), GlossaryScope, isAsciiWordChar(), isBoundaryChar(), isLatinBounded(), matchGlossaryTerms() (+18 more)
 
 ### Community 155 - "desktop/package.json"
-Cohesion: 0.06
-Nodes (41): dependencies, better-sqlite3@^13.2.0, @dita/api@workspace:*, description, devDependencies, electron@^35.2.0, electron-builder@^26.18.1, esbuild@^0.25.0 (+33 more)
+Cohesion: 0.10
+Nodes (27): dependencies, better-sqlite3@^13.2.0, @dita/api@workspace:*, description, devDependencies, electron@^35.2.0, electron-builder@^26.18.1, esbuild@^0.25.0 (+19 more)
 
-### Community 156 - "AsyncSemaphore"
-Cohesion: 0.21
-Nodes (6): abortReason(), AsyncSemaphore, mapWithConcurrency(), normalizeLimit(), Release, Waiter
+### Community 156 - "phase6-ai-api.test.ts"
+Cohesion: 0.05
+Nodes (44): aiSettings, AiSettingsRow, AiModelFactory, AiService, AiServiceDeps, AI_SETTINGS_ID, AiEnvDefaults, AiSettingsService (+36 more)
 
 ### Community 157 - "astro.config.ts"
-Cohesion: 0.12
-Nodes (13): normalizeReleaseVersion(), readRootPackageVersion(), site, astro@^5.18.2, @astrojs/react@^4.4.2, @astrojs/sitemap@^3.7.6, collections, docs (+5 more)
+Cohesion: 0.11
+Nodes (10): normalizeReleaseVersion(), readRootPackageVersion(), site, astro@^5.18.2, @astrojs/react@^4.4.2, @astrojs/sitemap@^3.7.6, appVersion, astro (+2 more)
 
 ### Community 158 - "env"
 Cohesion: 0.17
 Nodes (12): DESKTOP_VERSION, RAW_APPLE_APP_SPECIFIC_PASSWORD, RAW_APPLE_ID, RAW_APPLE_TEAM_ID, RAW_CSC_KEY_PASSWORD, RAW_CSC_LINK, RAW_WIN_CSC_KEY_PASSWORD, RAW_WIN_CSC_LINK (+4 more)
 
-### Community 159 - "translation/index.ts"
-Cohesion: 0.10
-Nodes (41): innerText(), 3.1 共享同构翻译内核（`packages/dita-core/src/translation/`，零 `node:*` 导入）, AlignmentResult, alignSegments(), AlignSegmentsOptions, asEntries(), assembleTranslatedXml(), AssembleTranslatedXmlInput (+33 more)
+### Community 159 - "ai-service.ts"
+Cohesion: 0.18
+Nodes (16): AiServiceLogger, AiStreamContext, buildChangesSummary(), buildProposal(), chunkText(), collectTagNames(), countLines(), DITA_TOPIC_ROOT_TAGS (+8 more)
 
 ### Community 160 - "build-desktop"
 Cohesion: 0.20
@@ -932,40 +954,36 @@ Cohesion: 0.20
 Nodes (10): with, cache, files, if-no-files-found, merge-multiple, name, node-version, path (+2 more)
 
 ### Community 162 - "en/authoring-guide.md"
-Cohesion: 0.06
-Nodes (30): Check-in, merge and history, Check-out and read-only topics, Collaboration and versioning model, Conditional filtering (DITAVAL), Cross references, keys and maps, Elements and tables, Frequently asked, Outline and navigation (+22 more)
+Cohesion: 0.12
+Nodes (15): Check-in, merge and history, Check-out and read-only topics, Collaboration and versioning model, Conditional filtering (DITAVAL), Cross references, keys and maps, Elements and tables, Frequently asked, Outline and navigation (+7 more)
 
-### Community 163 - "document-outline-ui.test.tsx"
-Cohesion: 0.22
-Nodes (12): DocumentOutlinePanelProps, OutlineRow, OutlineDropEvaluation, OutlineDensity, OutlineNode, DragSession, UseOutlineDragResult, findNode() (+4 more)
+### Community 163 - "manual-lifecycle.test.ts"
+Cohesion: 0.12
+Nodes (13): ADMIN, apps, createApp(), createManual(), Fixture, ManualLite, mapXml(), OTHER_WRITER (+5 more)
 
 ### Community 164 - "warehouse.ts"
-Cohesion: 0.05
-Nodes (53): CreateReusableSnippetDialog(), CreateReusableSnippetDialogProps, DEFAULT_SNIPPET_TAG, DEFAULT_WAREHOUSE_PATH, DITA_ELEMENT_ID_PATTERN, isWarehousePath(), ReuseSnippetExtractAction, ReuseSnippetExtractSource (+45 more)
+Cohesion: 0.09
+Nodes (32): Adding a theme, Design tokens, Feature flags, File contract, HTML5 publish themes, Implementation notes, Runtime behaviour, AppendReusableFragmentOptions (+24 more)
 
 ### Community 165 - "tag"
 Cohesion: 0.22
 Nodes (9): tag, on, release, workflow_dispatch, types, description, required, type (+1 more)
 
-### Community 166 - "Phase 15 规划与实施蓝图：PDF 发布样式主题与多套专业印刷排版模板"
-Cohesion: 0.14
-Nodes (13): 1.1 已确认设计决策（Design Tree 共识清单）, 1. 目标、痛点与设计树共识, 2. 首批内置 PDF 排版模板设计矩阵, 3.1 为什么用 `--customization.dir` + XML Catalog，而不是安装插件？, 3.2 导入链的两个承重点, 3.4 PDF2 结构钩子覆写清单（`shared/xsl-base.xsl`）, 3. 总体架构与发布定制流水线, 4.1 SQLite 数据表 (+5 more)
+### Community 166 - "link-service.ts"
+Cohesion: 0.08
+Nodes (27): sanitizeWorkspaceDirName(), countFiles(), EditionNode, EXPORT_SKIP_DIRS, exportStamp(), ManifestEdition, ManifestFile, ManualExportResult (+19 more)
 
 ### Community 167 - "desktop/tsconfig.json"
 Cohesion: 0.25
 Nodes (7): compilerOptions, lib, noEmit, types, extends, include, ../../tsconfig.base.json
 
-### Community 168 - "CHANGELOG.md"
-Cohesion: 0.15
-Nodes (4): Consequences, Considered Options, Scope backend workspace and semantic index per request by Manual ID and branch, Triage Labels
-
 ### Community 169 - "release-desktop.yml"
 Cohesion: 0.15
 Nodes (12): if, name, needs, runs-on, concurrency, cancel-in-progress, group, jobs (+4 more)
 
-### Community 170 - "use-outline-drag.ts"
-Cohesion: 0.23
-Nodes (13): OutlineDropBlockReason, OutlineDropPlacement, DragUiState, findRow(), IDLE_STATE, OutlineDragGhost, OutlineDropIndicator, readPos() (+5 more)
+### Community 170 - "workspace-api.ts"
+Cohesion: 0.06
+Nodes (75): MapClosureEntry, FileContentResult, SemanticContextResponse, UseAiPanelActionsDeps, FileExplorerPanelProps, ProfilingAttrEditorProps, PublishDialogProps, WorkbenchHeaderProps (+67 more)
 
 ### Community 171 - "e2e-ai-live.mts"
 Cohesion: 0.21
@@ -976,120 +994,120 @@ Cohesion: 0.38
 Nodes (7): steps, steps, id, name, run, shell, uses
 
 ### Community 173 - "markitdown-media-helper.ts"
-Cohesion: 0.33
-Nodes (13): findOnPath(), interpreterFromShebang(), isExecutable(), isFile(), isPythonName(), looksLikePython(), markItDownMediaHelperAvailable(), PYTHON_BASENAMES (+5 more)
+Cohesion: 0.30
+Nodes (14): findOnPath(), interpreterFromShebang(), isExecutable(), isFile(), isPythonName(), looksLikePython(), MARKITDOWN_MEDIA_HELPER_SCRIPT, markItDownMediaHelperAvailable() (+6 more)
 
 ### Community 174 - "Release 版本号展示、发版自动同步与桌面端更新提醒方案"
-Cohesion: 0.20
-Nodes (9): 1. 背景与目标, 2.1 类型定义, 2.2 `DesktopRuntimeStatus` 与 `DesktopPreferencesPatch` 扩展, 2.3 `DitaDesktopBridge` 与 IPC 通道, 2. 跨包接口契约（单一真相源）, 3. 模块实施清单, 4. 验证标准, Release 版本号展示、发版自动同步与桌面端更新提醒方案 (+1 more)
+Cohesion: 0.29
+Nodes (7): 1. 背景与目标, 2.1 类型定义, 2.2 `DesktopRuntimeStatus` 与 `DesktopPreferencesPatch` 扩展, 2.3 `DitaDesktopBridge` 与 IPC 通道, 2. 跨包接口契约（单一真相源）, 4. 验证标准, Release 版本号展示、发版自动同步与桌面端更新提醒方案
 
 ### Community 175 - "bilingual-review-redesign.test.tsx"
-Cohesion: 0.14
-Nodes (21): TranslationReviewPayload, arabicReview(), assignHandler(), chainedHandler(), chrome(), EMPTY_COUNTS, FetchCall, FetchHandler (+13 more)
+Cohesion: 0.15
+Nodes (21): fragmentToPlainText(), arabicReview(), assignHandler(), chainedHandler(), chrome(), EMPTY_COUNTS, FetchCall, FetchHandler (+13 more)
 
 ### Community 176 - "bootstrap.test.ts"
-Cohesion: 0.14
-Nodes (20): BOOTSTRAP_COMPONENT_IDS, BOOTSTRAP_COMPONENTS, BootstrapComponentKind, BootstrapComponentLocations, BootstrapComponentSpec, BootstrapLocationInput, installedMarker(), isBootstrapComponentInstalled() (+12 more)
+Cohesion: 0.16
+Nodes (16): parseBootstrapComponentIds(), consumeInstallerOptions(), EMPTY_OPTIONS, INSTALLER_OPTIONS_FILENAME, normalizeDataDir(), parseInstallerOptions(), readInstallerOptions(), toKeyValueLines() (+8 more)
 
 ### Community 177 - "en/features.md"
-Cohesion: 0.12
-Nodes (15): Bilingual UI, Collaboration and versioning, Conref, DITA maps, DITAVAL projection, Document outline and structural reordering, Dual-mode editing, Keyspace (+7 more)
+Cohesion: 0.13
+Nodes (14): Collaboration and versioning, Conref, DITA maps, DITAVAL projection, Document outline and structural reordering, Dual-mode editing, Keyspace, Lossless round-trip and minimal diffs (+6 more)
 
-### Community 178 - "theme-preview.ts"
-Cohesion: 0.33
-Nodes (10): isHtmlThemeId(), escapeHtmlText(), serializeInlineJson(), headerMarkup(), HtmlThemePreviewError, readOptional(), renderHtmlThemePreview(), SAMPLE_SEARCH_ENTRIES (+2 more)
+### Community 178 - "Phase 15 规划与实施蓝图：PDF 发布样式主题与多套专业印刷排版模板"
+Cohesion: 0.11
+Nodes (17): 1.1 已确认设计决策（Design Tree 共识清单）, 1. 目标、痛点与设计树共识, 2. 首批内置 PDF 排版模板设计矩阵, 3.1 为什么用 `--customization.dir` + XML Catalog，而不是安装插件？, 3.2 导入链的两个承重点, 3.4 PDF2 结构钩子覆写清单（`shared/xsl-base.xsl`）, 3. 总体架构与发布定制流水线, 4.1 SQLite 数据表 (+9 more)
 
 ### Community 179 - "Design principles"
-Cohesion: 0.17
-Nodes (11): Bilingual by default, Design principles, Explicit boundaries, Locks, not CRDT, Next steps, Single sourcing, Standard XML first, Structured, not heavy (+3 more)
+Cohesion: 0.18
+Nodes (10): Design principles, Explicit boundaries, Locks, not CRDT, Next steps, Single sourcing, Standard XML first, Structured, not heavy, Translation is not a sidecar (+2 more)
 
 ### Community 180 - "Phase 16 补充方案：文件级审阅人指派（批量指派 / 筛选 / 草稿状态提示）"
-Cohesion: 0.08
-Nodes (27): truncate(), filterByReviewer(), ReviewerFilter, 10. 风险与边界, 11.2 前端（`@dita/web`）, 11.3 测试与回归, 11. 实现记录, 1.1 现状盘点（代码事实） (+19 more)
+Cohesion: 0.18
+Nodes (11): truncate(), 10. 风险与边界, 2. 核心设计决策（已确认）, 6. 国际化, 7. 测试计划, 8. 实施顺序, 9. 验收标准, API (+3 more)
 
 ### Community 182 - "en/translation.md"
 Cohesion: 0.22
 Nodes (8): Bilingual review, Check-in and publish, Explicit boundaries, Glossaries, Language families and pairing, Scan, then translate only what changed, The AI translation queue, Try it now
 
 ### Community 183 - "translation-review-and-strict.test.ts"
-Cohesion: 0.04
-Nodes (41): AiChatModel, ResolvedAiConfig, ResolvedReviewerConfig, AiApiKeySource, ADMIN, AiConfigResponse, App, AVAILABLE_FALSE (+33 more)
+Cohesion: 0.05
+Nodes (39): ADMIN, AiConfigResponse, App, AppOptions, AVAILABLE_FALSE, awaitJob(), boot(), cleanup (+31 more)
 
-### Community 184 - "translation-workflow.ts"
-Cohesion: 0.13
-Nodes (33): assetCapabilities(), BatchCapabilities, classifyWorkspaceScope(), computeScopeCounts(), computeScopePendingCounts(), computeStageCounts(), deriveRecommendedScenario(), docHint() (+25 more)
+### Community 184 - "glossary-routes.test.ts"
+Cohesion: 0.15
+Nodes (10): ADMIN, App, boot(), cleanups, createApp(), GlossaryLite, makeFixture(), TermLite (+2 more)
 
 ### Community 185 - "components.ts"
-Cohesion: 0.13
-Nodes (17): RunBootstrapOptions, BootstrapComponentId, InstallerOptions, BootstrapComponentState, BootstrapPhase, BootstrapStatus, DesktopBootstrapState, bridge (+9 more)
+Cohesion: 0.16
+Nodes (13): BootstrapComponentId, InstallerOptions, DesktopBootstrapState, DesktopDirInspection, bridge, ChangeDataDirInput, DataDirSwitchMode, DesktopPreferencesPatch (+5 more)
 
 ### Community 186 - "zh/translation.md"
 Cohesion: 0.22
 Nodes (8): AI 翻译队列, 从扫描到翻译：只处理真正变化的段落, 双语审校, 明确的边界, 术语库, 现在就想试, 签入与发布, 语言家族与配对关系
 
-### Community 187 - "en"
-Cohesion: 0.08
-Nodes (26): Accessibility & Inclusion, Brand Commitments, Capabilities and Constraints, Evidence on Hand, Operating Context, Platform, Positioning, Product (+18 more)
+### Community 187 - "Product"
+Cohesion: 0.17
+Nodes (11): Accessibility & Inclusion, Brand Commitments, Capabilities and Constraints, Evidence on Hand, Operating Context, Platform, Positioning, Product (+3 more)
 
 ### Community 188 - "fop-font-config.ts"
-Cohesion: 0.06
-Nodes (54): bestRecord(), decodeName(), decodeUtf16Be(), decodeUtf32Be(), extractFontFace(), FontByteReader, fontExtensionForVersion(), FontFaceInfo (+46 more)
+Cohesion: 0.05
+Nodes (70): 4.12 PDF Font Embedding (FOP 2.9 + Noto CJK), defaultNotoFontDir(), resolveNotoFontDir(), bestRecord(), decodeName(), decodeUtf16Be(), decodeUtf32Be(), extractFontFace() (+62 more)
 
 ### Community 189 - "ensure-electron.mjs"
 Cohesion: 0.26
 Nodes (11): DESKTOP_ROOT, __dirname, extractWithExtractZip(), extractWithNativeUnzip(), getArch(), getPlatformPath(), isHealthy(), log() (+3 more)
 
-### Community 190 - "phase17-map-checkout.test.tsx"
-Cohesion: 0.04
-Nodes (60): DelegateTopicButtonProps, EditorTabBarProps, IdentitySwitcherProps, InlineLockMenuProps, LockStatusBarProps, stateStyles, PublishDialogProps, ReadOnlyBannerProps (+52 more)
+### Community 190 - "map-target-status-ui.test.tsx"
+Cohesion: 0.20
+Nodes (12): PROFILING_BADGE_CLASSES, profilingBadgeClasses(), createMapTreeNodeRenderer(), MapNodeRowActions, NodeKindIcon(), TAG_PILL_STYLES, expectCopy(), fileSet (+4 more)
 
-### Community 191 - "KeyspaceResult"
-Cohesion: 0.06
-Nodes (48): WorkspaceDitavalSummary, BranchIndexState, SemanticContextResponse, buildReuseAttrValue(), ConrefAttrName, filterReusableElements(), KeyBoundTopic, listKeyBoundTopics() (+40 more)
-
-### Community 192 - ".getPublicConfig"
+### Community 191 - "ConrefReusePanel.tsx"
 Cohesion: 0.33
-Nodes (6): maskApiKey(), readAiEnvDefaults(), readEnvFloat(), readEnvInt(), AiConfigUpdateInput, AiPublicConfig
+Nodes (8): buildReuseAttrValue(), ConrefAttrName, filterReusableElements(), KeyBoundTopic, listKeyBoundTopics(), ConrefReusePanel(), MODES, IndexedTopicElement
 
-### Community 193 - "buildHelpSections"
-Cohesion: 0.31
-Nodes (11): buildAttributeRows(), buildElementRows(), buildHelpSections(), buildLinkItems(), buildQuickstartSteps(), buildTopicTypeRows(), requiredOn(), t() (+3 more)
+### Community 192 - "strict-problems-integration.test.tsx"
+Cohesion: 0.22
+Nodes (9): StrictValidationDialog(), StrictValidationDialogProps, mergeProblemDiagnostics(), ProblemDiagnosticSource, strictDiagnosticKey(), strictDiagnosticsToProblems(), PublishDiagnostic, runStrictValidation() (+1 more)
 
-### Community 194 - "TranslationScenarioBanner.tsx"
-Cohesion: 0.24
-Nodes (9): TranslationFileStateView, TranslationJobView, RecommendedScenario, ScenarioId, CONFIG_DRAFT_COPY, FOREIGN_DRAFT_COPY, SCENARIO_COPY, ScenarioCopy (+1 more)
+### Community 193 - "ai-config-and-model.test.ts"
+Cohesion: 0.15
+Nodes (7): AiChatModel, AiConfigTestResult, ADMIN, createApp(), createFixture(), tempDirs, WRITER
+
+### Community 194 - "materializeNewManual"
+Cohesion: 0.29
+Nodes (12): defaultAssetPlacements(), materializeIntoExistingManual(), materializeNewManual(), normalizePosix(), readAssetBytes(), resolveExistingManualAssetPlacements(), resolveFreePathForExistingManual(), resultAssets() (+4 more)
 
 ### Community 195 - "translate"
-Cohesion: 0.05
-Nodes (23): CalsColspecNodeView, CalsTableNodeView, createCommentChevronTag(), createDitaNodeViews(), CreateDitaNodeViewsOptions, DitaCodeblockNodeView, DitaNoteNodeView, DitaPrologNodeView (+15 more)
+Cohesion: 0.03
+Nodes (44): updateNodeRawAttr(), CalsColspecNodeView, CalsTableNodeView, createCommentChevronTag(), createDitaNodeViews(), DitaCodeblockNodeView, DitaImageNodeView, DitaNoteNodeView (+36 more)
 
-### Community 196 - "ditaval.ts"
-Cohesion: 0.18
-Nodes (17): ConditionGroup, createDitavalTemplate(), DITA_PROFILING_ATTRS, DitavalAction, DitavalFlagEndpoint, DitavalFlagStyle, DitavalPropRule, evaluateElementConditions() (+9 more)
+### Community 196 - "ref_node_url"
+Cohesion: 0.17
+Nodes (7): DESKTOP_ROOT, __dirname, DIST_DIR, esmCreateRequireBanner, collectFiles(), SKIPPED_FILES, SRC_DIR
 
 ### Community 197 - "ingest-api.ts"
 Cohesion: 0.05
-Nodes (95): DraftTopicInput, IngestJobView, IngestMarkdownView, DocumentIngestDialog(), DocumentIngestDialogProps, messageOf(), countTopics(), EDITABLE_TYPES (+87 more)
+Nodes (74): DocumentIngestDialog(), DocumentIngestDialogProps, messageOf(), countTopics(), EDITABLE_TYPES, flatten(), IngestPlanReviewStep(), patchTopic() (+66 more)
 
 ### Community 198 - "parsers/assets.ts"
 Cohesion: 0.13
-Nodes (23): ASSET_SCHEME, assetIdFor(), copyReferencedImages(), CopyReferencedImagesOptions, CopyReferencedImagesResult, EXCLUDED_DIR_NAMES, fileExists(), highestAssetIndex() (+15 more)
+Nodes (27): ASSET_SCHEME, assetIdFor(), copyReferencedImages(), CopyReferencedImagesOptions, CopyReferencedImagesResult, EXCLUDED_DIR_NAMES, fileExists(), highestAssetIndex() (+19 more)
 
 ### Community 199 - "outline-model.ts"
-Cohesion: 0.07
-Nodes (41): collectElementEntries(), countEntriesBefore(), evaluateOutlineDrop(), gapPosForElementIndex(), introducedSequenceViolation(), isOutlineContainer(), mapIssueCodeToReason(), OutlineElementEntry (+33 more)
+Cohesion: 0.05
+Nodes (73): CategoryIcon(), collectExpandableIds(), DocumentOutlinePanel(), DocumentOutlinePanelProps, flattenVisibleRows(), OutlineRow, collectElementEntries(), countEntriesBefore() (+65 more)
 
 ### Community 200 - "DocsLayout.astro"
-Cohesion: 0.12
-Nodes (14): Capability, DocSlug, Locale, dict, groups, index, jsonLd, links (+6 more)
+Cohesion: 0.20
+Nodes (9): dict, groups, index, jsonLd, links, path, Props, sections (+1 more)
 
-### Community 201 - "createMapTemplate"
-Cohesion: 0.08
-Nodes (26): buildScaleDitaProject(), interpolate(), formatMessage(), createMapTemplate(), CreateMapTemplateOptions, escapeText(), sanitizeId(), 10. 全栈中英双语界面（Phase 8） (+18 more)
+### Community 201 - "UiLocale"
+Cohesion: 0.07
+Nodes (31): buildTemplateContent(), buildScaleDitaProject(), tempDirs, FilterGroupedAttributesOptions, BuildContext, BuildDocumentOutlineOptions, interpolate(), LocaleState (+23 more)
 
 ### Community 202 - "快速开始"
 Cohesion: 0.08
-Nodes (23): quoteWinCmdArg(), resolveDitaSpawn(), [1.3.0] — 2026-11-24, Added, Fixed, DITAEditor, Develop, build, and test, 仓库目录结构 (+15 more)
+Nodes (24): 11. 手册工作台与 Topic 委派（Phase 10）, 12. 文档智能导入与工具化 DITA-OT 修复 Agent（Phase 14）, 13. 成对翻译与双语审校（Phase 16）, 1. 100% 无损 XML 往返内核（`@dita/core`）, 3. 文档大纲视图与结构重排（v1.5.0）, 4. 可视化 DITA Map 树与多文件工作台, 6. 本地工作区、增量语义索引与资产后端（`@dita/api`）, DITAEditor (+16 more)
 
 ### Community 203 - "Model each Manual as an independent workspace and Git repository"
 Cohesion: 0.67
@@ -1100,12 +1118,12 @@ Cohesion: 0.22
 Nodes (8): Authoritative references, Common block elements, Common inline elements, Frequent mistakes, Maps, topicref and keys, Ordered content models, Reuse and specialization, The four topic types
 
 ### Community 205 - "help-sections.ts"
-Cohesion: 0.06
-Nodes (35): BLOCK_ELEMENTS, blockTexts(), buildOrderedContainerRows(), COMMON_ATTRIBUTES, filterBlock(), filterHelpSections(), formatSlot(), HELP_SHOTS (+27 more)
+Cohesion: 0.04
+Nodes (87): BLOCK_ELEMENTS, blockTexts(), buildElementRows(), buildHelpSections(), buildLinkItems(), buildOrderedContainerRows(), buildQuickstartSteps(), buildTopicTypeRows() (+79 more)
 
 ### Community 206 - "bilingual-review-redesign.test.tsx"
-Cohesion: 0.11
-Nodes (35): attributesLabel(), escapeRegExp(), openTagLabel(), renderChildren(), renderElement(), renderNode(), renderText(), SEMANTIC_TAGS (+27 more)
+Cohesion: 0.12
+Nodes (34): attributesLabel(), escapeRegExp(), openTagLabel(), renderChildren(), renderElement(), renderNode(), renderText(), SEMANTIC_TAGS (+26 more)
 
 ### Community 207 - "en/dita-spec.md"
 Cohesion: 0.17
@@ -1113,31 +1131,31 @@ Nodes (11): flag(), DITAVAL conditional processing, DITAVAL 条件处理, Map、
 
 ### Community 208 - "前端 DITA 1.3 结构化写作合规实施说明"
 Cohesion: 0.09
-Nodes (27): Common attributes, 常用属性, 10. 相关测试, 1. 设计目标与三条硬约束, 2. 总体链路, 3.1 成员表：父子能不能放, 3. ① 规则数据层, 3.2 顺序表：必须排第几、能出现几次 (+19 more)
+Nodes (25): Common attributes, 常用属性, 10. 相关测试, 1. 设计目标与三条硬约束, 2. 总体链路, 3.1 成员表：父子能不能放, 3. ① 规则数据层, 3.2 顺序表：必须排第几、能出现几次 (+17 more)
 
 ### Community 209 - "DITAEditor 内置演示手册"
 Cohesion: 0.29
 Nodes (6): DITAEditor 内置演示手册, 修改约定, 关于这个目录的 Git 仓库, 内容地图, 如何使用, 这份手册演示了什么
 
 ### Community 210 - "dita-ot-validator.ts"
-Cohesion: 0.10
-Nodes (28): BOOKMAP_EXTENSIONS, describeError(), escapeXmlAttribute(), extensionOf(), isBookmap(), isDitaOtValidatable(), isTopicPath(), itemReport() (+20 more)
+Cohesion: 0.11
+Nodes (25): BOOKMAP_EXTENSIONS, describeError(), escapeXmlAttribute(), extensionOf(), isBookmap(), isDitaOtValidatable(), isTopicPath(), itemReport() (+17 more)
 
 ### Community 211 - "pdf-customization.ts"
+Cohesion: 0.08
+Nodes (45): 4.13 PDF Publish Themes (`Phase 15`), assertWellFormed(), fileUri(), FONT_MAPPINGS_RELATIVE, LogoResolution, PdfCustomizationResult, preparePdfCustomizationDir(), renderCatalog() (+37 more)
+
+### Community 212 - "stage.mjs"
+Cohesion: 0.17
+Nodes (10): apiPkg, DESKTOP_ROOT, desktopPkg, __dirname, REPO_ROOT, requiredPaths, STAGE_DIR, stagePkg (+2 more)
+
+### Community 213 - "BilingualReviewPage.tsx"
 Cohesion: 0.10
-Nodes (37): 4.13 PDF Publish Themes (`Phase 15`), assertWellFormed(), fileUri(), FONT_MAPPINGS_RELATIVE, LogoResolution, PdfCustomizationResult, preparePdfCustomizationDir(), renderCatalog() (+29 more)
-
-### Community 212 - "latest.ts"
-Cohesion: 0.32
-Nodes (7): GithubAssetJson, GithubAssetRequest, GithubReleaseJson, readAsset(), readSize(), ResolvedGithubAsset, resolveLatestGithubAsset()
-
-### Community 213 - "topic-authoring-guide.test.ts"
-Cohesion: 0.25
-Nodes (6): TOPIC_AUTHORING_GUIDES, TopicGuideType, en, zhCN, enKeys, zhKeys
+Nodes (38): RefineTranslationSegmentResult, TranslationAiReviewReport, TranslationDitaOtItemReport, TranslationGlossaryHitView, TranslationItemStatus, TranslationLockInfo, TranslationReviewSiblingView, BilingualReviewPage() (+30 more)
 
 ### Community 214 - "设计原则"
-Cohesion: 0.17
-Nodes (11): 下一步, 为谁而写, 单一信息源, 双语是一等公民, 并发靠锁，不靠 CRDT, 明确的边界, 标准 XML 优先, 盒子里有什么 (+3 more)
+Cohesion: 0.18
+Nodes (10): 下一步, 为谁而写, 单一信息源, 并发靠锁，不靠 CRDT, 明确的边界, 标准 XML 优先, 盒子里有什么, 结构化，但不笨重 (+2 more)
 
 ### Community 215 - "3. 核心模块与接口契约"
 Cohesion: 0.17
@@ -1147,41 +1165,41 @@ Nodes (12): 1.2 已落地的 3 项默认策略, 1. 目标、定位与核心架�
 Cohesion: 0.18
 Nodes (11): 1. 目标与已确认架构决策, 2. 系统架构与路由策略, 3.2 SQLite 数据模型（`apps/api/src/db/{schema,client}.ts`）, 3. 核心模块与接口契约, 4. 分阶段实施切片与验收矩阵, 5.1 一键启动（推荐：DITAEditor + Docling sidecar）, 5.2 精简单容器（不启用 MarkItDown）, 5.3 验收命令 (+3 more)
 
-### Community 217 - "seedTranslatedPair"
+### Community 217 - "AiDiffDialog.tsx"
 Cohesion: 0.25
-Nodes (8): commitAll(), createLink(), createSourceManual(), git(), markSynced(), porcelain(), rootMap(), seedTranslatedPair()
+Nodes (7): AiProposal, AiDiffDialogProps, diffTheme, DiffViewer(), DiffViewerProps, displayRevisionLabel(), AiApplyMode
 
-### Community 218 - "vite.config.ts"
-Cohesion: 0.25
-Nodes (3): @vitejs/plugin-react@^4.3.4, appVersion, @vitejs/plugin-react
+### Community 218 - "staleIdenticalDraft"
+Cohesion: 0.22
+Nodes (10): commitAll(), createLink(), createSourceManual(), git(), porcelain(), rootMap(), runJob(), sleep() (+2 more)
 
 ### Community 219 - "AddTargetLanguageDialog.tsx"
-Cohesion: 0.33
-Nodes (10): fetchManuals(), AddTargetLanguageDialog(), AddTargetLanguageDialogProps, languageLabel(), pickAvailableTargetLang(), PREFERRED_LANGUAGES, RTL_LANGUAGES, suggestTargetLang() (+2 more)
+Cohesion: 0.42
+Nodes (8): fetchManuals(), AddTargetLanguageDialog(), languageLabel(), pickAvailableTargetLang(), PREFERRED_LANGUAGES, RTL_LANGUAGES, suggestTargetLang(), TARGET_LANGUAGES
 
 ### Community 220 - "Language"
 Cohesion: 0.40
 Nodes (4): Authoring & Content, DITAEditor, Language, Workbench & Collaboration
 
 ### Community 221 - "semantic-engine.ts"
-Cohesion: 0.06
-Nodes (53): DiagnosticsCacheEntry, buildSemanticIndex(), makeOverlay(), 3.2 `User Overlay` 读写与语义索引叠加, extractProfilingValuesFromDocument(), UiLocale, coreT(), IMAGE_EXTENSIONS (+45 more)
+Cohesion: 0.04
+Nodes (86): DiagnosticsCacheEntry, makeOverlay(), 5.2 源码模式：CodeMirror Linter, 5.1 `@dita/core` 单元测试, ConditionGroup, createDitavalTemplate(), DITA_PROFILING_ATTRS, DitavalAction (+78 more)
 
-### Community 222 - "phase8-i18n.test.ts"
-Cohesion: 0.29
-Nodes (5): createApp(), SAMPLE_ROOT, tempDirs, WRITER_A, WRITER_B
+### Community 222 - "checkin-validation.test.ts"
+Cohesion: 0.09
+Nodes (9): ADMIN, App, createApp(), Fixture, git(), head(), SAMPLE_ROOT, tempDirs (+1 more)
 
-### Community 223 - "3. SQLite 数据模型与迁移设计"
-Cohesion: 0.50
-Nodes (4): 3.1 `manuals` 表, 3.2 `topic_assignments` 表, 3.3 现有工作区平滑迁移策略（首次启动自动导入）, 3. SQLite 数据模型与迁移设计
+### Community 223 - "RichInlineSegmentEditor.tsx"
+Cohesion: 0.18
+Nodes (12): MessageParams, EditorMode, InlineRefChipView, inlineSliceFromXml(), innerXmlFromDoc(), __reviewEditorInternals, RichInlineSegmentEditor(), RichInlineSegmentEditorProps (+4 more)
 
 ### Community 224 - "帮助中心与 DITA 规范文档"
-Cohesion: 0.20
-Nodes (10): 3.1 入口, 3.2 交互与无障碍, 3.4 外链与离线降级, 一、问题与目标, 三、应用内帮助中心, 二、已确认的八个决策, 五、验收, 六、明确不做 (+2 more)
+Cohesion: 0.22
+Nodes (9): 3.1 入口, 3.2 交互与无障碍, 3.4 外链与离线降级, 一、问题与目标, 三、应用内帮助中心, 二、已确认的八个决策, 五、验收, 四、文档站扩展（`@dita/site`） (+1 more)
 
 ### Community 225 - "4. Non-Negotiable Engineering Invariants"
 Cohesion: 0.12
-Nodes (15): 1. Project Overview, 2. Repository Layout, 4.11 Document Ingest & Tool-Using DITA-OT Repair Agent (`Phase 14`), 4.1 Lossless XML Round-Trip & Minimal Git Diff, 4.2 ProseMirror Schema Rules (`@dita/core`), 4.3 Source ↔ Visual Transition Safety, 4.4 OASIS CALS Table Fidelity, 4.5 Isomorphic `@dita/core` & Runtime Gotchas (+7 more)
+Nodes (16): 1. Project Overview, 2. Repository Layout, 3. Build, Typecheck & Test Commands, 4.11 Document Ingest & Tool-Using DITA-OT Repair Agent (`Phase 14`), 4.1 Lossless XML Round-Trip & Minimal Git Diff, 4.2 ProseMirror Schema Rules (`@dita/core`), 4.3 Source ↔ Visual Transition Safety, 4.4 OASIS CALS Table Fidelity (+8 more)
 
 ### Community 226 - "download.ts"
 Cohesion: 0.31
@@ -1191,9 +1209,9 @@ Nodes (6): discardPartialFile(), downloadFile(), DownloadFileOptions, DownloadFi
 Cohesion: 0.18
 Nodes (11): 1. 背景与目标, 2. 已确认的核心架构决策, 3.1 端到端数据流, 3.2 条目状态机演进, 3. 系统总体架构与状态机, 4.4 前端工作台、AI 设置与双语审校 UI（`apps/web/src/`）, 4. 模块改造与接口设计, 5.1 自动化测试 (+3 more)
 
-### Community 228 - "DocumentOutlinePanel.tsx"
-Cohesion: 0.52
-Nodes (6): CategoryIcon(), collectExpandableIds(), DocumentOutlinePanel(), flattenVisibleRows(), collectOutlineAncestorIds(), filterOutlineTree()
+### Community 228 - "CreateReusableSnippetDialog.tsx"
+Cohesion: 0.11
+Nodes (23): CreateReusableSnippetDialog(), CreateReusableSnippetDialogProps, DEFAULT_WAREHOUSE_PATH, isWarehousePath(), resolveWarehouseTargetValue(), ReuseSnippetExtractAction, ReuseSnippetExtractSource, ReuseSnippetMode (+15 more)
 
 ### Community 229 - "3.1 后端 Git 与覆盖层安全（`@dita/api`）"
 Cohesion: 0.18
@@ -1203,49 +1221,73 @@ Nodes (11): 3.1 后端 Git 与覆盖层安全（`@dita/api`）, 3.2 前端 API �
 Cohesion: 0.25
 Nodes (8): 1. 背景与痛点分析, 2. 核心设计目标（已对齐）, 3. 架构与模块拆分, 4.1 后端 API (`@dita/api`), 4.2 前端接口、词典与样式 (`@dita/web`), 4. 分层改动明细, 5. 验证计划, Phase 16 补充方案：双语审校界面（Bilingual Review Workbench）UI 全面重构
 
-### Community 231 - "TranslationPipelineBar.tsx"
-Cohesion: 0.43
-Nodes (6): FileStage, PipelineStage, StageCounts, StageMeta, STAGES, TranslationPipelineBarProps
+### Community 231 - "scripts"
+Cohesion: 0.20
+Nodes (10): scripts, build, dev, dist, dist:mac, dist:win, postinstall, stage (+2 more)
 
-### Community 232 - "compare.ts"
+### Community 232 - "QuickStartTabs.tsx"
+Cohesion: 0.24
+Nodes (6): Props, Props, Props, QuickStartTabs(), QUICK_START_TABS, SiteDictionary
+
+### Community 233 - "phase4-git-locks.test.ts"
+Cohesion: 0.25
+Nodes (6): ADMIN, SAMPLE_ROOT, tempDirs, VIEWER, WRITER_A, WRITER_B
+
+### Community 234 - "Keep branch worktrees clean at HEAD and isolate uncommitted edits in a per-user Draft Overlay"
+Cohesion: 0.67
+Nodes (3): Consequences, Considered Options, Keep branch worktrees clean at HEAD and isolate uncommitted edits in a per-user Draft Overlay
+
+### Community 235 - "map-edit-lock-guard.test.ts"
+Cohesion: 0.32
+Nodes (7): installServer(), makeBuffer(), makeLock(), OTHER_WRITER, seedWorkspace(), ServerOptions, WRITER
+
+### Community 236 - "DocsIndex.astro"
+Cohesion: 0.13
+Nodes (9): bySlug, dict, groups, Props, collections, docs, Locale, { slug } (+1 more)
+
+### Community 237 - "ai-context.ts"
+Cohesion: 0.43
+Nodes (6): AiContextInput, buildAiContext(), EMPTY_AI_CONTEXT, keyDefinitionLine(), topicIndexLine(), truncateWithNotice()
+
+### Community 238 - "web/test/phase15-pdf-themes.test.ts"
+Cohesion: 0.14
+Nodes (11): PDF_PAGE_RATIO, COMPACT, EDITORIAL, HTML_TECH, HTML_VANILLA, htmlSelectorProps(), makeDescriptor(), pdfSelectorProps() (+3 more)
+
+### Community 239 - "zh/authoring-guide.md"
+Cohesion: 0.12
+Nodes (15): 一条完整链路, 三种编辑模式, 交叉引用、key 与 Map, 元素与表格, 协作与版本模型, 发布, 复用：conref 与 conkeyref, 大纲与导航 (+7 more)
+
+### Community 241 - "phase8-i18n.test.ts"
+Cohesion: 0.29
+Nodes (5): createApp(), SAMPLE_ROOT, tempDirs, WRITER_A, WRITER_B
+
+### Community 242 - "en"
+Cohesion: 0.15
+Nodes (17): Bilingual UI, Bilingual by default, 中英双语界面, 双语是一等公民, en(), zh(), 3) 服务端双语文案（`apps/api/src/i18n/messages.ts`）, 4.2 `@dita/api` (+9 more)
+
+### Community 243 - "Getting started"
+Cohesion: 0.08
+Nodes (25): 11. Manual workbench and topic assignment (Phase 10), 12. Document ingest and tool-using DITA-OT repair agent (Phase 14), 13. Paired translation and bilingual review (Phase 16), 1. 100% lossless XML round-trip kernel (`@dita/core`), 3. Document outline view and structural reordering (v1.5.0), 4. Visual DITA Map tree and multi-file workbench, 6. Local workspace, incremental semantic index, and asset backend (`@dita/api`), 8. Authoritative DITA-OT 4.x validation and themed publishing (Phase 5 / Phase 12) (+17 more)
+
+### Community 244 - "apiUrl"
+Cohesion: 0.05
+Nodes (41): ActiveScope, activeScope, clearActiveScope(), setActiveScope(), CURRENT_USER_STORAGE_KEY, setCurrentUserId(), ApiHttpError, cancelAllPendingRefreshes() (+33 more)
+
+### Community 245 - "Phase 6 实施文档：DeepSeek AI 辅助文档编写、标签优化与错误处理"
+Cohesion: 0.11
+Nodes (22): 4.7 AI Assistance (`Phase 6`), AiDiffDialog(), InspectorTab, 1.1 已确认设计边界（Non-Negotiables & Non-Goals）, 1. 目标与边界, 2. 端到端架构与数据流, 3.1 Drizzle 表结构（`apps/api/src/db/schema.ts`）, 3.2 配置优先级与密钥安全 (+14 more)
+
+### Community 246 - "compare.ts"
 Cohesion: 0.53
 Nodes (5): compareElements(), compareParsedXmlDocuments(), normalizeChildren(), NormalizedChild, XmlDiffEntry
 
-### Community 233 - "GET"
-Cohesion: 0.10
-Nodes (22): 4.10 Versioning: Clean Baseline + Personal Draft Overlay (`Phase 13`), slugifyBranch(), worktreeLeafName(), GET(), Fixed, 1.1 目标架构：Git 干净基线 + 个人草稿叠加层, 1.2 三层视图定义, 1.3 五条工程不变量 (+14 more)
+### Community 247 - "conref-reuse-panel-ui.test.tsx"
+Cohesion: 0.29
+Nodes (7): keyspace(), NOOP_PROPS, renderPanel(), reusableNote(), topicIndices(), 2.1 与既有模块/ADR 的关键协同规则, 2. 四大核心操作的对象边界
 
-### Community 234 - "Keep branch worktrees clean at HEAD and isolate uncommitted edits in a per-user Draft Overlay"
-Cohesion: 0.27
-Nodes (6): Consequences, Considered Options, Keep branch worktrees clean at HEAD and isolate uncommitted edits in a per-user Draft Overlay, Consequences, Considered Options, Model multi-language manuals as paired independent manuals linked in SQLite
-
-### Community 235 - "GitHub Pages 免费部署指南（官网 + 离线三栏工作台）"
-Cohesion: 0.50
-Nodes (4): GitHub Pages 免费部署指南（官网 + 离线三栏工作台）, 一、部署后的访问路径与能力边界, 三、技术细节（自动适配）, 二、一键启用步骤（约 2 分钟）
-
-### Community 236 - "sqliteRows"
-Cohesion: 0.67
-Nodes (3): fileStateRow(), jobOptions(), sqliteRows()
-
-### Community 238 - "web/test/phase15-pdf-themes.test.ts"
-Cohesion: 0.10
-Nodes (26): applyPdfThemeSelection(), clampText(), defaultPdfThemeDraft(), normalizePdfAccentColor(), normalizePdfThemeDraft(), oneOf(), PDF_PAGE_RATIO, pdfThemeDraftFromProfile() (+18 more)
-
-### Community 241 - "DITAEditor — Web DITA 1.3 Workbench (Live Demo)"
-Cohesion: 0.50
-Nodes (3): DITAEditor — Web DITA 1.3 Workbench (Live Demo), Public Demo Notes / 公共演示说明, What You Can Try Here / 可体验的核心能力
-
-### Community 243 - "Getting started"
-Cohesion: 0.12
-Nodes (16): Architecture and technology stack, Backend environment variables (`@dita/api`), DITAEditor, Getting started, Host DITA-OT setup, License, Option 1: Single-container Docker (recommended, zero setup), Option 2: Local source with host DITA-OT (+8 more)
-
-### Community 244 - "apiUrl"
-Cohesion: 0.08
-Nodes (29): ActiveScope, activeScope, clearActiveScope(), setActiveScope(), setCurrentUserId(), callsTo(), currentMock(), FILE_CONTENT (+21 more)
-
-### Community 247 - "com.ditaeditor.pdf-cjk"
-Cohesion: 0.40
-Nodes (4): com.ditaeditor.pdf-cjk, Environment, Runtime prerequisites, The fallback table
+### Community 248 - "Phase 13 规划与实施蓝图：Git 干净基线 + 个人草稿叠加层（版本管理重构与合并闭环）"
+Cohesion: 0.14
+Nodes (14): ① `working_drafts`（新增）, ② `publish_jobs`（幂等 `ALTER TABLE` 增量迁移）, 3.1 SQLite 数据模型, 3.3 锁规则收口与签入原子闭环, 3.4 桌面端 / 外部编辑器改盘兼容, ③ `version_audit_logs`（新增）, 3. 核心底层机制设计, ④ `manuals`（增量迁移，Stage 3 保护分支配置） (+6 more)
 
 ### Community 249 - "commitWithModifyAndDelete"
 Cohesion: 0.60
@@ -1255,41 +1297,109 @@ Nodes (5): baselinePath(), commitWithModifyAndDelete(), readBaseline(), withTitl
 Cohesion: 0.40
 Nodes (5): commitOnDisk(), git(), hasRevertHead(), headRevision(), porcelain()
 
+### Community 251 - "5. Web 层"
+Cohesion: 0.40
+Nodes (5): 5.1 API 客户端（`apps/web/src/services/translation-api.ts`）, 5.2 Store（`apps/web/src/store/translation-store.ts`）, 5.3 文件列表页（`TranslationFilesTab.tsx`）, 5.4 双语审阅页（`ReviewHeader.tsx` + `BilingualReviewPage.tsx`）, 5. Web 层
+
+### Community 252 - "6. 手册导出设计"
+Cohesion: 0.40
+Nodes (5): 6.1 语言家族解析, 6.2 压缩包结构, 6.3 基线语义与文件过滤, 6.4 临时目录与流式响应, 6. 手册导出设计
+
+### Community 253 - "applyDraft"
+Cohesion: 0.50
+Nodes (4): applyDraft(), 1.1 现状盘点（代码事实）, 1.2 草稿与状态保存现状, 1. 背景与现状
+
 ### Community 254 - "Store Topic Assignments in SQLite as soft guidance decoupled from XML and locks"
 Cohesion: 0.67
 Nodes (3): Consequences, Considered Options, Store Topic Assignments in SQLite as soft guidance decoupled from XML and locks
 
-### Community 256 - "BilingualReviewPage.tsx"
-Cohesion: 0.07
-Nodes (55): TagDisplayMode, TagModeSwitch(), TagModeSwitchProps, ApplyTranslationDraftResult, RefineTranslationSegmentResult, TranslationAiReviewCategory, TranslationAiReviewReport, TranslationDitaOtItemReport (+47 more)
+### Community 255 - "use-conref-row-drag.ts"
+Cohesion: 0.39
+Nodes (7): ConrefDragGhost, ConrefRowDragApi, ConrefRowDragOptions, editorAt(), useConrefRowDrag(), ConrefDragPayload, writeConrefDragData()
 
-### Community 258 - "5. 测试与验收"
+### Community 256 - "BilingualReviewPage.tsx"
+Cohesion: 0.13
+Nodes (20): persistTagDisplayMode(), TagDisplayMode, TagModeSwitch(), TagModeSwitchProps, DitaInlineRendererProps, ReviewViewMode, SegmentFilter, FILTERS (+12 more)
+
+### Community 257 - "PDF theme assets (Phase 15)"
+Cohesion: 0.25
+Nodes (7): Adding a theme, Constraints, Import chain, Package layout, PDF theme assets (Phase 15), Tokens, What cannot be overridden
+
+### Community 258 - "[1.8.0] — 2026-11-28"
 Cohesion: 0.50
-Nodes (4): 5.1 新增, 5.2 需要更新的既有断言, 5.3 验收命令, 5. 测试与验收
+Nodes (4): [1.8.0] — 2026-11-28, Added, Changed, Fixed
+
+### Community 259 - "zip-store.ts"
+Cohesion: 0.48
+Nodes (6): crc32(), CRC_TABLE, createZipFromDirectory(), dosDateTime(), listFiles(), writeBuffer()
+
+### Community 260 - "DITAEditor — Web DITA 1.3 Workbench (Live Demo)"
+Cohesion: 0.50
+Nodes (3): DITAEditor — Web DITA 1.3 Workbench (Live Demo), Public Demo Notes / 公共演示说明, What You Can Try Here / 可体验的核心能力
+
+### Community 261 - "GitHub Pages 免费部署指南（官网 + 离线三栏工作台）"
+Cohesion: 0.50
+Nodes (4): GitHub Pages 免费部署指南（官网 + 离线三栏工作台）, 一、部署后的访问路径与能力边界, 三、技术细节（自动适配）, 二、一键启用步骤（约 2 分钟）
+
+### Community 262 - "签入前置校验门禁与 AI 修复「检出—草稿—提交」闭环方案与测试案例"
+Cohesion: 0.13
+Nodes (16): checkoutFile(), 1) AI 诊断扩窗接入（`apps/web/src/ai/ai-target.ts`）, 2. 已确认的核心产品策略与架构不变量, 3.1 完整交互流程图, 3.2 角色与锁状态行为矩阵, 3.3 异常与边缘恢复策略, 3. 正确场景设计与状态流转, 3) 顺带修复语义索引对 `generalTask.dtd` 的任务模型感知 (+8 more)
+
+### Community 263 - "[0.5.0] — 2026-11-21"
+Cohesion: 0.40
+Nodes (5): [0.5.0] — 2026-11-21, Added, Changed, Known limitations, Removed
 
 ### Community 264 - "phase12-publish-themes.test.ts"
-Cohesion: 0.08
-Nodes (19): resetDitaRuntimeCache(), ADMIN, createApp(), EN, Fixture, JobJson, SAMPLE_ROOT, tempDirs (+11 more)
+Cohesion: 0.07
+Nodes (22): resetDitaRuntimeCache(), ADMIN, createApp(), EN, Fixture, JobJson, SAMPLE_ROOT, tempDirs (+14 more)
+
+### Community 265 - "内容复用工作流：复用仓库、片段创建与全入口交互设计"
+Cohesion: 0.50
+Nodes (4): 1. 背景与设计目标, 2. 完整用户工作流与入口矩阵, 3. 分层架构与关键不变量, 内容复用工作流：复用仓库、片段创建与全入口交互设计
+
+### Community 266 - "3. SQLite 数据模型与迁移设计"
+Cohesion: 0.50
+Nodes (4): 3.1 `manuals` 表, 3.2 `topic_assignments` 表, 3.3 现有工作区平滑迁移策略（首次启动自动导入）, 3. SQLite 数据模型与迁移设计
+
+### Community 267 - "Scope backend workspace and semantic index per request by Manual ID and branch"
+Cohesion: 0.67
+Nodes (3): Consequences, Considered Options, Scope backend workspace and semantic index per request by Manual ID and branch
+
+### Community 268 - "Model multi-language manuals as paired independent manuals linked in SQLite"
+Cohesion: 0.67
+Nodes (3): Consequences, Considered Options, Model multi-language manuals as paired independent manuals linked in SQLite
+
+### Community 269 - "3. 数据层"
+Cohesion: 0.50
+Nodes (4): 3.1 `apps/api/src/db/schema.ts`, 3.2 `apps/api/src/db/client.ts`, 3.3 `apps/api/src/modules/translation/types.ts`, 3. 数据层
+
+### Community 270 - "boot"
+Cohesion: 0.67
+Nodes (3): boot(), createApp(), makeFixture()
+
+### Community 271 - "[1.11.0] — 2026-11-29"
+Cohesion: 0.67
+Nodes (3): [1.11.0] — 2026-11-29, Added, Verification
 
 ## Knowledge Gaps
 - **17 isolated node(s):** `ADR-0003`, `ADR-0002`, `RFC-5987`, `../../tsconfig.base.json`, `../../tsconfig.base.json` (+12 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2773 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2783 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **8 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `checkXmlWellFormed()` connect `checkXmlWellFormed` to `git-store.ts`, `validator-repair-agent.ts`, `zh/features.md`, `MessageKey`, `translation-qa.ts`, `translation/index.ts`, `xmlToPmDoc`, `en/authoring-guide.md`, `useI18n`, `DraftService`, `e2e-ai-live.mts`, `helpers.ts`, `IdentityUser`, `en/features.md`, `fop-font-config.ts`, `ai-translator.ts`, `KeyspaceResult`, `en/architecture.md`, `zh/architecture.md`, `ai-output-parser.ts`, `workspace-api.ts`, `前端 DITA 1.3 结构化写作合规实施说明`, `pdf-customization.ts`, `translation-links-sync.test.ts`, `Changelog`, `semantic-engine.ts`, `.scanWorkspace`, `4. Non-Negotiable Engineering Invariants`, `glossary-codec.ts`, `publish-service.ts`, `HttpError`, `parseXml`, `segment-extractor.ts`, `workspace-fs.ts`?**
-  _High betweenness centrality (0.035) - this node is a cross-community bridge._
+- **Why does `checkXmlWellFormed()` connect `semantic-engine.ts` to `git-store.ts`, `PDF theme assets (Phase 15)`, `[0.5.0] — 2026-11-21`, `validator-repair-agent.ts`, `zh/features.md`, `translation-qa.ts`, `dita-rules.ts`, `en/authoring-guide.md`, `useI18n`, `workspace-api.ts`, `e2e-ai-live.mts`, `translation/index.ts`, `review-apply-service.ts`, `en/features.md`, `normalizePosixPath`, `ai-translator.ts`, `fop-font-config.ts`, `en/architecture.md`, `fragment-splice.ts`, `zh/architecture.md`, `workspace-api.ts`, `前端 DITA 1.3 结构化写作合规实施说明`, `pdf-customization.ts`, `translation-links-sync.test.ts`, `Changelog`, `4. Non-Negotiable Engineering Invariants`, `glossary-codec.ts`, `PublishService`, `MergeService`, `zh/authoring-guide.md`, `ai-workbench.test.ts`, `parseXml`, `segment-extractor.ts`, `WorkspaceManager`?**
+  _High betweenness centrality (0.040) - this node is a cross-community bridge._
 - **Are the 2 inferred relationships involving `httpError()` (e.g. with `Added` and `5. REST API 契约设计`) actually correct?**
   _`httpError()` has 2 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `ADR-0003`, `ADR-0002`, `RFC-5987` to the rest of the system?**
   _17 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `translation-api.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.06040152301834545 - nodes in this community are weakly interconnected._
-- **Why does `lucide-react` connect `useI18n` to `BilingualReviewPage.tsx`, `git-store.ts`, `translation-api.ts`, `ref_react`, `PublishDialog.tsx`, `html-theme-model.ts`, `manuals-api.ts`, `key-management-integration.test.tsx`, `MessageKey`, `TranslationFilesTab.tsx`, `SideBySideView.tsx`, `version-and-updates.test.tsx`, `web/test/phase15-pdf-themes.test.ts`, `warehouse.ts`, `VisualEditor.tsx`, `TopicAuthoringGuide.tsx`, `web/package.json`, `phase17-map-checkout.test.tsx`, `KeyspaceResult`, `checkin-validation-ui.test.tsx`, `TranslationScenarioBanner.tsx`, `ingest-api.ts`, `help-sections.ts`, `dita-core/src/index.ts`, `AddTargetLanguageDialog.tsx`, `DocumentOutlinePanel.tsx`, `web/test/phase15-pdf-themes.test.ts`, `TranslationLinkView`, `index.tsx`?**
-  _High betweenness centrality (0.032) - this node is a cross-community bridge._
+  _Cohesion score 0.05644546147978642 - nodes in this community are weakly interconnected._
+- **Why does `createServer()` connect `api/src/index.ts` to `phase12-publish-themes.test.ts`, `boot`, `phase13-overlay-versioning.test.ts`, `WorkbenchHubPage.tsx`, `parser-settings-service.ts`, `publish/routes.ts`, `phase6-ai-api.test.ts`, `manual-lifecycle.test.ts`, `glossary-service.ts`, `link-service.ts`, `DraftService`, `review-apply-service.ts`, `ingest-routes.test.ts`, `translation-queue-ai.test.ts`, `normalizePosixPath`, `glossary-routes.test.ts`, `queue-service.ts`, `translation-review-and-strict.test.ts`, `GitManager`, `ai-translator.ts`, `updater.ts`, `ai-config-and-model.test.ts`, `UiLocale`, `publish-profiles.ts`, `dita-ot-validator.ts`, `translation-links-sync.test.ts`, `manual-registry-service.ts`, `main.ts`, `checkin-validation.test.ts`, `api/test/phase15-pdf-themes.test.ts`, `PublishService`, `environment-service.ts`, `MergeService`, `phase4-git-locks.test.ts`, `IngestService`, `ManualRegistryService`, `git-restore-revert.test.ts`, `phase8-i18n.test.ts`, `ref_node_os`, `translation-reviewer-assign.test.ts`, `translation-review-overlay.test.ts`, `assignment-service.ts`, `WorkspaceManager`?**
+  _High betweenness centrality (0.033) - this node is a cross-community bridge._
 - **Are the 26 inferred relationships involving `createServer()` (e.g. with `.completeOnCheckin()` and `.markInProgressForCheckout()`) actually correct?**
   _`createServer()` has 26 INFERRED edges - model-reasoned connections that need verification._
 - **Should `git-store.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.03168044077134986 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.053830227743271224 - nodes in this community are weakly interconnected._

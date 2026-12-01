@@ -3816,15 +3816,15 @@
     "semantic_hash": ""
   },
   "apps/web/src/i18n/messages/en/translation.ts": {
-    "mtime": 1796087371.4246259,
-    "seen": 1796087609.682606,
-    "ast_hash": "51fcdcf825e528219b014023d594df53",
+    "mtime": 1796119448.2030735,
+    "seen": 1796119762.5917041,
+    "ast_hash": "aba391b0ecce820e1be8e9de4c5ee6c8",
     "semantic_hash": ""
   },
   "apps/web/src/i18n/messages/zh-CN/translation.ts": {
-    "mtime": 1796086600.1628683,
-    "seen": 1796087609.6826189,
-    "ast_hash": "f9b3c38f29536aa428906f70508cb503",
+    "mtime": 1796119448.2025826,
+    "seen": 1796119762.591715,
+    "ast_hash": "11fe93a03997616114edc0ef2afb6c63",
     "semantic_hash": ""
   },
   "apps/web/src/services/translation-api.ts": {
@@ -3864,15 +3864,15 @@
     "semantic_hash": ""
   },
   "apps/web/src/translation/TranslationCenterPage.tsx": {
-    "mtime": 1795940492.6108177,
-    "seen": 1795940794.824911,
-    "ast_hash": "b9ccfc6e665b9c6523fc1b5ec0a6a77d",
+    "mtime": 1796114164.2876546,
+    "seen": 1796115577.71737,
+    "ast_hash": "05c55a511b4c23b68b95c4d1016ef8bd",
     "semantic_hash": ""
   },
   "apps/web/src/translation/TranslationFilesTab.tsx": {
-    "mtime": 1796086596.1502826,
-    "seen": 1796087609.682679,
-    "ast_hash": "fe176ee1028491bb437862ce40a6035f",
+    "mtime": 1796119442.1941178,
+    "seen": 1796119762.591764,
+    "ast_hash": "2d9840f7be2f9ed56affca9e50040621",
     "semantic_hash": ""
   },
   "apps/web/src/translation/TranslationQueueTab.tsx": {
@@ -3888,9 +3888,9 @@
     "semantic_hash": ""
   },
   "apps/web/test/phase16-translation-ui.test.tsx": {
-    "mtime": 1796086628.3204029,
-    "seen": 1796087609.682752,
-    "ast_hash": "a8514bc191fe928b24a7b2d738a1794b",
+    "mtime": 1796119343.212393,
+    "seen": 1796119762.591826,
+    "ast_hash": "dc50bf19c2360594afee13ecc64e1bc5",
     "semantic_hash": ""
   },
   "apps/web/src/workbench/manual-language-families.ts": {
@@ -3996,21 +3996,21 @@
     "semantic_hash": ""
   },
   "apps/web/src/translation/TranslationPipelineBar.tsx": {
-    "mtime": 1796084813.650991,
-    "seen": 1796085117.2432709,
-    "ast_hash": "b694c3d51952718890b697d2f208c1f1",
+    "mtime": 1796114170.0257845,
+    "seen": 1796115577.7173738,
+    "ast_hash": "847a9c40661944252fa678348ee29b50",
     "semantic_hash": ""
   },
   "apps/web/src/translation/TranslationScenarioBanner.tsx": {
-    "mtime": 1796086284.7138767,
-    "seen": 1796087609.682683,
-    "ast_hash": "6decd24b95ea888108bb5a66b29de381",
+    "mtime": 1796115173.948383,
+    "seen": 1796115577.717377,
+    "ast_hash": "49f57f0f9c18087c89fd72ca49082fa9",
     "semantic_hash": ""
   },
   "apps/web/src/translation/translation-workflow.ts": {
-    "mtime": 1796084894.3044086,
-    "seen": 1796085117.243288,
-    "ast_hash": "e976e401e0ee84bffb14bc03b4127955",
+    "mtime": 1796113017.886508,
+    "seen": 1796113888.6084218,
+    "ast_hash": "61e15c83aadf8e3ef7296e80827f4db7",
     "semantic_hash": ""
   },
   "apps/web/test/translation-workflow.test.ts": {
@@ -4068,9 +4068,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/translation/TranslationLineageSidebar.tsx": {
-    "mtime": 1795876410.6528604,
-    "seen": 1795876557.883918,
-    "ast_hash": "a1942579bde73d95dc996d03a3ce7c7d",
+    "mtime": 1796114170.0249012,
+    "seen": 1796115577.717373,
+    "ast_hash": "cff83c2a5076deb62fdea15c0f4c0bcf",
     "semantic_hash": ""
   },
   "apps/web/src/translation/translation-lineage.ts": {
@@ -4548,9 +4548,9 @@
     "semantic_hash": ""
   },
   "apps/web/DESIGN.md": {
-    "mtime": 1796087293.8992689,
-    "seen": 1796087609.682882,
-    "ast_hash": "83b547bb3381047549f5f4ab6f04c48c",
+    "mtime": 1796113655.493017,
+    "seen": 1796113888.608577,
+    "ast_hash": "0fac9e22dd7c88ee4a22efe834f3eae4",
     "semantic_hash": ""
   },
   "apps/web/PRODUCT.md": {
@@ -4563,6 +4563,36 @@
     "mtime": 1796087128.7812088,
     "seen": 1796087609.6827588,
     "ast_hash": "ca4814f483cb7f000ea2a77efefe2dc5",
+    "semantic_hash": ""
+  },
+  "apps/web/src/translation/use-media-query.ts": {
+    "mtime": 1796114170.0254803,
+    "seen": 1796115577.717403,
+    "ast_hash": "b79ac664db64190bb6b77968f9c84046",
+    "semantic_hash": ""
+  },
+  "apps/web/test/translation-proof-ledger.test.ts": {
+    "mtime": 1796113567.4765055,
+    "seen": 1796113888.6084821,
+    "ast_hash": "329fe8840b8db48cebb00b60378863fb",
+    "semantic_hash": ""
+  },
+  "docs/design/prototypes/README.md": {
+    "mtime": 1796119563.4515479,
+    "seen": 1796119762.5919528,
+    "ast_hash": "11b74f453bb688a616aacb5009271f87",
+    "semantic_hash": ""
+  },
+  "docs/design/prototypes/translation-center-proof-desk.html": {
+    "mtime": 1796104436.2217646,
+    "seen": 1796113888.608596,
+    "ast_hash": "309c190b91ff32081dd8504631f1838e",
+    "semantic_hash": ""
+  },
+  "docs/plans/phase16-translation-proof-desk.md": {
+    "mtime": 1796119574.8607364,
+    "seen": 1796119762.5919738,
+    "ast_hash": "6cc2d459939582894bfe5f39202b134a",
     "semantic_hash": ""
   },
   "pnpm-lock.yaml": {
