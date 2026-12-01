@@ -255,6 +255,59 @@ describe('buildTranslationLineage', () => {
     expect(lineage.nodeByManualId.get('manual-y')?.depth).toBe(1);
   });
 
+  it('reuses the branch the links report when the deep link omits it', () => {
+    // Regression: `?branch=` is optional in the URL. Without it the entry manual was seeded under a
+    // second, branch-less key, which rendered as a duplicate root showing the raw manual id and hid
+    // every link below it (the sidebar showed a 240px tree with no target languages at all).
+    const lineage = buildTranslationLineage({
+      links: multiLevelLinks(),
+      entryManualId: 'manual-src',
+    });
+
+    expect(lineage.roots).toHaveLength(1);
+    expect(lineage.roots[0]).toMatchObject({
+      manualId: 'manual-src',
+      branch: 'main',
+      lang: 'en-US',
+      manualName: 'Gateway Manual',
+    });
+    expect(lineage.orderedLinks.map((link) => link.id)).toEqual(['link-es', 'link-zh', 'link-ar']);
+  });
+
+  it('keeps a single node for the entry manual when the deep link omits the branch', () => {
+    // `manual-ar` is a grandchild here, so the point is that no branch-less twin is created for it
+    // and that its metadata survives without the URL-supplied branch.
+    const lineage = buildTranslationLineage({
+      links: multiLevelLinks(),
+      entryManualId: 'manual-ar',
+    });
+
+    expect(lineage.nodeByManualId.get('manual-ar')).toMatchObject({
+      depth: 2,
+      lang: 'ar-SA',
+      branch: 'main',
+    });
+    expect(lineage.roots.map((root) => root.manualId)).toEqual(['manual-src']);
+  });
+
+  it('backfills the language and name a link summary left empty', () => {
+    const links = multiLevelLinks().map((link) => ({ ...link, sourceManual: null }));
+    const lineage = buildTranslationLineage({
+      links,
+      entryManualId: 'manual-src',
+      entryManualName: 'Gateway Manual',
+      entrySourceLang: 'en-US',
+      entryBranch: 'main',
+    });
+
+    expect(lineage.roots).toHaveLength(1);
+    expect(lineage.roots[0]).toMatchObject({
+      manualId: 'manual-src',
+      lang: 'en-US',
+      manualName: 'Gateway Manual',
+    });
+  });
+
   it('adds the entry manual as a lonely root before its first target language exists', () => {
     const lineage = buildTranslationLineage({
       links: [],

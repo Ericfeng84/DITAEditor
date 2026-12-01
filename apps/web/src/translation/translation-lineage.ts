@@ -99,6 +99,21 @@ function nodeKey(manualId: string, branch: string | null | undefined): string {
   return `${manualId}::${branch ?? ''}`;
 }
 
+/**
+ * Existing seed for a manual, used to resolve a missing branch instead of forking a ghost node.
+ * `nodeSeeds` holds one entry per `(manual, branch)` pair, so the first match is the branch the
+ * loaded links already agree on.
+ */
+function findSeedByManualId(
+  nodeSeeds: Map<string, LineageNodeSeed>,
+  manualId: string,
+): LineageNodeSeed | undefined {
+  for (const seed of nodeSeeds.values()) {
+    if (seed.manualId === manualId) return seed;
+  }
+  return undefined;
+}
+
 function pushInto<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   const list = map.get(key);
   if (list) list.push(value);
@@ -186,10 +201,26 @@ export function buildTranslationLineage(
     );
   }
 
-  // The entry manual is always present, even before its first target language exists.
-  const entryKey = nodeKey(entryManualId, entryBranch);
-  if (!nodeSeeds.has(entryKey)) {
-    rememberNode(entryManualId, entryBranch, entrySourceLang, entryManualName, true);
+  // The entry manual is always present, even before its first target language exists. A deep link
+  // that omits `?branch=` (or any caller that forgot it) must not seed a second, branch-less node:
+  // that ghost has no language or name, shows up as a duplicate root rendering the raw manual id,
+  // and — because it carries none of the links — swallows the whole subtree below it.
+  const knownEntrySeed = findSeedByManualId(nodeSeeds, entryManualId);
+  const entrySeedBranch = entryBranch ?? knownEntrySeed?.branch ?? null;
+  const entryKey = nodeKey(entryManualId, entrySeedBranch);
+  const entrySeed = nodeSeeds.get(entryKey);
+  if (entrySeed) {
+    // Fill the gaps a link summary may have left (no name / language) without overwriting anything.
+    entrySeed.lang ??= entrySourceLang ?? knownEntrySeed?.lang ?? null;
+    entrySeed.manualName ??= entryManualName ?? knownEntrySeed?.manualName ?? null;
+  } else {
+    rememberNode(
+      entryManualId,
+      entrySeedBranch,
+      entrySourceLang ?? knownEntrySeed?.lang ?? null,
+      entryManualName ?? knownEntrySeed?.manualName ?? null,
+      knownEntrySeed?.exists ?? true,
+    );
   }
 
   for (const list of linksBySource.values()) list.sort(compareLinks);
