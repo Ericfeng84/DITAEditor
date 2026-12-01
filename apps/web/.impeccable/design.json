@@ -1,0 +1,294 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-01T08:10:00.000Z",
+  "title": "Design System: DITAEditor Workbench",
+  "extensions": {
+    "colorMeta": {
+      "ink-900": {
+        "role": "primary",
+        "displayName": "墨黑 Ink Slate",
+        "canonical": "#0f172a",
+        "tonalRamp": ["#020617", "#0f172a", "#1e293b", "#334155", "#475569", "#64748b", "#94a3b8", "#cbd5e1"]
+      },
+      "ink-800": {
+        "role": "primary",
+        "displayName": "深墨 Ink 800",
+        "canonical": "#1e293b",
+        "tonalRamp": ["#0f172a", "#1e293b", "#334155", "#475569", "#64748b", "#94a3b8", "#cbd5e1", "#e2e8f0"]
+      },
+      "ink-700": {
+        "role": "neutral",
+        "displayName": "石墨 Graphite",
+        "canonical": "#334155",
+        "tonalRamp": ["#0f172a", "#1e293b", "#334155", "#475569", "#64748b", "#94a3b8", "#cbd5e1", "#e2e8f0"]
+      },
+      "ink-600": {
+        "role": "neutral",
+        "displayName": "软石墨 Soft Graphite",
+        "canonical": "#475569",
+        "tonalRamp": ["#1e293b", "#334155", "#475569", "#64748b", "#94a3b8", "#cbd5e1", "#e2e8f0", "#f1f5f9"]
+      },
+      "ink-500": {
+        "role": "neutral",
+        "displayName": "铅笔灰 Pencil Gray",
+        "canonical": "#64748b",
+        "tonalRamp": ["#334155", "#475569", "#64748b", "#94a3b8", "#cbd5e1", "#e2e8f0", "#f1f5f9", "#f8fafc"]
+      },
+      "ink-400": {
+        "role": "neutral",
+        "displayName": "淡墨 Faint Ink",
+        "canonical": "#94a3b8",
+        "tonalRamp": ["#475569", "#64748b", "#94a3b8", "#cbd5e1", "#e2e8f0", "#f1f5f9", "#f8fafc", "#ffffff"]
+      },
+      "rule-300": {
+        "role": "neutral",
+        "displayName": "重规线 Heavy Rule",
+        "canonical": "#cbd5e1",
+        "tonalRamp": ["#64748b", "#94a3b8", "#cbd5e1", "#e2e8f0", "#f1f5f9", "#f8fafc", "#ffffff", "#ffffff"]
+      },
+      "rule-200": {
+        "role": "neutral",
+        "displayName": "规线 Rule Line",
+        "canonical": "#e2e8f0",
+        "tonalRamp": ["#94a3b8", "#cbd5e1", "#e2e8f0", "#f1f5f9", "#f8fafc", "#ffffff", "#ffffff", "#ffffff"]
+      },
+      "wash-100": {
+        "role": "neutral",
+        "displayName": "水洗 Wash",
+        "canonical": "#f1f5f9",
+        "tonalRamp": ["#cbd5e1", "#e2e8f0", "#f1f5f9", "#f8fafc", "#ffffff", "#ffffff", "#ffffff", "#ffffff"]
+      },
+      "canvas": {
+        "role": "neutral",
+        "displayName": "纸雾 Paper Mist",
+        "canonical": "#f8fafc",
+        "tonalRamp": ["#e2e8f0", "#f1f5f9", "#f8fafc", "#ffffff", "#ffffff", "#ffffff", "#ffffff", "#ffffff"]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "纸白 Paper",
+        "canonical": "#ffffff",
+        "tonalRamp": ["#e2e8f0", "#f1f5f9", "#f8fafc", "#ffffff", "#ffffff", "#ffffff", "#ffffff", "#ffffff"]
+      },
+      "drafting-blue": {
+        "role": "primary",
+        "displayName": "制图蓝 Drafting Blue",
+        "canonical": "#2563eb",
+        "tonalRamp": ["#dbeafe", "#bfdbfe", "#93c5fd", "#60a5fa", "#3b82f6", "#2563eb", "#1d4ed8", "#1e3a8a"]
+      },
+      "drafting-blue-deep": {
+        "role": "primary",
+        "displayName": "制图蓝-深 Drafting Blue Deep",
+        "canonical": "#1d4ed8",
+        "tonalRamp": ["#dbeafe", "#bfdbfe", "#93c5fd", "#60a5fa", "#3b82f6", "#2563eb", "#1d4ed8", "#1e3a8a"]
+      },
+      "drafting-blue-wash": {
+        "role": "primary",
+        "displayName": "制图蓝-洗 Drafting Blue Wash",
+        "canonical": "#dbeafe",
+        "tonalRamp": ["#eff6ff", "#dbeafe", "#bfdbfe", "#93c5fd", "#60a5fa", "#3b82f6", "#2563eb", "#1d4ed8"]
+      },
+      "checked-green": {
+        "role": "secondary",
+        "displayName": "检入绿 Checked Green",
+        "canonical": "#059669",
+        "tonalRamp": ["#d1fae5", "#a7f3d0", "#6ee7b7", "#34d399", "#10b981", "#059669", "#047857", "#064e3b"]
+      },
+      "checked-green-deep": {
+        "role": "secondary",
+        "displayName": "检入绿-深 Checked Green Deep",
+        "canonical": "#047857",
+        "tonalRamp": ["#d1fae5", "#a7f3d0", "#6ee7b7", "#34d399", "#10b981", "#059669", "#047857", "#064e3b"]
+      },
+      "caution-ochre": {
+        "role": "tertiary",
+        "displayName": "警示赭 Caution Ochre",
+        "canonical": "#d97706",
+        "tonalRamp": ["#fef3c7", "#fde68a", "#fcd34d", "#fbbf24", "#f59e0b", "#d97706", "#b45309", "#78350f"]
+      },
+      "caution-ochre-deep": {
+        "role": "tertiary",
+        "displayName": "警示赭-深 Caution Ochre Deep",
+        "canonical": "#92400e",
+        "tonalRamp": ["#fef3c7", "#fde68a", "#fcd34d", "#fbbf24", "#f59e0b", "#d97706", "#b45309", "#78350f"]
+      },
+      "conflict-rose": {
+        "role": "tertiary",
+        "displayName": "冲突玫 Conflict Rose",
+        "canonical": "#e11d48",
+        "tonalRamp": ["#ffe4e6", "#fecdd3", "#fda4af", "#fb7185", "#f43f5e", "#e11d48", "#be123c", "#881337"]
+      },
+      "conflict-rose-deep": {
+        "role": "tertiary",
+        "displayName": "冲突玫-深 Conflict Rose Deep",
+        "canonical": "#be123c",
+        "tonalRamp": ["#ffe4e6", "#fecdd3", "#fda4af", "#fb7185", "#f43f5e", "#e11d48", "#be123c", "#881337"]
+      }
+    },
+    "typographyMeta": {
+      "title": { "displayName": "Title", "purpose": "页面级唯一标题，全站只出现一次。" },
+      "heading": { "displayName": "Heading", "purpose": "卡片、对话框与面板标题。" },
+      "body": { "displayName": "Body", "purpose": "正文、表单值、诊断消息。" },
+      "dense": { "displayName": "Dense", "purpose": "按钮、tab、表格单元格与属性值，界面的默认工作字号。" },
+      "micro": { "displayName": "Micro", "purpose": "徽章、计数、时间戳与快捷键提示，10px 为下限。" },
+      "mono": { "displayName": "Mono", "purpose": "路径、ID、元素/属性名、键名、日志与行号。" }
+    },
+    "shadows": [
+      { "name": "attachment", "value": "0 1px 2px 0 rgba(15,23,42,0.05)", "purpose": "品牌方块与贴纸感元素，几乎不可见。" },
+      { "name": "lift", "value": "0 4px 6px -1px rgba(15,23,42,0.1), 0 2px 4px -2px rgba(15,23,42,0.1)", "purpose": "卡片 hover，唯一的响应式深度。" },
+      { "name": "float", "value": "0 10px 15px -3px rgba(15,23,42,0.1), 0 4px 6px -4px rgba(15,23,42,0.1)", "purpose": "下拉菜单与弹出面板。" },
+      { "name": "bubble", "value": "0 10px 24px -8px rgba(15,23,42,0.28), 0 1px 2px rgba(15,23,42,0.08)", "purpose": "选区气泡工具栏。" },
+      { "name": "modal", "value": "0 25px 50px -12px rgba(0,0,0,0.25)", "purpose": "原生 dialog，永远配合遮罩使用。" }
+    ],
+    "motion": [
+      { "name": "ease-standard", "value": "120ms ease", "purpose": "按钮、工具栏、tag 的状态色过渡。" },
+      { "name": "ease-layout", "value": "160ms ease", "purpose": "tab 宽度、侧栏展开等布局过渡。" },
+      { "name": "ease-bubble-in", "value": "110ms ease-out", "purpose": "选区气泡工具栏入场。" },
+      { "name": "ease-tip-in", "value": "90ms ease-out", "purpose": "即时 tooltip 入场。" },
+      { "name": "reduced-motion", "value": "prefers-reduced-motion: no-preference", "purpose": "所有过渡与动画都包在该查询内，默认不播放。" }
+    ],
+    "breakpoints": [
+      { "name": "sm-caption", "value": "640px", "purpose": "以下隐藏工具栏说明文字，只留控件。" },
+      { "name": "lg", "value": "1024px", "purpose": "Hub 从单列变为 1fr + 310px 两栏；侧栏与检查器不再堆叠。" },
+      { "name": "coarse", "value": "pointer: coarse", "purpose": "工具栏控件从 28px 提到 36px。" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Ink Primary Button",
+      "kind": "button",
+      "refersTo": "button-ink",
+      "description": "对单个对象动手的一级操作（进入编辑、确认）。",
+      "html": "<button class=\"ds-btn-ink\" type=\"button\">进入编辑</button>",
+      "css": ".ds-btn-ink { display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; border: 1px solid transparent; background: #0f172a; color: #ffffff; padding: 4px 10px; font-family: Inter, -apple-system, \"PingFang SC\", sans-serif; font-size: 11px; font-weight: 500; line-height: 1.45; cursor: pointer; transition: background-color 120ms ease; } .ds-btn-ink:hover { background: #1e293b; } .ds-btn-ink:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; } .ds-btn-ink:disabled { opacity: 0.4; cursor: not-allowed; }"
+    },
+    {
+      "name": "Blue Creation Button",
+      "kind": "button",
+      "refersTo": "button-blue",
+      "description": "页面级、创建型操作（新建手册、挂载已有）。",
+      "html": "<button class=\"ds-btn-blue\" type=\"button\"><svg class=\"ds-btn-blue-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"M12 5v14M5 12h14\"></path></svg>新建手册</button>",
+      "css": ".ds-btn-blue { display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; border: 1px solid transparent; background: #2563eb; color: #ffffff; padding: 6px 10px; font-family: Inter, -apple-system, \"PingFang SC\", sans-serif; font-size: 11.5px; font-weight: 500; line-height: 1.45; cursor: pointer; transition: background-color 120ms ease; } .ds-btn-blue:hover { background: #1d4ed8; } .ds-btn-blue:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; } .ds-btn-blue-icon { width: 12px; height: 12px; }"
+    },
+    {
+      "name": "Toolbar Button",
+      "kind": "button",
+      "refersTo": "button-toolbar",
+      "description": "编辑器工具栏的 ghost 控件，可按下。",
+      "html": "<div class=\"ds-toolbar\"><button class=\"ds-btn-tb\" type=\"button\" aria-pressed=\"false\" title=\"Bold\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><path d=\"M6 4h8a4 4 0 0 1 0 8H6zM6 12h9a4 4 0 0 1 0 8H6z\"></path></svg></button><button class=\"ds-btn-tb ds-btn-tb--on\" type=\"button\" aria-pressed=\"true\" title=\"Tags\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><path d=\"M16 3l5 5-9 9H7v-5z\"></path></svg></button><span class=\"ds-tb-sep\" aria-hidden=\"true\"></span><button class=\"ds-btn-tb\" type=\"button\" disabled title=\"Undo\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><path d=\"M9 14L4 9l5-5\"></path><path d=\"M4 9h11a5 5 0 0 1 0 10h-3\"></path></svg></button></div>",
+      "css": ".ds-toolbar { display: inline-flex; align-items: center; gap: 2px; } .ds-btn-tb { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; min-height: 28px; padding: 2px 5px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: #334155; cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease; } .ds-btn-tb svg { width: 14px; height: 14px; } .ds-btn-tb:hover { background: #f1f5f9; color: #0f172a; } .ds-btn-tb:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; } .ds-btn-tb--on, .ds-btn-tb[aria-pressed=\"true\"] { background: #dbeafe; border-color: #3b82f6; color: #1e40af; } .ds-btn-tb:disabled { opacity: 0.38; cursor: not-allowed; } .ds-tb-sep { display: inline-block; width: 1px; align-self: stretch; margin: 4px; background: #cbd5e1; }"
+    },
+    {
+      "name": "Language Pill",
+      "kind": "chip",
+      "refersTo": "pill-language",
+      "description": "手册卡片上的语言版本切换，选中态直接填充制图蓝。",
+      "html": "<div class=\"ds-pills\"><button class=\"ds-pill\" type=\"button\" aria-pressed=\"true\">zh-CN</button><button class=\"ds-pill\" type=\"button\" aria-pressed=\"false\">en</button><span class=\"ds-pill-badge\">内置</span></div>",
+      "css": ".ds-pills { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; } .ds-pill { display: inline-flex; align-items: center; gap: 4px; border-radius: 4px; border: 1px solid #e2e8f0; background: #ffffff; color: #475569; padding: 1px 6px; font-family: Inter, -apple-system, \"PingFang SC\", sans-serif; font-size: 10px; font-weight: 500; line-height: 1.6; cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease; } .ds-pill:hover { border-color: #93c5fd; background: #eff6ff; color: #1d4ed8; } .ds-pill:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; } .ds-pill[aria-pressed=\"true\"] { background: #2563eb; border-color: #2563eb; color: #ffffff; } .ds-pill[aria-pressed=\"true\"]:hover { background: #1d4ed8; border-color: #1d4ed8; color: #ffffff; } .ds-pill-badge { border-radius: 4px; border: 1px solid #e2e8f0; background: #f8fafc; color: #64748b; padding: 1px 4px; font-family: Inter, -apple-system, \"PingFang SC\", sans-serif; font-size: 10px; font-weight: 500; }"
+    },
+    {
+      "name": "Manual Card",
+      "kind": "card",
+      "refersTo": "card-manual",
+      "description": "Hub 上的一本手册：无阴影的纸白卡片，hover 才抬起。",
+      "html": "<article class=\"ds-card\"><div class=\"ds-card-head\"><h3 class=\"ds-card-title\">DITA 产品文档手册</h3><span class=\"ds-card-badge\">内置</span></div><p class=\"ds-card-desc\">面向企业技术文档团队的 DITA 1.3 示例手册：17 个 Topic、4 个 Map。</p><div class=\"ds-card-meta\"><span>17 个 Topic</span><span>4 个 Map</span><span class=\"ds-card-branch\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><circle cx=\"6\" cy=\"6\" r=\"2\"></circle><circle cx=\"6\" cy=\"18\" r=\"2\"></circle><circle cx=\"18\" cy=\"8\" r=\"2\"></circle><path d=\"M6 8v8M18 10c0 3-4 4-6 4\"></path></svg>分支 main</span></div><div class=\"ds-card-foot\"><span class=\"ds-card-time\">打开于 27 分钟前</span><button class=\"ds-card-cta\" type=\"button\">进入编辑</button></div></article>",
+      "css": ".ds-card { display: flex; flex-direction: column; width: 100%; max-width: 340px; border-radius: 12px; border: 1px solid #e2e8f0; background: #ffffff; padding: 16px; font-family: Inter, -apple-system, \"PingFang SC\", sans-serif; color: #0f172a; transition: box-shadow 120ms ease; } .ds-card:hover { box-shadow: 0 4px 6px -1px rgba(15,23,42,0.1), 0 2px 4px -2px rgba(15,23,42,0.1); } .ds-card-head { display: flex; align-items: center; gap: 6px; } .ds-card-title { margin: 0; font-size: 13px; font-weight: 600; color: #0f172a; } .ds-card-badge { border-radius: 4px; border: 1px solid #e2e8f0; background: #f8fafc; color: #64748b; padding: 1px 4px; font-size: 10px; font-weight: 500; } .ds-card-desc { margin: 6px 0 0; font-size: 11.5px; line-height: 1.45; color: #64748b; } .ds-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; font-size: 10px; color: #94a3b8; } .ds-card-branch { display: inline-flex; align-items: center; gap: 3px; } .ds-card-branch svg { width: 11px; height: 11px; } .ds-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; } .ds-card-time { font-size: 10.5px; color: #94a3b8; } .ds-card-cta { border-radius: 6px; border: 1px solid transparent; background: #0f172a; color: #ffffff; padding: 4px 10px; font-size: 11px; font-weight: 500; cursor: pointer; transition: background-color 120ms ease; } .ds-card-cta:hover { background: #1e293b; } .ds-card-cta:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }"
+    },
+    {
+      "name": "Search Field",
+      "kind": "input",
+      "refersTo": "input-search",
+      "description": "Hub 顶部搜索：轻边框 + 浅蓝聚焦外环。",
+      "html": "<div class=\"ds-search\"><svg class=\"ds-search-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"7\"></circle><path d=\"M20 20l-3.5-3.5\"></path></svg><input class=\"ds-search-input\" type=\"search\" placeholder=\"搜索手册名称或简介\" aria-label=\"搜索手册\" /></div>",
+      "css": ".ds-search { position: relative; width: 100%; max-width: 320px; } .ds-search-icon { position: absolute; left: 8px; top: 50%; translate: 0 -50%; width: 13px; height: 13px; color: #94a3b8; pointer-events: none; } .ds-search-input { width: 100%; height: 32px; border-radius: 6px; border: 1px solid #e2e8f0; background: #ffffff; padding: 0 8px 0 27px; font-family: Inter, -apple-system, \"PingFang SC\", sans-serif; font-size: 12px; color: #1e293b; outline: none; transition: border-color 120ms ease, box-shadow 120ms ease; } .ds-search-input::placeholder { color: #94a3b8; } .ds-search-input:focus { border-color: #60a5fa; box-shadow: 0 0 0 2px #dbeafe; }"
+    },
+    {
+      "name": "Sidebar Tab",
+      "kind": "nav",
+      "refersTo": "tab-active",
+      "description": "侧栏与检查器的 tablist，选中项用 2px 制图蓝底边而非填充。",
+      "html": "<div class=\"ds-tablist\" role=\"tablist\"><button class=\"ds-tab ds-tab--on\" role=\"tab\" aria-selected=\"true\" type=\"button\">Map 树</button><button class=\"ds-tab\" role=\"tab\" aria-selected=\"false\" type=\"button\">Keys</button><button class=\"ds-tab\" role=\"tab\" aria-selected=\"false\" type=\"button\">版本 <span class=\"ds-tab-count\">3</span></button><button class=\"ds-tab\" role=\"tab\" aria-selected=\"false\" type=\"button\">任务 <span class=\"ds-tab-count\">1</span></button></div>",
+      "css": ".ds-tablist { display: inline-flex; align-items: stretch; gap: 2px; border-bottom: 1px solid #e2e8f0; } .ds-tab { position: relative; border: 0; background: transparent; padding: 4px 8px; font-family: Inter, -apple-system, \"PingFang SC\", sans-serif; font-size: 11px; font-weight: 500; color: #64748b; cursor: pointer; transition: color 120ms ease, background-color 120ms ease; } .ds-tab:hover { background: #f1f5f9; color: #0f172a; } .ds-tab:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; } .ds-tab--on { color: #0f172a; } .ds-tab--on::after { content: \"\"; position: absolute; inset-inline: 6px; bottom: -1px; height: 2px; background: #2563eb; } .ds-tab-count { display: inline-block; margin-left: 3px; border-radius: 8px; background: #dbeafe; color: #1d4ed8; padding: 0 4px; font-size: 9.5px; font-weight: 600; }"
+    },
+    {
+      "name": "Status Chip",
+      "kind": "chip",
+      "refersTo": "pill-language",
+      "description": "流程状态四色家族：完成、待办、冲突、进行中。",
+      "html": "<div class=\"ds-statuses\"><span class=\"ds-status ds-status--ok\">已完成</span><span class=\"ds-status ds-status--wait\">待开始</span><span class=\"ds-status ds-status--risk\">已逾期</span><span class=\"ds-status ds-status--live\">进行中</span></div>",
+      "css": ".ds-statuses { display: inline-flex; flex-wrap: wrap; gap: 6px; } .ds-status { border-radius: 4px; border: 1px solid; padding: 1px 6px; font-family: Inter, -apple-system, \"PingFang SC\", sans-serif; font-size: 10px; font-weight: 500; line-height: 1.6; } .ds-status--ok { border-color: #a7f3d0; background: #ecfdf5; color: #047857; } .ds-status--wait { border-color: #fde68a; background: #fffbeb; color: #92400e; } .ds-status--risk { border-color: #fecdd3; background: #fff1f2; color: #be123c; } .ds-status--live { border-color: #bfdbfe; background: #eff6ff; color: #1d4ed8; }"
+    },
+    {
+      "name": "XML Tag Pill",
+      "kind": "custom",
+      "refersTo": "button-toolbar",
+      "description": "签名组件：Oxygen 风格尖角标签胶囊，标签模式下显示元素边界。",
+      "html": "<p class=\"ds-tagline\"><span class=\"ds-ox ds-ox--open\"><svg class=\"ds-ox-cap\" viewBox=\"0 0 7 19\" aria-hidden=\"true\"><path class=\"ds-ox-fill\" d=\"M7 0 L0 9.5 L7 19 Z\"></path><path class=\"ds-ox-stroke\" d=\"M6.6 1 L1 9.5 L6.6 18\" fill=\"none\"></path></svg><span class=\"ds-ox-body\"><span class=\"ds-ox-name\">title</span></span></span><span class=\"ds-ox ds-ox--close ds-ox--sel\"><svg class=\"ds-ox-cap\" viewBox=\"0 0 7 19\" aria-hidden=\"true\"><path class=\"ds-ox-fill\" d=\"M0 0 L7 9.5 L0 19 Z\"></path><path class=\"ds-ox-stroke\" d=\"M0.4 1 L6 9.5 L0.4 18\" fill=\"none\"></path></svg><span class=\"ds-ox-body\"><span class=\"ds-ox-name\">title</span></span></span></p>",
+      "css": ".ds-tagline { margin: 0; font-family: Inter, -apple-system, \"PingFang SC\", sans-serif; font-size: 12px; } .ds-ox { display: inline-flex; align-items: stretch; height: 19px; line-height: 17px; margin: 1px 3px 1px 1px; font-family: ui-serif, Georgia, \"Songti SC\", serif; font-size: 11px; font-weight: 500; color: #1e293b; user-select: none; cursor: pointer; white-space: nowrap; } .ds-ox--close { margin: 1px 1px 1px 3px; } .ds-ox-cap { width: 7px; height: 100%; flex: none; overflow: visible; } .ds-ox-fill { fill: #eef2f6; } .ds-ox-stroke { stroke: #64748b; stroke-width: 1; } .ds-ox-body { display: inline-flex; align-items: center; gap: 4px; padding: 0 4px; background: #eef2f6; border-top: 1px solid #64748b; border-bottom: 1px solid #64748b; } .ds-ox--open > .ds-ox-body { border-left: 1px solid #64748b; border-radius: 2px 0 0 2px; padding-right: 3px; } .ds-ox--close > .ds-ox-body { border-right: 1px solid #64748b; border-radius: 0 2px 2px 0; padding-left: 3px; } .ds-ox-name { font-weight: 600; color: #1e293b; } .ds-ox:hover .ds-ox-body, .ds-ox--sel .ds-ox-body { background: #dbeafe; border-color: #2563eb; } .ds-ox:hover .ds-ox-name, .ds-ox--sel .ds-ox-name { color: #1e3a8a; } .ds-ox:hover .ds-ox-fill, .ds-ox--sel .ds-ox-fill { fill: #dbeafe; } .ds-ox:hover .ds-ox-stroke, .ds-ox--sel .ds-ox-stroke { stroke: #2563eb; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "排字工的工作台 (The Compositor's Bench)",
+    "overview": "这套界面的隐喻不是仪表盘，而是一张排字工的案子：纸白的台面、刻着刻度的钢尺、一支只用一种颜色的批注铅笔。作者在台上处理的是结构——章节、元素、属性、键引用——而界面要做的是让结构可见，同时不抢走正文的位置。所以这里的每一个圆角、每一条 1px 细线、每一处 10px 的微排版都不是风格选择，而是\"让工具退到手的后面\"的工程决定。\n\n密度是这套系统最鲜明的性格。界面正文常年停在 11–12px，标签与元数据落到 10px，17px 是整个应用的字号上限。这不是为了塞进更多信息而妥协的可读性，而是专业写作工具的常态：作者一天八小时盯着结构树与属性面板，他们需要的是同屏可见的上下文，而不是被放大的标题。颜色同样克制——整块界面是石墨灰阶，只有一道制图蓝作为状态信号，剩下的语义色（绿、赭、玫）严格属于流程状态，不属于装饰。\n\n唯一允许\"有表情\"的元素是 XML 标签胶囊。它来自 Oxygen XML Author 的尖角标签视觉，在本系统里被保留成结构标识：当作者切换到标签模式，元素边界以可点击的尖角胶囊显形。除此之外，界面不发光、不渐变、不堆叠阴影。",
+    "keyCharacteristics": [
+      "纸白画布 + 石墨灰阶，全局只有一道制图蓝",
+      "高密度：11–12px 正文，10px 元数据，17px 上限",
+      "平面优先：1px 边框分层，阴影只属于悬浮层",
+      "小圆角（4/6/8/12px），无大圆角、无胶囊按钮",
+      "Inter 承担全部 UI 文字，JetBrains Mono 只承担路径、ID、属性与日志",
+      "尖角 XML 标签胶囊是唯一的标志性形态"
+    ],
+    "rules": [
+      {
+        "name": "The Blue Is a Signal Rule",
+        "body": "制图蓝只表达状态——焦点、选中、链接、进行中、拖拽目标。任何装饰性用法都不合法。如果一处蓝色去掉后信息没有损失，那它就不该是蓝色。",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Hands Rule",
+        "body": "卡片内的一级操作是墨黑按钮（进入编辑、确认），页面级与创建型操作是制图蓝按钮（新建手册、挂载已有）。两者不在同一视觉层级上混用；一个屏幕上同时出现时，墨黑是\"对某个对象动手\"，蓝色是\"创造新东西\"。",
+        "section": "colors"
+      },
+      {
+        "name": "The Semantic Colors Are Not Decorations Rule",
+        "body": "绿/赭/玫只编码流程状态，且必须与文字或图标一起出现。不允许只靠底色传达状态，也不允许用它们做分类色或图标配色。",
+        "section": "colors"
+      },
+      {
+        "name": "The Sub-Thirteen Rule",
+        "body": "界面正文不超过 13px，17px 是上限且只给页面标题。需要更强层级时先加字重、再加对比度，最后才考虑加字号。",
+        "section": "typography"
+      },
+      {
+        "name": "The Mono Is for Addresses Rule",
+        "body": "JetBrains Mono 只用于可逐字符核对的字符串——路径、ID、元素/属性名、键名、日志、行号。正文、标题、标签、按钮文字一律不用等宽。",
+        "section": "typography"
+      },
+      {
+        "name": "The Floating-Only Rule",
+        "body": "阴影只描述\"这个元素脱离了文档流\"。平面上的卡片、面板、工具栏、表格一律无阴影；分层的默认答案是 1px #e2e8f0 边框。",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "用 1px #e2e8f0 边框建立层级，把阴影留给真正漂浮的元素。",
+      "把界面文字锁在 10–13px 区间，页面标题才允许 17px。",
+      "用制图蓝表达焦点、选中、链接与进行中，并且保证去掉它之后信息确实会丢失。",
+      "让令牌落在 4px 栅格上（4/6/8/10/12/16/20/24）。",
+      "在同一个控件里只选一种焦点表达：要么 2px 蓝色 outline，要么边框 + 浅蓝外环。",
+      "用等宽字体呈现任何需要逐字符核对的字符串。",
+      "让状态同时有颜色和文字/图标，永远不要只靠颜色。"
+    ],
+    "donts": [
+      "给静止的卡片、面板或工具栏加阴影。",
+      "使用大于 12px 的圆角，也不要把按钮做成胶囊形。",
+      "引入第二支强调色，或用绿/赭/玫做分类色、图标配色与装饰。",
+      "使用渐变、玻璃拟态、发光描边或大面积彩色背景。",
+      "在界面正文里使用大于 13px 的字号，也不要靠加大字号建立层级。",
+      "用等宽字体写正文、标题、按钮或标签。",
+      "让制图蓝出现在纯装饰位置，也不要把它当作品牌主色大面积铺开。",
+      "用留白替代分组——分组用分隔线或区块标题。",
+      "把工具栏控件做大：28px 是桌面基线，36px 只给 pointer: coarse。"
+    ]
+  }
+}
