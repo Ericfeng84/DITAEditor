@@ -1,0 +1,80 @@
+# ---------------------------------------------------------------------------
+# DITAEditor — optional SonarQube Community Edition audit stack
+#
+#   pnpm audit:sonar:up      # docker compose -f docker-compose.sonarqube.yml up -d
+#   pnpm audit:sonar:scan    # tools/maintainability/run-sonar-scan.mjs (uses SONAR_TOKEN)
+#   pnpm audit:sonar:down    # docker compose -f docker-compose.sonarqube.yml down
+#
+# Completely separate from the product `docker-compose.yml`: it publishes nothing but
+# 127.0.0.1:9000 and never joins the ditaeditor/docling network, so both stacks can run
+# side by side (product API stays on 3001, Docling on 5001).
+#
+# First-run notes:
+#   - Linux hosts must raise `vm.max_map_count` (SonarQube requirement):
+#       sudo sysctl -w vm.max_map_count=524288
+#       sudo sysctl -w fs.file-max=131072
+#   - Default login is admin/admin; change it before exposing the port to anything else.
+#   - The scanner (run-sonar-scan.mjs) reuses the Vitest `coverage/lcov.info` files and the
+#     ESLint JSON report produced by `pnpm audit:maintainability`.
+# ---------------------------------------------------------------------------
+services:
+  sonarqube-db:
+    image: postgres:16-alpine
+    container_name: ditaeditor-sonarqube-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sonar
+      POSTGRES_PASSWORD: sonar
+      POSTGRES_DB: sonar
+    volumes:
+      - sonarqube_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sonar -d sonar"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - sonarqube
+
+  sonarqube:
+    image: sonarqube:community
+    container_name: ditaeditor-sonarqube
+    restart: unless-stopped
+    depends_on:
+      sonarqube-db:
+        condition: service_healthy
+    ports:
+      # Loopback only: the audit UI is never reachable from the network.
+      - "127.0.0.1:9000:9000"
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://sonarqube-db:5432/sonar
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: sonar
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
+    volumes:
+      - sonarqube_data:/opt/sonarqube/data
+      - sonarqube_extensions:/opt/sonarqube/extensions
+      - sonarqube_logs:/opt/sonarqube/logs
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -sf http://localhost:9000/api/system/status | grep -q '\"status\":\"UP\"' || exit 1",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 20
+      start_period: 120s
+    networks:
+      - sonarqube
+
+volumes:
+  sonarqube_db:
+  sonarqube_data:
+  sonarqube_extensions:
+  sonarqube_logs:
+
+networks:
+  sonarqube:
+    name: ditaeditor-sonarqube

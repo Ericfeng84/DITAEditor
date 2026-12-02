@@ -19,3 +19,10 @@ dita-editor.sqlite
 .vscode
 apps/desktop/stage
 apps/desktop/release
+
+# Maintainability audit tooling (never shipped in production images)
+reports
+tools/maintainability
+docker-compose.sonarqube.yml
+sonar-project.properties
+.scannerwork

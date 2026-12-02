@@ -1,0 +1,26 @@
+{
+  "minLines": 10,
+  "minTokens": 70,
+  "threshold": 100,
+  "gitignore": true,
+  "absolute": false,
+  "reporters": ["json", "console"],
+  "output": "reports/maintainability/raw/jscpd",
+  "path": [
+    "packages/dita-core/src",
+    "apps/api/src",
+    "apps/web/src",
+    "apps/desktop/src",
+    "apps/site/src"
+  ],
+  "ignore": [
+    "**/dist/**",
+    "**/coverage/**",
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "**/*.spec.ts",
+    "**/*.d.ts",
+    "**/i18n/messages/**",
+    "**/data/presets/**"
+  ]
+}

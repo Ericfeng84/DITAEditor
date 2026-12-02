@@ -78,6 +78,8 @@ pnpm --filter @dita/desktop dev   # Electron shell + in-process @dita/api (self-
 
 Always run `pnpm -r build && pnpm -r typecheck && pnpm -r test` after code changes before finishing a task.
 
+**pnpm 11 blocks packages younger than 24h.** `pnpm 11.5.2` enforces a built-in `minimumReleaseAge: 1440` supply-chain policy (not visible in `pnpm config list` / `pnpm-workspace.yaml`). Every `pnpm install` (including the implicit one triggered by the `dev` script) first re-verifies all lockfile entries and fails with `[ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION]` if any dependency was published within the last 24 hours — even when the version range would otherwise be fine. Fix by depending on a *mature* version (e.g. `@playwright/test: ^1.65.1` instead of `^1.65.2`); if the lockfile still pins the too-new version, regenerate it once with `pnpm install --trust-lockfile` (or `pnpm clean --lockfile && pnpm install`) rather than relaxing the policy, and only add `minimumReleaseAgeExclude` in `pnpm-workspace.yaml` for a package the project deliberately trusts.
+
 ### 3.1 Desktop (`@dita/desktop`) runtime gotchas
 
 - **Never trust `electron`'s postinstall**: electron 35's `install.js` unpacks the cached zip with `extract-zip@2`, which on some environments (reproduced on macOS arm64 + Node 24.16.0) stalls on the second zip entry and — with nothing keeping the event loop alive — exits `0` after writing only `dist/LICENSES.chromium.html` with no `path.txt`. The visible symptom is `Error: Electron failed to install correctly, please delete node_modules/electron and try installing again`. Do **not** just re-run `node install.js` (it silently half-installs again).

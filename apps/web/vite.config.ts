@@ -64,6 +64,18 @@ export default defineConfig({
     // Node's `navigator.language` is `en-US`; pin the UI locale so existing assertions stay
     // written against the zh-CN default. Individual tests switch locale when they need English.
     setupFiles: ['./test/setup-locale.ts'],
+    coverage: {
+      provider: 'v8',
+      reporter: ['text-summary', 'json-summary', 'lcov'],
+      reportsDirectory: './coverage',
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: [
+        'src/**/*.d.ts',
+        'src/**/*.test.{ts,tsx}',
+        'src/**/*.spec.{ts,tsx}',
+        'src/**/__tests__/**',
+      ],
+    },
   },
   build: {
     rollupOptions: {

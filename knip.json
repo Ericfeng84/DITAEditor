@@ -1,0 +1,42 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "ignoreWorkspaces": ["e2e"],
+  "ignore": [
+    "e2e/**",
+    "tools/**",
+    "scripts/**",
+    "dita-ot-plugins/**",
+    "**/dist/**",
+    "**/coverage/**",
+    "**/*.d.ts"
+  ],
+  "workspaces": {
+    "packages/dita-core": {
+      "entry": ["src/index.ts", "test/**/*.test.ts"],
+      "project": ["src/**/*.{ts,tsx}", "test/**/*.ts"]
+    },
+    "apps/api": {
+      "entry": ["src/index.ts", "test/**/*.test.ts", "src/**/*.test.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
+    "apps/web": {
+      "entry": ["src/main.tsx", "index.html", "test/**/*.test.{ts,tsx}"],
+      "project": ["src/**/*.{ts,tsx}", "test/**/*.{ts,tsx}"]
+    },
+    "apps/desktop": {
+      "entry": ["src/main.ts", "src/preload.ts", "test/**/*.test.ts", "src/**/*.test.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
+    "apps/site": {
+      "entry": [
+        "src/pages/**/*.astro",
+        "src/pages/**/*.ts",
+        "src/content.config.ts",
+        "src/content/config.ts",
+        "src/env.d.ts",
+        "test/**/*.test.ts"
+      ],
+      "project": ["src/**/*.{ts,tsx,astro}", "test/**/*.ts"]
+    }
+  }
+}

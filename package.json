@@ -19,11 +19,26 @@
     "test:e2e:desktop": "pnpm --filter @dita/e2e test:e2e:desktop",
     "test:e2e:publish-real": "pnpm --filter @dita/e2e test:e2e:publish-real",
     "release:bump": "node scripts/bump-version.mjs",
-    "release:check": "node scripts/bump-version.mjs --check"
+    "release:check": "node scripts/bump-version.mjs --check",
+    "test:coverage": "turbo run test:coverage",
+    "audit:maintainability": "node tools/maintainability/run-evaluation.mjs",
+    "audit:maintainability:fast": "node tools/maintainability/run-evaluation.mjs --skip-coverage",
+    "audit:deps": "depcruise --config .dependency-cruiser.mjs packages/dita-core/src apps/api/src apps/web/src apps/desktop/src apps/site/src",
+    "audit:clones": "jscpd --config .jscpd.json",
+    "audit:deadcode": "knip --config knip.json",
+    "audit:sonar:up": "docker compose -f docker-compose.sonarqube.yml up -d",
+    "audit:sonar:scan": "node tools/maintainability/run-sonar-scan.mjs",
+    "audit:sonar:down": "docker compose -f docker-compose.sonarqube.yml down"
   },
   "devDependencies": {
+    "dependency-cruiser": "^16.10.0",
+    "eslint": "^9.22.0",
+    "eslint-plugin-sonarjs": "^3.0.2",
+    "jscpd": "^4.0.5",
+    "knip": "^5.46.0",
     "turbo": "^2.5.0",
     "typescript": "^5.8.0",
+    "typescript-eslint": "^8.26.0",
     "vitest": "^3.1.0"
   }
 }

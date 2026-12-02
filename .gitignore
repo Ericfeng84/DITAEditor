@@ -21,3 +21,8 @@ e2e/playwright-report/
 e2e/test-results/
 e2e/.env
 e2e/.cache/
+
+# Maintainability audit artifacts (Phase-level OSS toolchain)
+# Root-only: docs/reports/ holds the committed baseline and must stay tracked.
+/reports/
+.scannerwork/

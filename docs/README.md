@@ -81,4 +81,25 @@
 | [plans/release-version-and-desktop-update.md](./plans/release-version-and-desktop-update.md) | ✅ 已实现 | Release 版本号展示、发版自动同步（CI + 脚本）与桌面端更新下载提醒 |
 | [plans/e2e-testing-plan.md](./plans/e2e-testing-plan.md) | ✅ 已实现 | 完整 E2E 测试体系：Web 全栈（含 DITA 1.3 全语法编辑/修改/转换）、真实 DITA-OT 4.2.1、真实 LLM（`.env`）、Site、Electron 桌面端与自动 CI（现状见 [design/e2e-testing.md](./design/e2e-testing.md)） |
 | [plans/e2e-discovered-bugs.md](./plans/e2e-discovered-bugs.md) | 📋 待排期修复 | E2E 全量测试首轮运行识别的 12 项应用缺陷与 3 项工程观察清单（按要求先清单化、未擅自修改业务代码） |
-| [plans/maintainability-evaluation-plan.md](./plans/maintainability-evaluation-plan.md) | 📝 待实施 | 基于开源软件的项目可维护性评价体系规划：ISO/IEC 25010 六维 CLI 工具链（ESLint/SonarJS、dependency-cruiser、jscpd、knip、Vitest V8 覆盖率、Git 演化热点）、可选 Docker SonarQube CE 与 5 包基线诊断报告 |
+| [plans/maintainability-evaluation-plan.md](./plans/maintainability-evaluation-plan.md) | ✅ 已实施（基线报告已产出） | 基于开源软件的项目可维护性评价体系规划：ISO/IEC 25010 六维 CLI 工具链（ESLint/SonarJS、dependency-cruiser、jscpd、knip、Vitest V8 覆盖率、Git 演化热点）、可选 Docker SonarQube CE 与 5 包基线诊断报告（执行结果见 [reports/maintainability-baseline.md](./reports/maintainability-baseline.md)） |
+
+## 六、质量与可维护性基线报告
+
+位于 [`reports/`](./reports/)，由 `tools/maintainability/` 下的纯 Node.js 工具链自动生成（Advisory 模式，仅报告与基线留存，不阻塞 CI）：
+
+| 文档 | 说明 |
+| :--- | :--- |
+| [reports/maintainability-baseline.md](./reports/maintainability-baseline.md) | **可维护性基线报告（Markdown）**：5 包 × ISO/IEC 25010 六维得分与等级、架构不变量合规、循环依赖、演化热点、代码克隆、无效代码、覆盖率缺口、供应链审计与 P0/P1/P2 整改路线图 |
+| [reports/maintainability-baseline.json](./reports/maintainability-baseline.json) | 同一次评估的机器可读基线（`--compare` 回归对比与 CI 门禁的输入） |
+| [plans/maintainability-evaluation-plan.md](./plans/maintainability-evaluation-plan.md) | 评价体系实施计划（已实施）：指标定义、评分曲线、权重模型与工具链约束 |
+
+复现与回归对比（指标定义与评分曲线见计划文档）：
+
+```bash
+pnpm audit:maintainability --write-baseline docs/reports   # 完整评估（重跑 V8 覆盖率 + 供应链审计）
+pnpm audit:maintainability:fast --skip-network              # 快速评估（复用缓存覆盖率 + 跳过 pnpm audit）
+pnpm audit:maintainability --compare docs/reports/maintainability-baseline.json  # 与基线对比
+node --test tools/maintainability/scoring.test.mjs         # 评分引擎单元测试
+pnpm audit:sonar:scan --dry-run                            # 可选：SonarQube CE 扫描预演
+```
+

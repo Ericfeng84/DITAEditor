@@ -13,3 +13,8 @@ allowBuilds:
 
 overrides:
   "@electron/get@^3.0.0": "^3.1.0"
+  # eslint-plugin-sonarjs 3.0.7 depends on `typescript: ">=5"`, which pnpm resolves to the
+  # TypeScript 7 native-preview package (typescript@7.0.2). Its JS API has no `SyntaxKind`,
+  # so loading the plugin throws `Cannot read properties of undefined (reading 'FunctionType')`.
+  # Pin it to the workspace TypeScript 5.x so the ESLint flat config can load the plugin.
+  "eslint-plugin-sonarjs>typescript": "^5.8.0"
