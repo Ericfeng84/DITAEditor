@@ -690,8 +690,12 @@ test.describe('DITA 1.3 full syntax — lossless XML', () => {
     // atom and the keystroke must leave the section byte-identical.
     const cdataAtom = paragraph.locator('[data-xml-cdata="true"]');
     await expect(cdataAtom).toBeVisible();
+    // Type immediately after the click: do NOT press `End` first. `End` is OS-dependent in Chromium
+    // (on macOS it scrolls instead of moving the text caret, on Linux it jumps to the end of the
+    // paragraph), so relying on it would make the expected insertion OS-specific and could even
+    // clear a NodeSelection on the atom, masking a BUG-04 regression. Clicking and typing keeps this
+    // test about the click itself on every platform.
     await cdataAtom.click();
-    await adminPage.keyboard.press('End');
     await editor.typeText(' touched');
     await editor.saveDraft();
 
@@ -706,9 +710,19 @@ test.describe('DITA 1.3 full syntax — lossless XML', () => {
     // `contenteditable` stores a space typed at a line boundary as U+00A0; that is a DOM-editing
     // artefact unrelated to the CDATA node, so normalise it before the byte comparison.
     const normalized = changed.map((line) => line.replaceAll('\u00a0', ' '));
-    expect(normalized, 'the edit only appends text and keeps the CDATA section intact').toEqual([
-      '    <p id="p_cdata">CDATA example:  touched<![CDATA[if (a < b) { return "raw & unescaped"; }]]> end of CDATA.</p>',
-    ]);
+    expect(normalized, 'the edit only appends text and keeps the CDATA section intact').toHaveLength(
+      1,
+    );
+    const cdataBytes = '<![CDATA[if (a < b) { return "raw & unescaped"; }]]>';
+    // Browser click hit-testing can park the caret on either side of the atom, so accept both exact
+    // insertions next to the CDATA section as long as the CDATA bytes themselves stay untouched.
+    const expectedBefore = `    <p id="p_cdata">CDATA example:  touched${cdataBytes} end of CDATA.</p>`;
+    const expectedAfter = `    <p id="p_cdata">CDATA example: ${cdataBytes} touched end of CDATA.</p>`;
+    expect(normalized[0]).toContain(cdataBytes);
+    expect(
+      [expectedBefore, expectedAfter],
+      'the single changed line is the original paragraph with ` touched` inserted next to the CDATA section',
+    ).toContain(normalized[0]);
   });
 
   test('reports no draft in the shared worktree after an interactive edit', async ({
