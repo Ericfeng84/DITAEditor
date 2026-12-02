@@ -1103,6 +1103,7 @@ export function GlossaryWorkspacePanel({
                   )}
                   <button
                     type="button"
+                    data-testid="glossary-import"
                     onClick={() => setImportOpen(true)}
                     className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[10.5px] font-medium text-slate-600 hover:bg-slate-50"
                   >

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA General Task//EN" "generalTask.dtd">
+<!-- Informal-step task fixture. -->
+<task id="task_informal_steps" xml:lang="en-US">
+  <title>Collect a Support Bundle</title>
+  <shortdesc>Informal steps are prose-style steps without a step list.</shortdesc>
+  <taskbody>
+    <steps-informal>
+      <p>Open the support panel and choose <uicontrol>Collect bundle</uicontrol>.</p>
+      <p>Attach the generated archive to the ticket.</p>
+    </steps-informal>
+    <postreq>
+      <p>Delete the local bundle after upload.</p>
+    </postreq>
+  </taskbody>
+</task>

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE map PUBLIC "-//OASIS//DTD DITA Map//EN" "map.dtd">
+<map id="full_syntax_map" title="Full DITA 1.3 Syntax" xml:lang="en-US">
+  <title>Full DITA 1.3 Syntax</title>
+  <topicmeta>
+    <shortdesc>Stage 2 fixture manual: every modeled DITA 1.3 element.</shortdesc>
+    <keywords>
+      <keyword>e2e</keyword>
+      <keyword>full syntax</keyword>
+    </keywords>
+  </topicmeta>
+  <keydef keys="prod_name">
+    <topicmeta>
+      <keywords>
+        <keyword>DITAEditor</keyword>
+      </keywords>
+    </topicmeta>
+  </keydef>
+  <keydef keys="prod_version">
+    <topicmeta>
+      <keywords>
+        <keyword>1.14</keyword>
+      </keywords>
+    </topicmeta>
+  </keydef>
+  <keydef keys="theme_docs" href="topics/full-concept.dita" format="dita"></keydef>
+  <keydef keys="reuse_note" href="shared/reuse-warehouse.dita" format="dita"></keydef>
+  <topicref href="topics/full-topic.dita" keys="topic_full"></topicref>
+  <topicref href="topics/full-concept.dita"></topicref>
+  <topicref href="topics/full-task.dita"></topicref>
+  <topicref href="topics/full-reference.dita"></topicref>
+  <topicref href="topics/task-unordered.dita"></topicref>
+  <topicref href="topics/task-informal.dita"></topicref>
+</map>

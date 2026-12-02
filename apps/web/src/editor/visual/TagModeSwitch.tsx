@@ -40,6 +40,7 @@ export function TagModeSwitch({
       <Tags className="h-3 w-3 shrink-0" aria-hidden="true" />
       <span className="sr-only">{groupLabel}</span>
       <select
+        data-testid="tag-mode-select"
         className="dita-tb-select dita-tb-select--compact"
         aria-label={groupLabel}
         title={titles[tagDisplayMode]}

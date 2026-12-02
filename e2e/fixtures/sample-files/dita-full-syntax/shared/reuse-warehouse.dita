@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<!-- Reuse warehouse: fragments addressed by conref from other topics. -->
+<topic id="reuse_warehouse" xml:lang="en-US">
+  <title>Reuse Warehouse</title>
+  <shortdesc>Reusable fragments referenced with conref.</shortdesc>
+  <body>
+    <p id="reusable_prereq">A checked-out manual and a running DITA-OT 4.2.1 runtime.</p>
+    <note id="reusable_note" type="important">
+      <p>Shared reuse note that appears in every chapter that pulls it in.</p>
+    </note>
+    <section id="reusable_section">
+      <title>Reusable section</title>
+      <p>Section body that is reused verbatim.</p>
+    </section>
+    <table id="reusable_table">
+      <title>Reusable table</title>
+      <tgroup cols="2">
+        <colspec colname="k" colnum="1"></colspec>
+        <colspec colname="v" colnum="2"></colspec>
+        <tbody>
+          <row>
+            <entry>key</entry>
+            <entry>value</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </table>
+  </body>
+</topic>

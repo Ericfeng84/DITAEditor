@@ -446,6 +446,7 @@ export function IngestPlanReviewStep({
         </button>
         <button
           type="button"
+          data-testid="ingest-plan-back"
           onClick={onBack}
           disabled={busy}
           className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] text-slate-600 hover:bg-slate-50 disabled:opacity-40"
@@ -455,6 +456,7 @@ export function IngestPlanReviewStep({
         </button>
         <button
           type="button"
+          data-testid="ingest-plan-approve"
           onClick={handleApprove}
           disabled={busy}
           className="ml-auto inline-flex items-center gap-1 rounded-md bg-blue-600 px-3 py-1 text-[11px] font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"

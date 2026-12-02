@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<!-- Concept fixture: conbody, conbodydiv, section, sectiondiv and example. -->
+<concept id="full_syntax_concept" xml:lang="en-US">
+  <title>Concept with Nested Divisions</title>
+  <shortdesc>Concept bodies nest divisions down to a section division.</shortdesc>
+  <conbody>
+    <p id="p_concept_intro">Concepts explain what something is. This one also uses the key <keyword keyref="prod_name"></keyword>.</p>
+    <conbodydiv id="conbodydiv_primary">
+      <section id="sec_concept_nested">
+        <title>Section inside a division</title>
+        <p>Section paragraph inside a conbody division (keeps <term>shared vocabulary</term> stable).</p>
+        <sectiondiv id="secdiv_concept">
+          <p>Section division paragraph.</p>
+        </sectiondiv>
+      </section>
+      <example id="ex_concept_nested">
+        <p>Example inside the concept body division.</p>
+      </example>
+    </conbodydiv>
+    <conbodydiv id="conbodydiv_secondary">
+      <section id="sec_concept_third">
+        <title>Third concept section</title>
+        <p>Second division, second section.</p>
+      </section>
+    </conbodydiv>
+    <section id="sec_concept_second">
+      <title>Second concept section</title>
+      <ul>
+        <li>Concept bullet one</li>
+        <li>Concept bullet two</li>
+      </ul>
+    </section>
+    <example id="ex_concept_outer">
+      <p>Outer example paragraph.</p>
+    </example>
+  </conbody>
+</concept>

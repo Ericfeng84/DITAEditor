@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<!-- Unordered-step task fixture. -->
+<task id="task_unordered_steps" xml:lang="en-US">
+  <title>Check the Workbench Prerequisites</title>
+  <abstract>
+    <p>Unordered steps list checks that can be done in any order.</p>
+  </abstract>
+  <taskbody>
+    <context>
+      <p>Every check below must pass before authoring starts.</p>
+    </context>
+    <steps-unordered id="steps_unordered_body">
+      <step>
+        <cmd>Verify the Git worktree is clean.</cmd>
+      </step>
+      <step>
+        <cmd>Verify the DITA-OT runtime reports 4.2.1.</cmd>
+        <info>
+          <p>The runtime probe runs <codeph>dita --version</codeph>.</p>
+        </info>
+      </step>
+    </steps-unordered>
+    <result>
+      <p>The footer strip reports a ready runtime.</p>
+    </result>
+  </taskbody>
+</task>

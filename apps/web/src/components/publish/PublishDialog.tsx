@@ -427,6 +427,7 @@ export function PublishDialog({
 
   return (
     <div
+      data-testid="publish-dialog"
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4"
       role="dialog"
       aria-modal="true"
@@ -543,6 +544,7 @@ export function PublishDialog({
                 Root Map
               </span>
               <select
+                data-testid="publish-root-map"
                 value={rootMap}
                 onChange={(event) => setRootMap(event.target.value)}
                 className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20"
@@ -572,6 +574,7 @@ export function PublishDialog({
                     <button
                       key={item.id}
                       type="button"
+                      data-testid={`publish-format-${item.id}`}
                       aria-pressed={format === item.id}
                       onClick={() => setFormat(item.id)}
                       className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium ${
@@ -593,6 +596,7 @@ export function PublishDialog({
                 {t('publish.ditavalLabel')}
               </span>
               <select
+                data-testid="publish-ditaval"
                 value={ditaval}
                 onChange={(event) => setDitaval(event.target.value)}
                 className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20"
@@ -611,6 +615,7 @@ export function PublishDialog({
                 {t('publish.titleLabel')}
               </span>
               <input
+                data-testid="publish-title"
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
                 placeholder={defaultTitle}
@@ -620,6 +625,7 @@ export function PublishDialog({
 
             <button
               type="button"
+              data-testid="publish-start"
               disabled={!canPublish}
               onClick={() => void submit()}
               className="inline-flex h-[30px] items-center gap-1.5 rounded-md bg-slate-900 px-3 text-[11px] font-medium text-white hover:bg-slate-800 disabled:opacity-40"
@@ -713,6 +719,7 @@ export function PublishDialog({
             <div className="flex flex-wrap items-center gap-2 px-4 py-1.5">
               <button
                 type="button"
+                data-testid="publish-theme-toggle"
                 aria-expanded={themeExpanded}
                 onClick={() => setThemeExpanded((expanded) => !expanded)}
                 className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 hover:text-slate-900"
@@ -740,6 +747,7 @@ export function PublishDialog({
                   >
                     <input
                       type="checkbox"
+                      data-testid="publish-save-default-html"
                       checked={saveAsDefault}
                       onChange={(event) => setSaveAsDefault(event.target.checked)}
                       className="h-3 w-3 rounded border-slate-300 text-blue-600"
@@ -820,6 +828,7 @@ export function PublishDialog({
             <div className="flex flex-wrap items-center gap-2 px-4 py-1.5">
               <button
                 type="button"
+                data-testid="publish-pdf-theme-toggle"
                 aria-expanded={pdfThemeExpanded}
                 onClick={() => setPdfThemeExpanded((expanded) => !expanded)}
                 className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 hover:text-slate-900"
@@ -852,6 +861,7 @@ export function PublishDialog({
                   >
                     <input
                       type="checkbox"
+                      data-testid="publish-save-default-pdf"
                       checked={pdfSaveAsDefault}
                       onChange={(event) => setPdfSaveAsDefault(event.target.checked)}
                       className="h-3 w-3 rounded border-slate-300 text-blue-600"
@@ -948,7 +958,10 @@ export function PublishDialog({
                 />
               </button>
             </div>
-            <div className="dita-scroller min-h-0 flex-1 overflow-y-auto p-1.5">
+            <div
+              data-testid="publish-jobs"
+              className="dita-scroller min-h-0 flex-1 overflow-y-auto p-1.5"
+            >
               {jobs.length === 0 ? (
                 <p className="px-2 py-8 text-center text-[11px] text-slate-500">
                   {t('publish.historyEmpty')}
@@ -962,6 +975,7 @@ export function PublishDialog({
                     <button
                       key={job.id}
                       type="button"
+                      data-testid={`publish-job-${job.id}`}
                       onClick={() => selectJob(job.id)}
                       className={`mb-1 block w-full rounded-md border px-2 py-1.5 text-left text-[11px] ${
                         active
@@ -1099,6 +1113,7 @@ export function PublishDialog({
                     {selectedJob.status === 'succeeded' && selectedJob.previewUrl ? (
                       <button
                         type="button"
+                        data-testid="publish-preview-link"
                         onClick={() => window.open(selectedJob.previewUrl ?? '', '_blank', 'noopener')}
                         className="dita-mini-btn bg-white px-2 py-1"
                       >
@@ -1109,6 +1124,7 @@ export function PublishDialog({
                     {selectedJob.status === 'succeeded' && selectedJob.artifactUrl ? (
                       <a
                         href={selectedJob.artifactUrl}
+                        data-testid="publish-artifact-link"
                         className="dita-mini-btn bg-white px-2 py-1"
                         target="_blank"
                         rel="noreferrer"

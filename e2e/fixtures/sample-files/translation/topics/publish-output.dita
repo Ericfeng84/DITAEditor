@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="publish_output" xml:lang="en-US">
+  <title>Publish output</title>
+  <body>
+    <p>Publish the manual with <codeph>dita --input=manual.ditamap --format=html5</codeph>.</p>
+    <p>Then press <uicontrol>Publish</uicontrol> in the workbench to download the bundle.</p>
+    <ul>
+      <li>The HTML5 theme is applied after the transform.</li>
+      <li>PDF output embeds the Noto CJK fonts.</li>
+    </ul>
+  </body>
+</topic>

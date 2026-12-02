@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<!-- Strict task fixture: every strict task-body element, including steptroubleshooting and tutorialinfo. -->
+<task id="full_syntax_task" xml:lang="en-US">
+  <title>Publish a Manual with the Strict Task Model</title>
+  <shortdesc>The strict task model keeps <codeph>cmd</codeph> first in every step.</shortdesc>
+  <taskbody>
+    <prereq>
+      <p id="p_prereq">DITA-OT 4.2.1 and a checked-out manual are required.</p>
+    </prereq>
+    <context>
+      <p id="p_context">Publishing reads the clean baseline unless you choose <uicontrol>my_drafts</uicontrol>.</p>
+    </context>
+    <steps id="steps_strict">
+      <stepsection id="stepsection_intro">
+        <p>Prepare the build inputs.</p>
+      </stepsection>
+      <step id="step_choose_format">
+        <cmd>Choose the output format <keyword keyref="prod_name"></keyword>.</cmd>
+        <info>
+          <p id="p_info">The format decides which theme family is offered.</p>
+        </info>
+        <itemgroup>
+          <p id="p_itemgroup">Both formats are supported by the same job queue.</p>
+        </itemgroup>
+        <choices>
+          <choice>html5</choice>
+          <choice>pdf</choice>
+        </choices>
+        <stepxmp>
+          <p id="p_stepxmp">For example <codeph>--format=html5</codeph>.</p>
+        </stepxmp>
+        <substeps id="substeps_nested">
+          <substep>
+            <cmd>Open the publish panel.</cmd>
+          </substep>
+          <substep>
+            <cmd>Pick the format.</cmd>
+            <info>
+              <p>Substeps accept their own info blocks.</p>
+            </info>
+          </substep>
+        </substeps>
+        <steptroubleshooting>
+          <p id="p_steptroubleshooting">If the format list is empty, check the DITA-OT runtime status.</p>
+        </steptroubleshooting>
+      </step>
+      <step id="step_choice_table">
+        <cmd>Pick a theme from the choice table.</cmd>
+        <choicetable id="choicetable_themes">
+          <chrow>
+            <choption>docs</choption>
+            <chdesc>Documentation theme with an accent colour.</chdesc>
+          </chrow>
+          <chrow>
+            <choption>modern</choption>
+            <chdesc>High-contrast theme for PDF.</chdesc>
+          </chrow>
+        </choicetable>
+        <stepresult>
+          <p id="p_stepresult">The job appears in the queue with a progress indicator.</p>
+        </stepresult>
+      </step>
+      <step id="step_tutorial">
+        <cmd>Review the tutorial note.</cmd>
+        <tutorialinfo>
+          <p id="p_tutorialinfo">Tutorial info renders inside the step body.</p>
+        </tutorialinfo>
+      </step>
+    </steps>
+    <result>
+      <p id="p_result">The converted output is downloadable as a ZIP archive.</p>
+    </result>
+    <tasktroubleshooting>
+      <p id="p_tasktroubleshooting">A failed build links its log line into the Problems panel.</p>
+    </tasktroubleshooting>
+    <example id="ex_task">
+      <p>Example body inside the task body.</p>
+    </example>
+    <postreq>
+      <p id="p_postreq">Archive the job log for the release record.</p>
+    </postreq>
+  </taskbody>
+</task>

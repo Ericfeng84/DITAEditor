@@ -1,0 +1,29 @@
+{
+  "name": "@dita/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Playwright end-to-end suite for the DITAEditor workbench, marketing site sandbox and desktop shell.",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:e2e": "playwright test",
+    "test:e2e:smoke": "playwright test --grep @smoke",
+    "test:e2e:web": "playwright test --project web-e2e",
+    "build:site-e2e": "node scripts/build-site-for-e2e.mjs",
+    "test:e2e:site": "node scripts/build-site-for-e2e.mjs && playwright test --project site-e2e",
+    "test:e2e:desktop": "playwright test --project desktop-e2e",
+    "test:e2e:publish-real": "playwright test --project publish-real-e2e",
+    "install:browsers": "playwright install chromium"
+  },
+  "dependencies": {
+    "@dita/api": "workspace:*",
+    "@dita/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^22.13.0",
+    "dotenv": "^18.0.10",
+    "typescript": "^5.8.0"
+  }
+}

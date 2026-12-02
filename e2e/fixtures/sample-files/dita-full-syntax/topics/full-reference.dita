@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<!-- Reference fixture: refbody, refsyn, refbodydiv, properties and both table models. -->
+<reference id="full_syntax_reference" xml:lang="en-US">
+  <title>Publish Options Reference</title>
+  <shortdesc>Reference bodies combine a syntax block, a division and a properties table.</shortdesc>
+  <refbody>
+    <refsyn id="refsyn_options" spectitle="Syntax">
+      <codeblock id="cb_refsyn">dita --input=full-syntax.ditamap --format=html5 --output=out/html5</codeblock>
+    </refsyn>
+    <refbodydiv id="refbodydiv_flags">
+      <section id="sec_flags">
+        <title>Flags</title>
+        <p>The flag table below lists the accepted options.</p>
+      </section>
+      <properties id="props_flags">
+        <prophead>
+          <proptypehd>Type</proptypehd>
+          <propvaluehd>Value</propvaluehd>
+          <propdeschd>Description</propdeschd>
+        </prophead>
+        <property>
+          <proptype>string</proptype>
+          <propvalue>html5</propvalue>
+          <propdesc>HTML5 transtype with a theme post-processor.</propdesc>
+        </property>
+        <property>
+          <proptype>string</proptype>
+          <propvalue>pdf</propvalue>
+          <propdesc>PDF transtype with a Noto CJK font mapping.</propdesc>
+        </property>
+      </properties>
+    </refbodydiv>
+    <table id="t_refbody">
+      <title>Option matrix</title>
+      <tgroup cols="2">
+        <colspec colname="opt" colnum="1"></colspec>
+        <colspec colname="meaning" colnum="2"></colspec>
+        <tbody>
+          <row>
+            <entry>--format</entry>
+            <entry>Requested output format.</entry>
+          </row>
+          <row>
+            <entry>--theme</entry>
+            <entry>Static HTML5 theme identifier.</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </table>
+  </refbody>
+</reference>

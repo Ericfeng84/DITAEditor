@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE map PUBLIC "-//OASIS//DTD DITA Map//EN" "map.dtd">
+<map id="translation_manual" xml:lang="en-US">
+  <title>Stage 3 translation source</title>
+  <keydef keys="product_name">
+    <topicmeta>
+      <keywords>
+        <keyword>DITAEditor</keyword>
+      </keywords>
+    </topicmeta>
+  </keydef>
+  <topicref href="topics/open-manual.dita"/>
+  <topicref href="topics/publish-output.dita"/>
+</map>

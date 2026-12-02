@@ -17,6 +17,7 @@
 | [design/ai-contract.md](./design/ai-contract.md) | **AI 辅助跨包接口契约**：`@dita/core` / `@dita/api` / `@dita/web` 间的类型、SSE 协议与安全边界真相源 |
 | [design/help-center.md](./design/help-center.md) | **应用内帮助中心与 DITA 规范文档**：七章信息架构、派生式速查（`DITA_SEQUENCE_MODEL`）、外链/离线降级与文档站两页扩展 |
 | [design/workbench-ux-architecture.md](./design/workbench-ux-architecture.md) | **工作台信息结构与交互设计规范**：壳层包含层级、左栏降噪、自适应标签显示模式（只读无标签/编辑仅标签）、单一信源与 AI/只读交互引导 |
+| [design/e2e-testing.md](./design/e2e-testing.md) | **E2E 测试体系（现状）**：四层 Project 架构（Web/Site/Electron/真实 DITA-OT）、`.env` 契约、本机与 CI 命令、真实 DITA-OT 与真实 LLM 断言、调试与排障、已知缺陷登记 |
 
 ## 二、架构决策记录（ADR）
 
@@ -78,3 +79,6 @@
 | [plans/phase22-bilingual-review-ui-alignment.md](./plans/phase22-bilingual-review-ui-alignment.md) | ✅ 已实现 | Phase 22：双语审校工作台 UI/UX 规范统一与场景化重构（视口锁定三栏、单行三段顶栏、3-Tab 检查器、标准签入弹窗与 CodeMirror XML 对比） |
 | [plans/map-load-performance-optimization.md](./plans/map-load-performance-optimization.md) | ✅ 已实现（P0–P4） | v1.13.x 性能专项：启动编排、会话快路径、Map 闭包批量加载、解析缓存、冷索引/语义上下文 |
 | [plans/release-version-and-desktop-update.md](./plans/release-version-and-desktop-update.md) | ✅ 已实现 | Release 版本号展示、发版自动同步（CI + 脚本）与桌面端更新下载提醒 |
+| [plans/e2e-testing-plan.md](./plans/e2e-testing-plan.md) | ✅ 已实现 | 完整 E2E 测试体系：Web 全栈（含 DITA 1.3 全语法编辑/修改/转换）、真实 DITA-OT 4.2.1、真实 LLM（`.env`）、Site、Electron 桌面端与自动 CI（现状见 [design/e2e-testing.md](./design/e2e-testing.md)） |
+| [plans/e2e-discovered-bugs.md](./plans/e2e-discovered-bugs.md) | 📋 待排期修复 | E2E 全量测试首轮运行识别的 12 项应用缺陷与 3 项工程观察清单（按要求先清单化、未擅自修改业务代码） |
+| [plans/maintainability-evaluation-plan.md](./plans/maintainability-evaluation-plan.md) | 📝 待实施 | 基于开源软件的项目可维护性评价体系规划：ISO/IEC 25010 六维 CLI 工具链（ESLint/SonarJS、dependency-cruiser、jscpd、knip、Vitest V8 覆盖率、Git 演化热点）、可选 Docker SonarQube CE 与 5 包基线诊断报告 |

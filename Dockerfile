@@ -22,6 +22,9 @@ COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 COPY apps/site/package.json apps/site/
 COPY apps/desktop/package.json apps/desktop/
+# The E2E suite is a workspace project, so `--frozen-lockfile` needs its manifest to validate the
+# lockfile. Playwright and its browsers are never installed in this image.
+COPY e2e/package.json e2e/
 RUN pnpm install --frozen-lockfile --filter @dita/core --filter @dita/web --filter @dita/api
 
 COPY . .

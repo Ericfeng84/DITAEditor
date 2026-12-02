@@ -195,9 +195,15 @@ export function AppShell() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
         <div className="max-w-md rounded-xl border border-rose-200 bg-white p-5 text-center">
-          <h1 className="text-sm font-semibold text-slate-900">{t('workbench.error', { message: editor.message })}</h1>
+          <h1
+            className="text-sm font-semibold text-slate-900"
+            data-testid="manual-load-error"
+          >
+            {t('workbench.error', { message: editor.message })}
+          </h1>
           <button
             type="button"
+            data-testid="manual-load-error-home"
             onClick={() => navigate(hubPath())}
             className="mt-3 rounded-md bg-slate-900 px-3 py-1.5 text-[11.5px] font-medium text-white hover:bg-slate-800"
           >

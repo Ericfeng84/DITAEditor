@@ -72,6 +72,7 @@ export function ReadOnlyBanner({
     <div
       role="status"
       aria-live="polite"
+      data-testid="readonly-banner"
       title={editability.reason}
       className={`flex shrink-0 items-center gap-2 border-b px-3 py-1.5 text-[11.5px] ${toneStyles[state]}`}
     >
@@ -91,6 +92,7 @@ export function ReadOnlyBanner({
             type="button"
             disabled={busy || blockedByOther}
             onClick={onCheckout}
+            data-testid="readonly-checkout"
             title={blockedByOther ? t('lock.needRelease', { name: ownerName }) : t('readOnly.editAttemptHint')}
             data-nudging={nudging ? 'true' : 'false'}
             className={`inline-flex items-center gap-1 rounded bg-blue-600 px-2 py-0.5 font-medium text-white transition-shadow hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40 ${
@@ -117,6 +119,7 @@ export function ReadOnlyBanner({
         <button
           type="button"
           onClick={onRefresh}
+          data-testid="readonly-refresh"
           title={t('lock.refresh')}
           aria-label={t('lock.refresh')}
           className="inline-flex items-center gap-1 rounded border border-current/25 bg-white/80 px-1.5 py-0.5 hover:bg-white"

@@ -437,6 +437,7 @@ export function PdfThemeSelector({
                   role="radio"
                   aria-checked={isSelected}
                   aria-label={t('publish.pdf.cardAria', { name: descriptor.name })}
+                  data-testid={`pdf-theme-${descriptor.id}`}
                   tabIndex={isSelected ? 0 : -1}
                   disabled={disabled}
                   onClick={() => select(descriptor)}

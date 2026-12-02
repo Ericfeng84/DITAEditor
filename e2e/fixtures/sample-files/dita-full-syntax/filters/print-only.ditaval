@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<val>
+  <prop att="audience" val="internal" action="exclude"></prop>
+  <prop att="otherprops" val="draft-only" action="exclude"></prop>
+  <prop att="product" val="legacy" action="exclude"></prop>
+  <prop att="audience" val="developer" action="flag" backcolor="#FFF3CD"></prop>
+</val>

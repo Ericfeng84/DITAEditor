@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="open_manual" xml:lang="en-US">
+  <title>Open a manual</title>
+  <shortdesc>Open the <keyword keyref="product_name"/> manual from the workbench hub.</shortdesc>
+  <body>
+    <p>Select a manual, then choose <uicontrol>Open</uicontrol> to start editing.</p>
+    <p>Run <codeph>git status</codeph> to confirm the workspace is clean before you start.</p>
+    <note type="tip">Every edit is stored in your personal draft until you check it in.</note>
+  </body>
+</topic>

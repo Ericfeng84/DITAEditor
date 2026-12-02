@@ -356,6 +356,7 @@ export function IngestUploadStep({
       >
         <input
           ref={inputRef}
+          data-testid="ingest-file-input"
           type="file"
           accept={accept || undefined}
           className="hidden"
@@ -597,6 +598,7 @@ export function IngestUploadStep({
         </button>
         <button
           type="button"
+          data-testid="ingest-upload-submit"
           onClick={handleSubmit}
           disabled={submitting}
           className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-3 py-1 text-[11px] font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"

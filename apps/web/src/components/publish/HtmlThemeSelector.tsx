@@ -321,6 +321,7 @@ export function HtmlThemeSelector({
                   role="radio"
                   aria-checked={isSelected}
                   aria-label={t('publish.theme.cardAria', { name: descriptor.name })}
+                  data-testid={`html-theme-${descriptor.id}`}
                   tabIndex={isSelected ? 0 : -1}
                   disabled={disabled}
                   onClick={() => select(descriptor)}

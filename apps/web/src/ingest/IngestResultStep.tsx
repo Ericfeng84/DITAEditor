@@ -77,7 +77,7 @@ export function IngestResultStep({
       : t('ingest.result.titleFailed');
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2.5" data-testid="ingest-result" data-status={job.status}>
       <div
         className={`flex items-start gap-2 rounded-lg border p-2.5 ${
           succeeded
@@ -101,7 +101,9 @@ export function IngestResultStep({
           )}
         </span>
         <div className="min-w-0 flex-1">
-          <h3 className="text-[12px] font-semibold text-slate-900">{title}</h3>
+          <h3 className="text-[12px] font-semibold text-slate-900" data-testid="ingest-result-headline">
+            {title}
+          </h3>
           <p className="mt-0.5 text-[10px] text-slate-500">
             {cancelled
               ? t('ingest.result.cancelledBody')
@@ -114,7 +116,7 @@ export function IngestResultStep({
 
       {succeeded ? (
         <>
-          <section className="grid gap-1.5 sm:grid-cols-2">
+          <section className="grid gap-1.5 sm:grid-cols-2" data-testid="ingest-result-layers">
             <div className="rounded-lg border border-slate-200 bg-white px-2 py-1.5">
               <div className="flex items-center gap-1.5">
                 <ShieldCheck className="h-3 w-3 text-slate-500" aria-hidden="true" />
@@ -186,7 +188,7 @@ export function IngestResultStep({
           ) : null}
 
           <div className="grid gap-2 sm:grid-cols-2">
-            <section className="min-w-0 rounded-lg border border-slate-200">
+            <section className="min-w-0 rounded-lg border border-slate-200" data-testid="ingest-result-topics">
               <h4 className="border-b border-slate-200 bg-slate-50/70 px-2 py-1 text-[10px] font-semibold text-slate-700">
                 {t('ingest.result.topics')}
               </h4>
@@ -211,7 +213,7 @@ export function IngestResultStep({
               )}
             </section>
 
-            <section className="min-w-0 rounded-lg border border-slate-200">
+            <section className="min-w-0 rounded-lg border border-slate-200" data-testid="ingest-result-assets">
               <h4 className="border-b border-slate-200 bg-slate-50/70 px-2 py-1 text-[10px] font-semibold text-slate-700">
                 {t('ingest.result.assets')}
               </h4>
@@ -253,6 +255,7 @@ export function IngestResultStep({
         {succeeded ? (
           <button
             type="button"
+            data-testid="ingest-result-open"
             onClick={job.targetMode === 'new_manual' ? onOpenManual : onOpenDrafts}
             className="ml-auto inline-flex items-center gap-1 rounded-md bg-blue-600 px-3 py-1 text-[11px] font-medium text-white hover:bg-blue-700"
           >

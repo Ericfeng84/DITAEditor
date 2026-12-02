@@ -116,6 +116,9 @@ export function createMapTreeNodeRenderer(actions: MapNodeRowActions) {
     return (
       <div
         ref={dragHandle}
+        data-map-row="true"
+        data-map-tag={data.tagName}
+        data-map-path={data.resolvedTargetPath ?? ''}
         style={{
           ...style,
           ...(isFlagged && !node.isSelected && flagBg ? { backgroundColor: flagBg } : {}),

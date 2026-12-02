@@ -697,6 +697,7 @@ export function CheckinDialog({
             <label className="shrink-0">
               <span className="mb-1 block text-[11px] font-semibold text-slate-600">{t('checkin.messageLabel')}</span>
               <input
+                data-testid="checkin-message"
                 value={message}
                 onChange={(event) => setMessage(event.target.value)}
                 placeholder={t('checkin.messagePlaceholder')}

@@ -115,6 +115,8 @@ export function ManualFormDialog({
   return (
     <dialog
       ref={dialogRef}
+      data-testid="manual-form-dialog"
+      data-mode={editing ? 'edit' : formMode}
       aria-labelledby={titleId}
       {...({ closedby: 'any' } as Record<string, string>)}
       className="dita-dialog w-full max-w-md rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl"
@@ -146,6 +148,7 @@ export function ManualFormDialog({
                 <button
                   key={item.id}
                   type="button"
+                  data-testid={`manual-form-mode-${item.id}`}
                   aria-pressed={active}
                   onClick={() => setFormMode(item.id)}
                   className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 font-semibold transition-colors ${
@@ -168,6 +171,7 @@ export function ManualFormDialog({
           </label>
           <input
             id="manual-form-name"
+            data-testid="manual-form-name"
             value={name}
             onChange={(event) => setName(event.target.value)}
             placeholder={t('workbench.formNamePlaceholder')}
@@ -281,6 +285,7 @@ export function ManualFormDialog({
           </button>
           <button
             type="submit"
+            data-testid="manual-form-submit"
             disabled={busy}
             className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-3 py-1.5 text-[11.5px] font-medium text-white hover:bg-blue-700 disabled:opacity-50"
           >

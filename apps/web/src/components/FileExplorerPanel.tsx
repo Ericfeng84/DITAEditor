@@ -164,6 +164,8 @@ export function FileExplorerPanel({
           <button
             type="button"
             onClick={() => toggleDir(node.path)}
+            data-testid="file-dir"
+            data-dir-path={node.path}
             style={{ paddingLeft: `${padLeft}px` }}
             className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left text-xs font-medium text-slate-700 hover:bg-slate-100"
           >
@@ -209,6 +211,7 @@ export function FileExplorerPanel({
           <input
             type="text"
             autoFocus
+            data-testid="file-rename-input"
             value={renameValue}
             onChange={(e) => setRenameValue(e.target.value)}
             onBlur={() => commitRename(node.path)}
@@ -224,6 +227,9 @@ export function FileExplorerPanel({
     return (
       <div
         key={node.path}
+        data-testid="file-row"
+        data-file-path={node.path}
+        data-file-kind={node.kind}
         style={{ paddingLeft: `${padLeft + 14}px` }}
         className={`group flex items-center gap-1.5 rounded px-2 py-1 text-xs ${
           isActive

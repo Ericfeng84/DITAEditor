@@ -76,6 +76,7 @@ export function DelegateTopicDialog({
   return (
     <dialog
       ref={dialogRef}
+      data-testid="delegate-topic-dialog"
       aria-labelledby={titleId}
       {...({ closedby: 'any' } as Record<string, string>)}
       className="dita-dialog w-full max-w-md rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl"
@@ -124,6 +125,7 @@ export function DelegateTopicDialog({
           ) : (
             <select
               id="delegate-assignee"
+              data-testid="delegate-topic-assignee"
               value={assigneeId}
               onChange={(event) => setAssigneeId(event.target.value)}
               className="h-8 w-full rounded-md border border-slate-300 bg-white px-2 text-[12px] outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
@@ -146,6 +148,7 @@ export function DelegateTopicDialog({
               </label>
               <textarea
                 id="delegate-note"
+                data-testid="delegate-topic-note"
                 value={note}
                 onChange={(event) => setNote(event.target.value)}
                 placeholder={t('assignments.dialogNotePlaceholder')}
@@ -160,6 +163,7 @@ export function DelegateTopicDialog({
               </label>
               <input
                 id="delegate-due"
+                data-testid="delegate-topic-due"
                 type="date"
                 value={dueDate}
                 onChange={(event) => setDueDate(event.target.value)}
@@ -185,6 +189,7 @@ export function DelegateTopicDialog({
           </button>
           <button
             type="submit"
+            data-testid="delegate-topic-submit"
             disabled={busy || candidates.length === 0}
             className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-3 py-1.5 text-[11.5px] font-medium text-white hover:bg-blue-700 disabled:opacity-50"
           >

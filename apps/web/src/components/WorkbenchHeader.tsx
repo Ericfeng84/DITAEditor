@@ -182,6 +182,8 @@ export function WorkbenchHeader({
             <button
               key={item.id}
               type="button"
+              data-testid={`header-mode-${item.id}`}
+              data-active={active ? 'true' : 'false'}
               aria-pressed={active}
               disabled={!activeTab}
               onClick={() => onChangeMode(item.id)}

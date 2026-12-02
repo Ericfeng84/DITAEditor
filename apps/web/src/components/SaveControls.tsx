@@ -42,6 +42,8 @@ export function SaveControls({
     <div className="flex shrink-0 items-center gap-1">
       <button
         type="button"
+        data-testid="save-controls-save"
+        data-dirty-count={dirtyCount}
         disabled={disabled}
         onClick={onSave}
         title={
@@ -73,6 +75,7 @@ export function SaveControls({
       {isCurrentDirty && !readOnly ? (
         <button
           type="button"
+          data-testid="save-controls-reset"
           onClick={onResetBaseline}
           className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
           title={t('header.reset.title')}

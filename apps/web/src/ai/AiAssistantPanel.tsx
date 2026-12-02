@@ -687,6 +687,7 @@ export function AiAssistantPanel({
                 {onPreviewDiff ? (
                   <button
                     type="button"
+                    data-testid="ai-preview-diff"
                     onClick={onPreviewDiff}
                     className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] text-slate-700 hover:bg-slate-50"
                   >
@@ -753,6 +754,7 @@ export function AiAssistantPanel({
             <button
               key={option.id}
               type="button"
+              data-testid={`ai-task-${option.id}`}
               title={t(option.hintKey)}
               onClick={() => setTaskType(option.id)}
               className={`rounded px-1.5 py-0.5 text-[9.5px] font-medium transition-colors ${
@@ -770,6 +772,7 @@ export function AiAssistantPanel({
         </div>
         <textarea
           ref={composerRef}
+          data-testid="ai-composer"
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
@@ -804,6 +807,7 @@ export function AiAssistantPanel({
             <button
               type="button"
               onClick={handleSubmit}
+              data-testid="ai-send"
               disabled={readOnly && taskType !== 'ask'}
               className="inline-flex items-center gap-1 rounded bg-blue-600 px-2 py-1 text-[10px] font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
             >

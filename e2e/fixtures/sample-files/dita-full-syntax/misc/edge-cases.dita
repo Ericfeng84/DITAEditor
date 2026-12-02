@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?xml-model href="urn:oasis:names:tc:dita:rng:topic.rng" schematypens="http://relaxng.org/ns/structure/1.0"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<!-- Edge-case topic: intentionally outside the published map so the DTD-invalid extras never reach DITA-OT. -->
+<topic id="edge_cases_topic" xml:lang="en-US">
+  <title>Lossless Edge Cases</title>
+  <shortdesc>Comments, processing instructions, CDATA, nested-block paragraphs and unknown elements.</shortdesc>
+  <body>
+    <!-- Body-level editorial comment that must survive every save -->
+    <p id="p_nested_blocks">A paragraph that owns block children.<ul><li>Nested bullet inside the paragraph</li></ul></p>
+    <?oxy_comment_start author="reviewer" comment="Keep this processing instruction"?>
+    <p id="p_cdata">CDATA example: <![CDATA[if (a < b) { return "raw & unescaped"; }]]> end of CDATA.</p>
+    <?oxy_comment_end?>
+    <section id="sec_unknown">
+      <title>Unknown elements</title>
+      <acme:widget xmlns:acme="urn:acme:widget" outputclass="vendor" audience="admin" id="widget_1">
+        <acme:label acme:weight="bold">Vendor label</acme:label>
+      </acme:widget>
+      <pre id="pre_preserve" xml:space="preserve">  two leading spaces
+	one tab
+trailing spaces   </pre>
+    </section>
+  </body>
+</topic>

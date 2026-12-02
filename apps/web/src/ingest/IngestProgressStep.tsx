@@ -78,10 +78,13 @@ export function IngestProgressStep({
   const latest = logs[logs.length - 1];
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2.5" data-testid="ingest-progress" data-status={job.status}>
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-[11px] font-semibold text-slate-800">{t('ingest.progress.title')}</h3>
-        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9.5px] font-medium text-slate-600">
+        <span
+          data-testid="ingest-progress-percent"
+          className="rounded bg-slate-100 px-1.5 py-0.5 text-[9.5px] font-medium text-slate-600"
+        >
           {t('ingest.progress.percent', { percent })}
         </span>
         <span className="text-[9.5px] text-slate-400">
@@ -163,6 +166,8 @@ export function IngestProgressStep({
               {topics.map((topic) => (
                 <li
                   key={topic.topicId}
+                  data-testid={`ingest-topic-${topic.topicId}`}
+                  data-status={topic.status}
                   className={`rounded border px-1.5 py-1 ${TOPIC_TONE[topic.status]}`}
                   title={topic.error ?? topic.filePath}
                 >

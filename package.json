@@ -12,6 +12,12 @@
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
     "dev": "turbo run dev",
+    "test:e2e": "pnpm --filter @dita/e2e test:e2e",
+    "test:e2e:smoke": "pnpm --filter @dita/e2e test:e2e:smoke",
+    "test:e2e:web": "pnpm --filter @dita/e2e test:e2e:web",
+    "test:e2e:site": "pnpm --filter @dita/e2e test:e2e:site",
+    "test:e2e:desktop": "pnpm --filter @dita/e2e test:e2e:desktop",
+    "test:e2e:publish-real": "pnpm --filter @dita/e2e test:e2e:publish-real",
     "release:bump": "node scripts/bump-version.mjs",
     "release:check": "node scripts/bump-version.mjs --check"
   },

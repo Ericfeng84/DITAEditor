@@ -399,6 +399,7 @@ export function DocumentIngestDialog({
 
   return (
     <div
+      data-testid="ingest-dialog"
       className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/60 p-3"
       role="dialog"
       aria-modal="true"

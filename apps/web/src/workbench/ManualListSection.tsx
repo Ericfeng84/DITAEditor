@@ -67,6 +67,7 @@ export function ManualListSection({
             />
             <input
               type="search"
+              data-testid="hub-search"
               value={query}
               onChange={(event) => onQueryChange(event.target.value)}
               placeholder={t('workbench.searchPlaceholder')}
@@ -90,6 +91,7 @@ export function ManualListSection({
           <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
+              data-testid="hub-import-manual"
               onClick={onImport}
               title={t('ingest.entry.hubTooltip')}
               aria-label={t('ingest.entry.hubAria')}
@@ -100,6 +102,7 @@ export function ManualListSection({
             </button>
             <button
               type="button"
+              data-testid="hub-attach-manual"
               onClick={onAttach}
               className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-[11.5px] font-medium text-slate-700 transition-colors hover:bg-slate-50"
             >
@@ -108,6 +111,7 @@ export function ManualListSection({
             </button>
             <button
               type="button"
+              data-testid="hub-new-manual"
               onClick={onCreate}
               className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2.5 py-1.5 text-[11.5px] font-medium text-white transition-colors hover:bg-blue-700"
             >

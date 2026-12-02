@@ -130,6 +130,9 @@ export function ManualCard({
 
   return (
     <article
+      data-testid={`manual-card-${manual.id}`}
+      data-builtin={manual.isBuiltin ? 'true' : 'false'}
+      data-archived={manual.archived ? 'true' : 'false'}
       className={`group relative flex flex-col rounded-xl border bg-white p-4 transition-shadow hover:shadow-md ${
         displayExists ? 'border-slate-200' : 'border-amber-200 bg-amber-50/40'
       }`}
@@ -137,7 +140,12 @@ export function ManualCard({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
-            <h3 className="truncate text-[13px] font-semibold text-slate-900">{manual.name}</h3>
+            <h3
+              data-testid={`manual-card-name-${manual.id}`}
+              className="truncate text-[13px] font-semibold text-slate-900"
+            >
+              {manual.name}
+            </h3>
             {manual.isBuiltin ? (
               <span className="rounded border border-slate-200 bg-slate-50 px-1 py-[1px] text-[10px] font-medium text-slate-500">
                 {t('workbench.badgeBuiltin')}
