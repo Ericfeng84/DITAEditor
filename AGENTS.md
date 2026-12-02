@@ -48,7 +48,7 @@ DITAEditor/
 ├── Dockerfile              # Single container: Node + JRE 21 + DITA-OT 4.2.1 + Noto CJK (opt-in INSTALL_MARKITDOWN)
 ├── docker-compose.yml      # Full stack: ditaeditor + docling-serve sidecar (Phase 14)
 ├── docs/                   # Docs index (README.md), architecture baseline, design/, deploy/, adr/, dita/, plans/
-└── graphify-out/           # Persistent codebase knowledge graph (graph.json, GRAPH_REPORT.md, graph.html)
+└── graphify-out/           # Local-only (gitignored) codebase knowledge graph generated via `graphify update .`
 ```
 
 ## 3. Build, Typecheck & Test Commands
@@ -173,8 +173,9 @@ Always run `pnpm -r build && pnpm -r typecheck && pnpm -r test` after code chang
 
 ## 6. Knowledge Graph Workflow (`graphify`)
 
-This repository maintains a persistent knowledge graph at `graphify-out/`:
+This repository uses a local-only (gitignored) knowledge graph at `graphify-out/`:
 
 - For codebase or architecture questions when `graphify-out/graph.json` exists, query the graph first via `graphify query "<question>"`, `graphify path "<A>" "<B>"`, or `graphify explain "<concept>"` before broad raw greps.
+- If `graphify-out/graph.json` does not exist yet in a fresh checkout, build it locally with `graphify update .` (AST-only, zero API cost).
 - Read `graphify-out/GRAPH_REPORT.md` for high-level architecture orientation when targeted queries are insufficient.
-- After modifying code files in a session, run `graphify update .` (AST-only, zero API cost) to keep `graphify-out/` current.
+- After modifying code files in a session, run `graphify update .` locally to keep `graphify-out/` current (do **not** commit `graphify-out/` to Git).

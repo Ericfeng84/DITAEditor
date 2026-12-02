@@ -8,9 +8,8 @@ coverage/
 *.log
 .env
 .env.local
-graphify-out/.graphify_python
-graphify-out/.graphify_root
-graphify-out/cache/
+# Local graphify knowledge graph (regenerated locally via `graphify update .`; never commit)
+graphify-out/
 .dita-workspaces/
 .astro/
 apps/desktop/stage/
