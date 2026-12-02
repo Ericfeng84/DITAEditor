@@ -3306,9 +3306,9 @@
     "semantic_hash": ""
   },
   "docs/README.md": {
-    "mtime": 1796187446.1462913,
-    "seen": 1796187582.534273,
-    "ast_hash": "cc259d206d8dbbb15cd720fe298f58f8",
+    "mtime": 1796187778.677105,
+    "seen": 1796187906.221028,
+    "ast_hash": "fda90f4eff75c0a99965f19753235be7",
     "semantic_hash": ""
   },
   "docs/deploy/gcp-cloudrun.md": {
@@ -4890,9 +4890,9 @@
     "semantic_hash": ""
   },
   "e2e/tests/site/02-site-roundtrip-and-offline-workbench.spec.ts": {
-    "mtime": 1796186925.1486084,
-    "seen": 1796187582.534175,
-    "ast_hash": "f8f5687f0415b9efd085fb43545394db",
+    "mtime": 1796187621.231883,
+    "seen": 1796187906.2209249,
+    "ast_hash": "1766f60b1a79dd879ee5b0d68daf7761",
     "semantic_hash": ""
   },
   "e2e/tests/web/01-hub-and-manual-lifecycle.spec.ts": {
@@ -4974,9 +4974,9 @@
     "semantic_hash": ""
   },
   "docs/design/e2e-testing.md": {
-    "mtime": 1796187439.197396,
-    "seen": 1796187582.534286,
-    "ast_hash": "2f9a50436e12e36bb7712af555ad1775",
+    "mtime": 1796187599.0149024,
+    "seen": 1796187906.221041,
+    "ast_hash": "138c883ed33a044b476a4523ec3e5009",
     "semantic_hash": ""
   },
   "docs/plans/e2e-testing-plan.md": {
@@ -5001,6 +5001,12 @@
     "mtime": 1796174687.12015,
     "seen": 1796187582.534388,
     "ast_hash": "66f5f2de5907a70766ec3627d99fd273",
+    "semantic_hash": ""
+  },
+  "docs/plans/e2e-discovered-bugs.md": {
+    "mtime": 1796187745.5916414,
+    "seen": 1796187906.22105,
+    "ast_hash": "ffefc3240e24972e48881ba95116d419",
     "semantic_hash": ""
   },
   "pnpm-lock.yaml": {
