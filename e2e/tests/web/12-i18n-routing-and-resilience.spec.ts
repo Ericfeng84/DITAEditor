@@ -72,26 +72,20 @@ test.describe('i18n, routing and resilience', () => {
   });
 
   /**
-   * BUG (severity: low, UI metadata only) — the resolved locale is not applied to the document on
-   * a cold boot that lands on the workbench hub: `applyDocumentLocale()` is only called from
-   * `apps/web/src/App.tsx:303` (the editor shell), so `WorkbenchHubPage` keeps the static
-   * `<html lang="zh-CN">` from `apps/web/index.html` and never sets `data-locale`.
-   * Expected: `<html data-locale="en" lang="en">` with an `en` persisted locale.
-   * Actual: `data-locale` is absent and `lang` stays `zh-CN` until the user switches languages.
+   * BUG-09 (fixed): a cold boot that lands on the hub must apply the resolved locale to `<html>`.
+   * `applyDocumentLocale()` used to be called only from the editor shell, so `WorkbenchHubPage`
+   * kept the static `<html lang="zh-CN">` from `apps/web/index.html` with no `data-locale`.
    */
   test('the initial locale is reflected on <html> before any switch happens', async ({
     adminPage,
   }) => {
-    test.fail(
-      true,
-      'BUG: apps/web/src/App.tsx:303 is the only applyDocumentLocale() caller, so the hub ' +
-        'route boots with a stale <html lang> and no data-locale',
-    );
     const page = adminPage;
     await page.goto('/');
-    await expect(page.getByTestId('hub-import-manual')).toBeVisible();
+    // No language switch happens before these assertions: the persisted `en` locale alone must
+    // produce `<html data-locale="en" lang="en">`.
     await expect(page.locator('html')).toHaveAttribute('data-locale', 'en');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(page.getByTestId('hub-import-manual')).toBeVisible();
   });
 
   test('deep links carry branch and topic, and browser back/forward restore the route', async ({

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import cors from '@fastify/cors';
@@ -16,6 +16,7 @@ import { registerAssetRoutes } from './modules/files/asset-routes.js';
 import { registerWorkspaceFileRoutes } from './modules/files/routes.js';
 import {
   WorkspaceManager,
+  SAMPLE_PROJECT_DIR_NAME,
   defaultWorkspaceDirFor,
   getBundledSampleDir,
   getDefaultImportsRootDir,
@@ -218,6 +219,14 @@ export function createServer(options: CreateServerOptions = {}) {
   if (seedSampleWorkspace(resolvedWorkspaceDir, sampleTemplateDir) && options.logger !== false) {
     app.log.info(`Seeded the bundled sample project into ${resolvedWorkspaceDir}`);
   }
+  // BUG-08: only the writable copy of the bundled sample (the builtin demo manual) is a
+  // "seeded builtin" for the eager startup Git init. An explicitly configured, arbitrarily named
+  // workspace keeps the historical lazy behavior (`GET /api/git/status` reports uninitialized
+  // until the user runs the init endpoint).
+  const eagerBuiltinGitInit =
+    resolvedWorkspaceDir !== sampleTemplateDir &&
+    path.basename(resolvedWorkspaceDir) === SAMPLE_PROJECT_DIR_NAME &&
+    existsSync(sampleTemplateDir);
   const workspace = new WorkspaceManager({
     workspaceDir: resolvedWorkspaceDir,
     importsRootDir: options.importsRootDir,
@@ -290,6 +299,7 @@ export function createServer(options: CreateServerOptions = {}) {
     importsRootDir: workspace.importsRootDir,
     registryWorkspace: workspace,
     sampleTemplateDir,
+    initializeBuiltinRepository: eagerBuiltinGitInit,
     reservedRootDirs: [
       git.worktreesRootDir,
       draftAssetsRootDir,

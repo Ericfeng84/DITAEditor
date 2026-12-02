@@ -143,6 +143,51 @@ function isPureFormattingWhitespace(node: slimdom.Node): boolean {
   return node.nodeType === TEXT_NODE && /^\s*$/.test(node.nodeValue ?? '');
 }
 
+/**
+ * Elements whose original compact single-line layout must be preserved on save (BUG-03).
+ *
+ * A multi-line mixed-content `<p>` is reformatted deterministically (direct inline text on its own
+ * line, block children indented), but a `<p>` that was authored on ONE line (no `\n` / `\r` in any
+ * descendant text node) has to stay on one line so editing an unrelated node keeps the Git diff
+ * minimal (`AGENTS.md` §4.1). The ProseMirror bridge marks the rebuilt element because the parsed
+ * text nodes no longer carry the original line breaks; a directly parsed document is detected by
+ * `subtreeHasLineBreak()` below.
+ */
+const compactLayoutHints = new WeakMap<object, boolean>();
+
+/** Mark a rebuilt slimdom element as originally compact (single-line) mixed content. */
+export function markCompactElement(element: object): void {
+  compactLayoutHints.set(element, true);
+}
+
+/**
+ * Mark a rebuilt slimdom element as originally multi-line mixed content.
+ *
+ * ProseMirror conversion trims the indentation around direct inline text, so a rebuilt multi-line
+ * `<p>` no longer carries the original newlines and must not be sniffed as compact.
+ */
+export function markExpandedElement(element: object): void {
+  compactLayoutHints.set(element, false);
+}
+
+/** The explicit compact-layout hint for a rebuilt element, if any. */
+export function getCompactLayoutHint(element: object): boolean | undefined {
+  return compactLayoutHints.get(element);
+}
+
+/** Whether any descendant text node contains a newline (i.e. the element was authored multi-line). */
+function subtreeHasLineBreak(element: slimdom.Element): boolean {
+  for (const child of element.childNodes) {
+    if (child.nodeType === TEXT_NODE || child.nodeType === CDATA_SECTION_NODE) {
+      const value = child.nodeValue ?? '';
+      if (value.includes('\n') || value.includes('\r')) return true;
+    } else if (child.nodeType === ELEMENT_NODE) {
+      if (subtreeHasLineBreak(child as slimdom.Element)) return true;
+    }
+  }
+  return false;
+}
+
 function serializeInlineNode(node: slimdom.Node, preserveWs: boolean): string {
   switch (node.nodeType) {
     case TEXT_NODE:
@@ -238,6 +283,19 @@ function serializeElementNode(
 
   // Mixed content container (has BOTH inline text/elements AND block children, e.g. <li>Text <ul>...</ul></li>)
   if (containsBlocks && containsInline) {
+    // Compact single-line layout: keep `<p>text<ul>…</ul></p>` exactly as authored (BUG-03).
+    // Rebuilt ProseMirror elements carry an explicit hint; a directly parsed document is sniffed
+    // from the original text nodes, which still hold their indentation newlines.
+    const hint = getCompactLayoutHint(el);
+    const compact = hint ?? (el.tagName === 'p' && !subtreeHasLineBreak(el));
+    if (compact) {
+      let inner = '';
+      for (const child of el.childNodes) {
+        inner += serializeInlineNode(child, false);
+      }
+      return `${pad}<${el.tagName}${attrs}>${inner}</${el.tagName}>`;
+    }
+
     const childPad = ctx.indent.repeat(depth + 1);
     const lines: string[] = [`${pad}<${el.tagName}${attrs}>`];
     let inlineBuf = '';

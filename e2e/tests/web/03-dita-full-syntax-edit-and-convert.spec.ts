@@ -612,36 +612,39 @@ test.describe('DITA 1.3 full syntax — lossless XML', () => {
     expect(changed[0]).toContain('id="p_concept_intro"');
   });
 
-  // KNOWN APPLICATION BUG (kept as an expected failure so it cannot silently regress further).
-  // `dita_p_block` (a `<p>` that owns block children, packages/dita-core/src/prosemirror/converter.ts
-  // MODELED_TEXTBLOCKS/dita_p_block mapping) is re-serialized across several indented lines instead of
-  // keeping the original single-line form, so merely opening and saving the topic rewrites 6 lines and
-  // breaks the "one edited line only" invariant.
+  // BUG-03: a `<p>` that owns block children must keep its original single-line form, so opening
+  // and editing the topic rewrites exactly one line instead of re-indenting the mixed content.
   test('keeps a mixed-content paragraph on its original line', async ({ adminPage, e2eServer }) => {
-    test.fail(
-      true,
-      'BUG: a <p> with nested block children is re-indented on save instead of round-tripping on one line',
-    );
     const manual = await createFullSyntaxManual(e2eServer, uniqueName('DITA mixed block'));
     const before = await readManualText(e2eServer, manual, FULL_SYNTAX_EDGE_CASES);
     const editor = new EditorPage(adminPage);
     await editor.open(manual.id, { branch: manual.currentBranch, topic: FULL_SYNTAX_EDGE_CASES });
     await editor.checkout();
 
-    await editor.visualEditor
+    const paragraph = editor.visualEditor
       .locator('[data-dita-tag="p"]')
       .filter({ hasText: 'A paragraph that owns block children' })
-      .first()
-      .click();
+      .first();
+    // The `<p>` is rendered as a block with `contenteditable=false` tag chips; clicking the container
+    // hits the chip and leaves the caret at offset 0. Target the virtual text block itself (the
+    // paragraph's own text run) so the caret really sits at the end of `…block children.` and `End`
+    // cannot move past it into the nested `<ul>`.
+    await paragraph.locator('[data-dita-virtual="text-block"]').first().click();
     await adminPage.keyboard.press('End');
     await editor.typeText(' touched');
     await editor.saveDraft();
 
     const after = await readManualText(e2eServer, manual, FULL_SYNTAX_EDGE_CASES);
-    expect(after.split('\n').length).toBe(before.split('\n').length);
-    expect(after).toContain(
-      '<p id="p_nested_blocks">A paragraph that owns block children.<ul><li>',
+    const beforeLines = before.split('\n');
+    const afterLines = after.split('\n');
+    expect(afterLines.length, 'the mixed-content paragraph stays on one line').toBe(
+      beforeLines.length,
     );
+    const changed = afterLines.filter((line, index) => line !== beforeLines[index]);
+    expect(changed, 'only the edited paragraph line changes').toEqual([
+      '    <p id="p_nested_blocks">A paragraph that owns block children. touched<ul><li>Nested bullet inside the paragraph</li></ul></p>',
+    ]);
+    expect(changed[0]).toContain('<ul><li>Nested bullet inside the paragraph</li></ul></p>');
   });
 
   // A normal text edit anywhere in the paragraph must leave the CDATA section intact.
@@ -666,18 +669,14 @@ test.describe('DITA 1.3 full syntax — lossless XML', () => {
     expect(after).toContain('end of CDATA.');
   });
 
-  // KNOWN APPLICATION BUG (data loss): clicking the inline CDATA marker selects the atom, and the
-  // next keystroke silently replaces it — the `<![CDATA[…]]>` section disappears from the saved
-  // file. A lossless editor should keep atoms non-destructive (or at least require explicit delete).
+  // BUG-04: clicking the inline CDATA marker must not select (and therefore replace) the atom; the
+  // next keystroke lands next to it and the `<![CDATA[…]]>` section stays byte-identical.
   test('keeps the CDATA section when its inline marker is clicked', async ({
     adminPage,
     e2eServer,
   }) => {
-    test.fail(
-      true,
-      'BUG: clicking an inline CDATA marker then typing replaces the CDATA node (silent data loss)',
-    );
     const manual = await createFullSyntaxManual(e2eServer, uniqueName('DITA cdata atom'));
+    const before = await readManualText(e2eServer, manual, FULL_SYNTAX_EDGE_CASES);
     const editor = new EditorPage(adminPage);
     await editor.open(manual.id, { branch: manual.currentBranch, topic: FULL_SYNTAX_EDGE_CASES });
     await editor.checkout();
@@ -686,13 +685,30 @@ test.describe('DITA 1.3 full syntax — lossless XML', () => {
       .locator('[data-dita-tag="p"]')
       .filter({ hasText: 'CDATA example' })
       .first();
-    await paragraph.click();
+    // Click the CDATA atom itself (the `<code data-xml-cdata>` marker). Before the fix this placed a
+    // NodeSelection on the atom and the next keystroke replaced it; now the caret parks next to the
+    // atom and the keystroke must leave the section byte-identical.
+    const cdataAtom = paragraph.locator('[data-xml-cdata="true"]');
+    await expect(cdataAtom).toBeVisible();
+    await cdataAtom.click();
     await adminPage.keyboard.press('End');
     await editor.typeText(' touched');
     await editor.saveDraft();
 
     const after = await readManualText(e2eServer, manual, FULL_SYNTAX_EDGE_CASES);
     expect(after).toContain('<![CDATA[if (a < b) { return "raw & unescaped"; }]]>');
+    const beforeLines = before.split('\n');
+    const afterLines = after.split('\n');
+    expect(afterLines.length, 'typing next to the CDATA atom adds no line').toBe(
+      beforeLines.length,
+    );
+    const changed = afterLines.filter((line, index) => line !== beforeLines[index]);
+    // `contenteditable` stores a space typed at a line boundary as U+00A0; that is a DOM-editing
+    // artefact unrelated to the CDATA node, so normalise it before the byte comparison.
+    const normalized = changed.map((line) => line.replaceAll('\u00a0', ' '));
+    expect(normalized, 'the edit only appends text and keeps the CDATA section intact').toEqual([
+      '    <p id="p_cdata">CDATA example:  touched<![CDATA[if (a < b) { return "raw & unescaped"; }]]> end of CDATA.</p>',
+    ]);
   });
 
   test('reports no draft in the shared worktree after an interactive edit', async ({

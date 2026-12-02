@@ -3,7 +3,7 @@ import { App } from './App';
 import { DesktopBootstrapBanner } from './desktop/DesktopBootstrapBanner.js';
 import { DesktopSettingsDialog } from './desktop/DesktopSettingsDialog.js';
 import { DesktopUpdateBanner } from './desktop/DesktopUpdateBanner.js';
-import { t } from './i18n/index.js';
+import { applyDocumentLocale, t, useI18n } from './i18n/index.js';
 import { hubPath, navigate, useAppRoute } from './router/app-router.js';
 import { clearActiveScope, setActiveScope } from './services/active-scope';
 import { isDesktopApp } from './services/desktop-bridge.js';
@@ -54,6 +54,17 @@ type EditorState =
  */
 export function AppShell() {
   const route = useAppRoute();
+  const { locale } = useI18n();
+
+  /**
+   * BUG-09: the locale must reach the document on every route, not only in `App` (editor).
+   * Cold-booting at `/` or any AppShell route previously left `<html lang>` at the static
+   * `zh-CN` and omitted `data-locale` until the user opened an editor or switched locale.
+   */
+  useEffect(() => {
+    applyDocumentLocale(locale);
+    document.title = t('app.title');
+  }, [locale]);
   const manualId = route.name === 'editor' ? route.manualId : null;
   const branchParam = route.name === 'editor' ? route.branch : null;
   const topicPath = route.name === 'editor' ? route.topicPath : null;

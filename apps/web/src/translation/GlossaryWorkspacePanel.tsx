@@ -1426,7 +1426,8 @@ export function GlossaryWorkspacePanel({
                         void removeTerm(selectedTerm.id);
                       }
                     }}
-                    aria-label={t('translation.glossary.delete')}
+                    aria-label={t('translation.glossary.deleteTerm')}
+                    data-testid="glossary-term-delete"
                     className="ml-auto rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-rose-600"
                   >
                     <Trash2 className="h-3 w-3" aria-hidden="true" />

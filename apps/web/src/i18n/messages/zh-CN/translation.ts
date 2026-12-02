@@ -570,6 +570,7 @@ export const zhCNTranslation = {
   'translation.glossary.save': '保存',
   'translation.glossary.cancel': '取消',
   'translation.glossary.delete': '删除术语库',
+  'translation.glossary.deleteTerm': '删除术语',
   'translation.glossary.deleteConfirm': '删除术语库“{name}”？其中的术语会一并移除。',
   'translation.glossary.deleteTermConfirm': '删除术语“{term}”？',
   'translation.glossary.edit': '编辑',

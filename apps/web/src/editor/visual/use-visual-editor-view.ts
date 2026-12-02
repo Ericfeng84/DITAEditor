@@ -24,6 +24,7 @@ import { createDitaStructurePlugin } from './structure-decorations';
 import { createPrologCollapsePlugin } from './prolog-collapse.js';
 import { createDitaNodeViews, type SemanticViewRegistry } from './node-views';
 import { hydrateEmptyContainerAtPos, insertReuseElementAtPos } from './commands';
+import { cdataSafeTextInputTransaction } from './cdata-input-guard.js';
 import { hasConrefDragPayload, readConrefDragPayload } from './conref-drag.js';
 import { getCurrentLocale, translate } from '../../i18n/index.js';
 import type { InlineBubbleInfo } from './inline-selection';
@@ -261,6 +262,13 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
           // Read-only documents never open the `/` insert menu (the view is not editable, but the
           // handler is kept honest for IME / programmatic input paths).
           if (readOnlyRef.current) return false;
+          // BUG-04: typing while an `xml_cdata_inline` atom is selected must insert next to the
+          // atom instead of replacing (and thereby deleting) the `<![CDATA[...]]>` section.
+          const cdataTr = cdataSafeTextInputTransaction(editorView.state, from, to, text);
+          if (cdataTr) {
+            editorView.dispatch(cdataTr);
+            return true;
+          }
           const $pos = editorView.state.doc.resolve(from);
           // Bare text directly inside an `<image>` is illegal DITA: consume the input. (Inside
           // `<alt>` the parent is the alt node itself, so typing the caption stays editable.)

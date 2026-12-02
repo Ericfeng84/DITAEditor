@@ -5,6 +5,15 @@ import { CheckinDialog } from '../../pages/dialogs.page';
 import { EditorPage } from '../../pages/editor.page';
 import { HubPage } from '../../pages/hub.page';
 
+/** Raw `/api/git/status` summary (the web layer trims it down before rendering). */
+interface GitStatusSummaryPayload {
+  initialized: boolean;
+  hasCommits: boolean;
+  branch: string;
+  isClean: boolean;
+  lastCommit: { hash: string; subject: string } | null;
+}
+
 /** Existing sample topic with a plain single-line paragraph — ideal for a one-line edit. */
 const ROUNDTRIP_TOPIC = 'concepts/dita-architecture.dita';
 /** Existing sample topic carrying XML declaration, PI, DOCTYPE, comments and inline PIs. */
@@ -86,17 +95,46 @@ test.describe('Editor dual-mode round-trip', { tag: '@smoke' }, () => {
     await expect(editor.sourceEditor).toBeVisible();
     await editor.setMode('source');
 
-    // 7. Malformed XML must block the switch back to Visual and report line/column.
+    // 7. Malformed XML must block the switch back to Visual, keep the malformed source intact and
+    //    report the parse error with line/column (BUG-01).
     const validXml = saved.content;
-    await editor.setSourceXml(validXml.replace('</title>', ''));
+    const malformedXml = validXml.replace('</title>', '');
+    await editor.setSourceXml(malformedXml);
+    // The source pane reports the parse error with its line/column before any switch is attempted…
+    await expect(editor.xmlErrorBanner).toContainText(/line \d+, column \d+/i);
     await editor.trySetMode('visual');
+    // …and the refused switch adds the explicit "blocked" banner (the bare parse message stays, and
+    // the outline pill keeps showing `L<line>:<column>`).
     await expect(editor.switchBlockedAlert).toBeVisible();
+    await expect(editor.switchBlockedAlert).toContainText('Switching to Visual mode was blocked');
     await expect(editor.xmlErrorPill).toBeVisible();
     expect(await editor.activeMode()).toBe('source');
+    await expect
+      .poll(async () => (await editor.readSourceXml()).trim(), {
+        message: 'a refused switch never rewrites the malformed source',
+      })
+      .toBe(malformedXml.trim());
+
+    // 7b. BUG-01: Split → Visual takes the same guard. Split is entered with valid XML first (the
+    //     guard also covers source → split), then the source pane is broken while both panes are up.
+    await editor.setSourceXml(validXml);
+    await editor.setMode('split');
+    await editor.setSourceXml(malformedXml);
+    await expect(editor.xmlErrorBanner).toContainText(/line \d+, column \d+/i);
+    await editor.trySetMode('visual');
+    await expect(editor.switchBlockedAlert).toBeVisible();
+    await expect(editor.switchBlockedAlert).toContainText('Switching to Visual mode was blocked');
+    expect(await editor.activeMode()).toBe('split');
+    await expect
+      .poll(async () => (await editor.readSourceXml()).trim(), {
+        message: 'Split → Visual keeps the malformed source exactly as typed',
+      })
+      .toBe(malformedXml.trim());
 
     // 8. Restoring well-formed XML unblocks the switch.
     await editor.setSourceXml(validXml);
     await editor.setMode('visual');
+    await expect(editor.switchBlockedAlert).toHaveCount(0);
 
     // 9. Restoring the exact saved XML leaves nothing pending, so the draft written in step 5 is
     //    still the head of this file; check that in.
@@ -124,7 +162,7 @@ test.describe('Editor dual-mode round-trip', { tag: '@smoke' }, () => {
     const scope = { user: E2E_USERS.writerLin };
 
     // The sample workspace is copied without its `.git` directory, and the API initialises the
-    // repository lazily on the first check-out (`lock-service` → `git.ensureInitialized`). The
+    // repository eagerly at boot because the built-in demo manual ships with a commit (BUG-08). The
     // pre-edit reference therefore comes from the overlay read, which returns the on-disk baseline
     // while this user has no draft.
     const committedBefore = (await e2eServer.api.readFile(LOSSLESS_TOPIC, scope)).content;
@@ -173,5 +211,28 @@ test.describe('Editor dual-mode round-trip', { tag: '@smoke' }, () => {
     expect(committedAfter).toContain('<!-- Document-level editorial comment preserved losslessly -->');
     expect(committedAfter).toContain('<?oxy_comment_end?>');
     expect(rootStartTag(committedAfter)).toBe(rootStartTag(committedBefore));
+  });
+
+  test('BUG-08: the seeded builtin manual already has a real Git HEAD at boot', async ({
+    e2eServer,
+  }) => {
+    const scope = { user: E2E_USERS.admin, manualId: e2eServer.manualId, branch: e2eServer.manualBranch };
+
+    // No checkout happens here: this reads the state the server produced during startup, which is
+    // exactly what a user sees on a fresh install. Before the fix the repository was created lazily
+    // on the first check-out, so `GET /api/git/status` answered `initialized: false` / 409 instead.
+    const status = await e2eServer.api.get<GitStatusSummaryPayload>('/api/git/status', scope);
+    expect(status.initialized, 'the builtin manual repository exists before any checkout').toBe(true);
+    expect(status.hasCommits, 'the builtin manual has a baseline commit').toBe(true);
+    expect(status.branch).toBe(e2eServer.manualBranch);
+    expect(status.lastCommit, 'HEAD points at the seeded baseline commit').toBeTruthy();
+    expect(status.lastCommit?.hash ?? '').toMatch(/^[0-9a-f]{7,40}$/);
+    expect(status.isClean, 'the seeded baseline is clean').toBe(true);
+
+    const history = await e2eServer.api.get<{ commits: Array<{ hash: string; subject: string }> }>(
+      '/api/git/log',
+      scope,
+    );
+    expect(history.commits.length, 'git history is non-empty at boot').toBeGreaterThanOrEqual(1);
   });
 });

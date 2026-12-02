@@ -110,6 +110,13 @@ export interface ManualRegistryOptions {
    * are always reserved; extra absolute paths can be passed for custom deployments.
    */
   reservedRootDirs?: string[];
+  /**
+   * BUG-08: eagerly create the Git repository of the writable builtin demo workspace during the
+   * startup sync, so `HEAD` queries on a freshly seeded manual work before the first check-out.
+   * Only `createServer()` enables this, and only for the writable copy of the bundled sample — an
+   * explicitly configured arbitrary workspace keeps its lazy, uninitialized state.
+   */
+  initializeBuiltinRepository?: boolean;
 }
 
 const BUILTIN_SCOPE_DIRS = new Set(['git-worktrees', 'publish']);
@@ -229,6 +236,7 @@ export class ManualRegistryService {
   private readonly statsCache = new Map<string, { at: number; stats: ManualStats }>();
   private readonly sampleTemplateDir: string | null;
   private readonly reservedRootDirs: string[];
+  private readonly initializeBuiltinRepository: boolean;
 
   constructor(options: ManualRegistryOptions) {
     this.db = options.db;
@@ -243,6 +251,7 @@ export class ManualRegistryService {
       ...[...RESERVED_WORKSPACE_DIR_NAMES].map((name) => path.join(this.importsRootDir, name)),
       ...(options.reservedRootDirs ?? []).map((dir) => path.resolve(dir)),
     ];
+    this.initializeBuiltinRepository = options.initializeBuiltinRepository === true;
     // Dedicated manager so creating a manual never repoints a live request session.
     this.creationManager = new WorkspaceManager({
       workspaceDir: this.defaultRootDir,
@@ -262,6 +271,7 @@ export class ManualRegistryService {
 
     await this.retireInternalWorkspaceRows();
     await this.rehomeBuiltinSampleManual();
+    await this.ensureBuiltinWorkspaceRepository();
 
     if (existsSync(this.defaultRootDir)) {
       candidates.push({
@@ -441,6 +451,32 @@ export class ManualRegistryService {
       }
     } catch {
       // Legacy `workspaces.json` registration below is idempotent; never block startup here.
+    }
+  }
+
+  /**
+   * BUG-08: the writable builtin workspace (the seeded copy of the bundled sample) must already
+   * have a valid `HEAD` when the server starts, otherwise `git show HEAD:<path>`, status and
+   * history queries fail until the first check-out lazily initializes the repository.
+   *
+   * This runs exactly once during the startup sync — read-only `GET` routes still never create
+   * repositories or branches (AGENTS.md §4.10) — and NEVER touches the read-only bundled template.
+   */
+  private async ensureBuiltinWorkspaceRepository(): Promise<void> {
+    if (!this.initializeBuiltinRepository) return;
+    const template = this.sampleTemplateDir;
+    if (template) {
+      const realTemplate = await realpath(template).catch(() => template);
+      const realDefault = await realpath(this.defaultRootDir).catch(() => this.defaultRootDir);
+      if (realDefault === realTemplate || realDefault.startsWith(`${realTemplate}${path.sep}`)) {
+        return;
+      }
+    }
+    if (!existsSync(this.defaultRootDir)) return;
+    try {
+      await this.git.ensureInitialized(this.defaultRootDir);
+    } catch {
+      // Best-effort: the lazy initialization on the first check-out still recovers.
     }
   }
 
@@ -701,6 +737,11 @@ export class ManualRegistryService {
 
   async create(input: ManualCreateInput, user: IdentityUser, locale: ApiLocale): Promise<ManualView> {
     if (user.role === 'viewer') throw httpError(403, 'manuals.viewerCannotManage');
+    // BUG-02: `files` is only consumed by the import branch; silently dropping a supplied file
+    // list for `create`/`attach` would report success while writing nothing.
+    if (input.mode !== 'import' && input.files && input.files.length > 0) {
+      throw httpError(400, 'manuals.filesOnlyForImport');
+    }
 
     let snapshotRoot: string;
     let displayName: string;

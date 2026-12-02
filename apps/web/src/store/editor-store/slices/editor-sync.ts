@@ -35,8 +35,14 @@ export function createEditorSyncSlice(
       if (!active) return false;
       if (nextMode === active.mode) return true;
 
-      // Guard Source -> Visual / Split transitions for topics
-      if ((nextMode === 'visual' || nextMode === 'split') && active.mode === 'source') {
+      // Guard every transition that leaves a source-editing mode for a visual-bearing one.
+      // `nextMode === active.mode` already returned above, so this covers source -> visual,
+      // source -> split and split -> visual (BUG-01: split -> visual used to skip the check and
+      // silently discarded malformed source edits).
+      if (
+        (nextMode === 'visual' || nextMode === 'split') &&
+        (active.mode === 'source' || active.mode === 'split')
+      ) {
         const check = checkXmlWellFormed(active.xml, { position: false });
         if (!check.ok) {
           set({

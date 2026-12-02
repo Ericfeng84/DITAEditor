@@ -219,8 +219,10 @@ test.describe('Phase 6 real LLM assistant', () => {
 
     // Undo is a single ProseMirror transaction, so one keystroke restores the pre-AI buffer exactly.
     // Stay in visual mode while pressing it: a mode switch recreates the editor view (and its
-    // history) from the XML.
-    await editor.visualEditor.click();
+    // history) from the XML. Click real editable text and wait for the view to own the focus — a
+    // stray click on the paper while the draft save re-renders would leave the keystroke unhandled.
+    await editor.visualEditor.locator('p').first().click();
+    await expect(editor.visualEditor).toBeFocused();
     await adminPage.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
     await editor.setMode('source');
     await expect

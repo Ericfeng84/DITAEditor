@@ -75,6 +75,13 @@ export interface MaterializeNewManualInput extends MaterializationArtifactsInput
    * freshly rebuilt one — must be what lands on disk.
    */
   fileOverrides?: Record<string, string>;
+  /**
+   * BUG-05: the name/description entered in the ingest wizard. They are persisted on the job but
+   * were previously ignored here, so the materialized manual always used `plan.title`. Whitespace
+   * only values fall back to the plan's title/summary.
+   */
+  manualName?: string;
+  manualDescription?: string;
 }
 
 export interface MaterializeExistingManualInput extends MaterializationArtifactsInput {
@@ -252,9 +259,11 @@ export async function materializeNewManual(
 ): Promise<IngestJobResult> {
   const { plan, artifacts, assets, assetsDir, user, locale } = input;
   const placements = input.assetPlacements ?? defaultAssetPlacements(assets);
+  const effectiveName = input.manualName?.trim() || plan.title;
+  const effectiveDescription = input.manualDescription?.trim() || plan.summary || '';
 
   await fs.mkdir(deps.importsRootDir, { recursive: true });
-  const stem = sanitizeStem(plan.title || input.sourceFilename);
+  const stem = sanitizeStem(effectiveName || input.sourceFilename);
   let dirName = stem;
   let counter = 2;
   while (
@@ -293,8 +302,8 @@ export async function materializeNewManual(
     await writeManualIdMarker(rootDir, manualId);
 
     const view = await deps.registry.registerDirectory(rootDir, {
-      name: plan.title,
-      description: plan.summary ?? '',
+      name: effectiveName,
+      description: effectiveDescription,
       createdBy: user.id,
       locale,
       manualId,

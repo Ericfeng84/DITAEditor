@@ -86,12 +86,18 @@ test.describe('Glossaries and translation setup (deterministic)', () => {
     await page.getByTestId(`glossary-term-${throwaway!.id}`).click();
 
     page.once('dialog', (dialog) => void dialog.accept());
-    // NOTE: the term-delete button reuses the `translation.glossary.delete` label ("Delete glossary")
-    // even though it deletes a term — scope it through the term detail panel.
-    await page
-      .getByTestId('glossary-term-detail')
-      .getByRole('button', { name: 'Delete glossary' })
-      .click();
+    // BUG-12: the term-delete affordance has its own label/anchor now (`aria-label="Delete term"`,
+    // `data-testid="glossary-term-delete"`) instead of reusing the glossary-level "Delete glossary"
+    // wording, which made the icon button ambiguous.
+    const termDetail = page.getByTestId('glossary-term-detail');
+    await expect(
+      termDetail.getByRole('button', { name: 'Delete glossary' }),
+      'the term panel must not reuse the glossary-level delete label',
+    ).toHaveCount(0);
+    const deleteTerm = termDetail.getByTestId('glossary-term-delete');
+    await expect(deleteTerm).toHaveAttribute('aria-label', 'Delete term');
+    await expect(deleteTerm).toBeVisible();
+    await deleteTerm.click();
     await expect
       .poll(async () => (await listGlossaryTerms(e2eServer.api, glossaryId)).length)
       .toBe(1);
@@ -193,6 +199,9 @@ test.describe('Glossaries and translation setup (deterministic)', () => {
     const translation2 = new TranslationPage(page);
     await page.reload();
     await expect(page.getByTestId('translation-lineage-sidebar')).toBeVisible();
+    // The tree is populated from a Git-backed lineage scan; give that round-trip room when the whole
+    // suite is running in parallel.
+    await expect(page.getByTestId('translation-lineage-root')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('translation-lineage-root')).toHaveAttribute(
       'data-depth',
       '0',

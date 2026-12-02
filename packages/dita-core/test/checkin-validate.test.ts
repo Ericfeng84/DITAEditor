@@ -234,3 +234,115 @@ describe('validateCheckinBatch (CORE-8)', () => {
     expect(batch).toEqual({ ok: true, errors: [], warnings: [] });
   });
 });
+
+/**
+ * BUG-11: `checkin-validate` already ran `checkXmlStructure()`, but the exhaustive membership
+ * check skipped `conbody` / `body` / `bodydiv` / `conbodydiv`, so a DTD-invalid `<title>` (or any
+ * other known DITA block) directly inside a body was silently accepted at check-in.
+ */
+describe('body-level membership gate (BUG-11)', () => {
+  const CONBODY_TITLE_CONCEPT = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">',
+    '<concept id="c">',
+    '  <title>Concept</title>',
+    '  <conbody>',
+    '    <title>Illegal second title</title>',
+    '    <p>Body paragraph.</p>',
+    '  </conbody>',
+    '</concept>',
+  ].join('\n');
+
+  const BODY_TITLE_TOPIC = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">',
+    '<topic id="t">',
+    '  <title>Topic</title>',
+    '  <body>',
+    '    <title>Illegal body title</title>',
+    '    <p>Body paragraph.</p>',
+    '  </body>',
+    '</topic>',
+  ].join('\n');
+
+  const VALID_RICH_BODY_TOPIC = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">',
+    '<topic id="t">',
+    '  <title>Topic</title>',
+    '  <body>',
+    '    <p>Intro <acme-widget severity="high">custom</acme-widget></p>',
+    '    <lq>Quoted block.</lq>',
+    '    <sl><sli>Simple list item</sli></sl>',
+    '    <lines>line one\nline two</lines>',
+    '    <screen>console output</screen>',
+    '    <msgblock>MESSAGE</msgblock>',
+    '    <div outputclass="wrapped"><p>Wrapped paragraph.</p></div>',
+    '    <syntaxdiagram><title>Syntax</title><groupseq><kwd>dita</kwd></groupseq></syntaxdiagram>',
+    '    <section><p>Section paragraph.</p></section>',
+    '  </body>',
+    '</topic>',
+  ].join('\n');
+
+  it('reports <conbody><title> as a child-not-allowed error', () => {
+    const issues = validateDitaFileForCheckin({
+      filePath: 'concepts/bad.dita',
+      content: CONBODY_TITLE_CONCEPT,
+    });
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({
+      filePath: 'concepts/bad.dita',
+      source: 'structure',
+      severity: 'error',
+      code: 'child-not-allowed',
+      line: 6,
+      column: 5,
+    });
+    expect(issues[0]?.message).toContain('<title>');
+    expect(issues[0]?.message).toContain('<conbody>');
+  });
+
+  it('reports <body><title> as a child-not-allowed error', () => {
+    const issues = validateDitaFileForCheckin({
+      filePath: 'topics/bad.dita',
+      content: BODY_TITLE_TOPIC,
+    });
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({
+      filePath: 'topics/bad.dita',
+      source: 'structure',
+      severity: 'error',
+      code: 'child-not-allowed',
+      line: 6,
+      column: 5,
+    });
+    expect(issues[0]?.message).toContain('<body>');
+  });
+
+  it('fails validateCheckinBatch for a body-level membership violation', () => {
+    const batch = validateCheckinBatch(
+      [
+        { filePath: 'concepts/bad.dita', content: CONBODY_TITLE_CONCEPT },
+        { filePath: 'tasks/valid.dita', content: VALID_STRICT_TASK },
+      ],
+      'en',
+    );
+    expect(batch.ok).toBe(false);
+    expect(batch.errors).toHaveLength(1);
+    expect(batch.errors[0]).toMatchObject({
+      filePath: 'concepts/bad.dita',
+      code: 'child-not-allowed',
+      line: 6,
+      column: 5,
+    });
+  });
+
+  it('keeps valid DITA 1.3 body blocks and unknown specialized elements error-free', () => {
+    expect(
+      validateDitaFileForCheckin({ filePath: 'topics/valid.dita', content: VALID_RICH_BODY_TOPIC }),
+    ).toEqual([]);
+    expect(
+      validateCheckinBatch([{ filePath: 'topics/valid.dita', content: VALID_RICH_BODY_TOPIC }], 'zh-CN'),
+    ).toEqual({ ok: true, errors: [], warnings: [] });
+  });
+});

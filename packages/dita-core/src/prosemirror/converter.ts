@@ -15,7 +15,7 @@ import {
   PM_NODE_TO_DITA_TAG,
 } from '../model/dita-elements.js';
 import { parseXml, type ParseXmlOptions } from '../xml/parser.js';
-import { serializeXml } from '../xml/serializer.js';
+import { markCompactElement, markExpandedElement, serializeXml } from '../xml/serializer.js';
 import type {
   ParsedXmlDocument,
   SerializeXmlOptions,
@@ -142,6 +142,25 @@ function elementContainsBlockChild(el: slimdom.Element): boolean {
 
 function isPureWhitespaceText(node: slimdom.Node): boolean {
   return node.nodeType === TEXT_NODE && /^\s*$/.test(node.nodeValue ?? '');
+}
+
+/**
+ * Whether any text/CDATA node in the element subtree contains a line break.
+ *
+ * BUG-03: a `<p>` authored on a single line has no `\n` / `\r` in its subtree, so its compact
+ * single-line layout must survive the ProseMirror round-trip. A multi-line `<p>` (e.g.
+ * `test/fixtures/07-mixed-content-and-p-blocks.dita`) keeps the deterministic re-indented layout.
+ */
+function elementSubtreeHasLineBreak(el: slimdom.Element): boolean {
+  for (const child of el.childNodes) {
+    if (child.nodeType === TEXT_NODE || child.nodeType === CDATA_SECTION_NODE) {
+      const value = child.nodeValue ?? '';
+      if (value.includes('\n') || value.includes('\r')) return true;
+    } else if (child.nodeType === ELEMENT_NODE) {
+      if (elementSubtreeHasLineBreak(child as slimdom.Element)) return true;
+    }
+  }
+  return false;
 }
 
 interface DomToPmContext {
@@ -498,7 +517,7 @@ function convertBlockElement(el: slimdom.Element, ctx: DomToPmContext): PMNode {
     }
     if (tagName === 'p') {
       return ditaSchema.nodes.dita_p_block!.create(
-        { rawAttrs, namespaceURI },
+        { rawAttrs, namespaceURI, compactLayout: !elementSubtreeHasLineBreak(el) },
         convertBlockContainerChildren(el, ctx),
       );
     }
@@ -682,6 +701,16 @@ function appendPmNodeToDom(
   const el = doc.createElementNS(ns, tagName);
   const rawAttrs = (pmNode.attrs.rawAttrs as RawAttrs | undefined) ?? [];
   applyRawAttrs(doc, el, rawAttrs);
+  // BUG-03: `compactLayout` is editor-only state; hint the serializer so an originally
+  // single-line mixed-content `<p>` stays on one line while a multi-line one keeps today's
+  // deterministic re-indented layout.
+  if (typeName === 'dita_p_block') {
+    if (pmNode.attrs.compactLayout === true) {
+      markCompactElement(el);
+    } else {
+      markExpandedElement(el);
+    }
+  }
 
   pmNode.forEach((child) => {
     appendPmNodeToDom(doc, el, child);

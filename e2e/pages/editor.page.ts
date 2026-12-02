@@ -76,6 +76,11 @@ export class EditorPage {
     return this.page.getByText(/^L\d+:\d+$/);
   }
 
+  /** Parse-error banner that names `line N, column M` (e.g. while typing malformed XML). */
+  get xmlErrorBanner(): Locator {
+    return this.page.getByRole('alert').filter({ hasText: /line \d+, column \d+/i });
+  }
+
   get tagModeSelect(): Locator {
     return this.page.getByTestId('tag-mode-select');
   }

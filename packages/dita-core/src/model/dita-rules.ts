@@ -107,28 +107,41 @@ const FLOW_BLOCKS: readonly string[] = [
   'table',
 ];
 
-const BODY_BLOCKS: readonly string[] = [
+/**
+ * DITA 1.3 `body.cnt` block-level members (topic.mod:
+ * `(basic.block | data | div | fn | indexterm | itemgroup | note | object | param |
+ *   simpletable | term | text | tm | foreign)*`), block members only.
+ *
+ * Shared by `<body>`, `<bodydiv>`, `<conbody>` and `<abstract>`, and the single source of truth
+ * for "is this a legal body block?" (BUG-11). `section` / `example` / `conbodydiv` / `bodydiv`
+ * are NOT `body.cnt` members — each container adds its own trailing slot.
+ *
+ * `<syntaxdiagram>` is a `<fig>` specialization from the DITA 1.3 programming domain
+ * (`class="+ topic/fig pr-d/syntaxdiagram"`), so it is legal wherever `<fig>` is.
+ */
+const BODY_CONTENT_BLOCKS: readonly string[] = [
   'p',
-  'section',
-  'example',
+  'lq',
   'note',
   'hazardstatement',
   'ul',
   'ol',
+  'sl',
   'dl',
-  'codeblock',
-  'pre',
+  'itemgroup',
   'fig',
   'image',
+  'codeblock',
+  'pre',
+  'lines',
+  'screen',
+  'msgblock',
+  'object',
   'simpletable',
   'table',
+  'div',
+  'syntaxdiagram',
 ];
-
-/**
- * `conbody` reuses the body blocks plus DITA 1.3 `<conbodydiv>`:
- * `((body.cnt)*, (section | example | conbodydiv)*)` (concept.mod).
- */
-const CONBODY_BLOCKS: readonly string[] = [...BODY_BLOCKS, 'conbodydiv'];
 
 const MIXED_CONTAINER_CHILDREN: readonly string[] = [
   ...FLOW_BLOCKS,
@@ -166,10 +179,11 @@ export const DITA_CONTENT_MODEL: Readonly<Record<string, readonly string[]>> = {
 
   // Bodies
   // topic.mod `body.content` = (body.cnt | bodydiv | example | section)*
-  body: [...BODY_BLOCKS, 'bodydiv'],
+  body: [...BODY_CONTENT_BLOCKS, 'bodydiv', 'example', 'section'],
   // topic.mod `bodydiv.content` = (`bodydiv.cnt` | bodydiv | section)* — untitled, self-nesting legal.
-  bodydiv: [...FLOW_BLOCKS, 'section', 'bodydiv'],
-  conbody: CONBODY_BLOCKS,
+  bodydiv: [...BODY_CONTENT_BLOCKS, 'section', 'bodydiv'],
+  // concept.mod: `conbody.content` = ((body.cnt)*, (section | example | conbodydiv)*)
+  conbody: [...BODY_CONTENT_BLOCKS, 'section', 'example', 'conbodydiv'],
   conbodydiv: ['section', 'example'],
   // Strict Task (task.dtd + strictTaskbodyConstraint.mod):
   // (prereq?, context?, (steps | steps-unordered)?, result?, tasktroubleshooting?,
@@ -186,7 +200,9 @@ export const DITA_CONTENT_MODEL: Readonly<Record<string, readonly string[]>> = {
     'postreq',
   ],
   tasktroubleshooting: FLOW_BLOCKS,
-  abstract: BODY_BLOCKS,
+  // topic.mod `abstract.content` = (body.cnt)*; keep the historical permissive section/example
+  // allowance so existing authoring flows are unchanged.
+  abstract: [...BODY_CONTENT_BLOCKS, 'section', 'example'],
   refbody: ['refsyn', 'properties', 'section', 'example', 'simpletable', 'table', 'refbodydiv'],
   // reference.mod `refbodydiv.cnt` mirrors `refbody.cnt` (self-nesting is legal).
   refbodydiv: ['refsyn', 'properties', 'section', 'example', 'simpletable', 'table', 'refbodydiv'],

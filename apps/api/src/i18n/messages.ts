@@ -169,6 +169,7 @@ export const apiMessagesZh = {
   'manuals.pathReserved': '该目录是系统内部数据目录，不能作为手册：{path}',
   'manuals.invalidMode': '不支持的手册创建方式：{mode}',
   'manuals.nameRequired': '手册名称不能为空',
+  'manuals.filesOnlyForImport': '只有在导入模式（mode: import）下才能提交文件列表',
   'manuals.createFailed': '手册创建失败',
   'manuals.legacyWorkspaceOnly': '旧工作区接口仅支持切换请求上下文中的手册',
   'manuals.adminOnlyPurge': '仅管理员可以彻底删除手册',
@@ -533,6 +534,8 @@ export const apiMessagesEn: Record<ApiMessageKey, string> = {
     'That folder is reserved for internal system data and cannot be a manual: {path}',
   'manuals.invalidMode': 'Unsupported manual creation mode: {mode}',
   'manuals.nameRequired': 'A manual name is required',
+  'manuals.filesOnlyForImport':
+    'A file list can only be supplied when creating a manual in import mode',
   'manuals.createFailed': 'Creating the manual failed',
   'manuals.legacyWorkspaceOnly':
     'The legacy workspace endpoints can only switch the manual in the request context',

@@ -33,7 +33,7 @@ test.describe('Hub & manual lifecycle', () => {
     await expect(seeded).toContainText(/\d+ topics · \d+ maps/);
     await expect(seeded).toContainText('Branch main');
 
-    await hub.searchFor('workspace');
+    await hub.searchFor(e2eServer.manualName);
     await expect(seeded).toBeVisible();
     await hub.searchFor('zzz-no-such-manual');
     await expect(hub.manualCards).toHaveCount(0);
@@ -47,13 +47,21 @@ test.describe('Hub & manual lifecycle', () => {
     await form.expectOpen();
     await form.fillName(blankName);
     await adminPage.locator('input[name="manual-scaffold"][value="blank"]').check();
-    // The dialog closes before the POST resolves, so wait for the create response itself.
+    // BUG-10: the dialog only closes once the create request has settled, so it must never abort
+    // the POST. Track failures to prove nothing was cancelled mid-flight.
+    const abortedCreates: string[] = [];
+    adminPage.on('requestfailed', (request) => {
+      if (request.method() === 'POST' && request.url().endsWith('/api/manuals')) {
+        abortedCreates.push(request.failure()?.errorText ?? 'unknown failure');
+      }
+    });
     const blankCreated = adminPage.waitForResponse(
       (res) => res.url().endsWith('/api/manuals') && res.request().method() === 'POST',
     );
     await form.submit();
     expect((await blankCreated).status()).toBeLessThan(300);
     await form.expectClosed();
+    expect(abortedCreates, 'the create POST must not be aborted').toEqual([]);
     // Creating a manual navigates straight into its editor; the hub assertions need the list back.
     await expect(adminPage).toHaveURL(/\/manuals\/[^/?]+/);
     await hub.goto();
@@ -146,6 +154,84 @@ test.describe('Hub & manual lifecycle', () => {
       { user: E2E_USERS.admin, manualId: '', branch: '' },
     );
     expect(afterPurge.status).toBe(404);
+  });
+
+  test('BUG-10: the create dialog stays open and busy until the POST settles', async ({
+    adminPage,
+    e2eServer,
+  }) => {
+    const hub = new HubPage(adminPage);
+    const form = new ManualFormDialog(adminPage);
+    const name = uniqueName('E2E Gated Create');
+    await hub.goto();
+    await hub.openManualForm();
+    await form.expectOpen();
+    await form.fillName(name);
+
+    // Hold the create request open so the in-flight UI state is observable instead of racy.
+    const manualEndpoint = `${e2eServer.origin}/api/manuals`;
+    let releaseCreate: (() => void) | undefined;
+    let requestHeldResolve: (() => void) | undefined;
+    const requestHeld = new Promise<void>((resolve) => {
+      requestHeldResolve = resolve;
+    });
+    await adminPage.route(manualEndpoint, async (route) => {
+      if (route.request().method() !== 'POST') {
+        await route.fallback();
+        return;
+      }
+      await new Promise<void>((release) => {
+        releaseCreate = release;
+        requestHeldResolve?.();
+      });
+      await route.continue();
+    });
+
+    await form.submit();
+    await requestHeld;
+    // While the POST is in flight the dialog must still be on screen with every action disabled.
+    await expect(form.root).toBeVisible();
+    await expect(form.submitButton).toBeDisabled();
+    await expect(adminPage.getByTestId('manual-form-cancel')).toBeDisabled();
+
+    releaseCreate?.();
+    await form.expectClosed();
+    await expect(adminPage).toHaveURL(/\/manuals\/[^/?]+/);
+    await adminPage.unroute(manualEndpoint);
+    const created = (await listManuals(e2eServer)).find((item) => item.name === name);
+    expect(created, 'the gated create request still registered the manual').toBeTruthy();
+  });
+
+  test('BUG-02: POST /api/manuals rejects `files` outside import mode', async ({ e2eServer }) => {
+    const name = uniqueName('E2E Rejected Files');
+    const response = await e2eServer.api.raw(
+      '/api/manuals',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'create',
+          name,
+          files: [
+            {
+              path: 'topics/intro.dita',
+              content:
+                '<?xml version="1.0" encoding="UTF-8"?>\n' +
+                '<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">\n' +
+                '<topic id="intro"><title>Intro</title><body><p>Ignored?</p></body></topic>\n',
+            },
+          ],
+        }),
+      },
+      { user: E2E_USERS.admin, manualId: '', branch: '' },
+    );
+    // `files` is only meaningful for `mode: 'import'`; silently ignoring it reported success while
+    // writing nothing (BUG-02). The contract is now a hard 400.
+    expect(response.status).toBe(400);
+    const payload = (await response.json()) as { error?: string };
+    expect(payload.error ?? '').not.toBe('');
+    const names = (await listManuals(e2eServer)).map((item) => item.name);
+    expect(names, 'a rejected create must not register a manual').not.toContain(name);
   });
 
   test('language families group a translated manual under its base card', async ({

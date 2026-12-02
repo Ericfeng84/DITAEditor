@@ -1241,6 +1241,10 @@ export class IngestService {
             user,
             locale,
             sourceFilename: row.sourceFilename,
+            ...(options.manualName ? { manualName: options.manualName } : {}),
+            ...(options.manualDescription
+              ? { manualDescription: options.manualDescription }
+              : {}),
             ...(validation.repairedFiles ? { fileOverrides: validation.repairedFiles } : {}),
           },
           this.materializerDeps,

@@ -352,9 +352,33 @@ describe('normalizePlanPaths', () => {
 
     expect(plan.rootMapPath).toBe('evil.ditamap');
     expect(flat[0]!.filePath).toBe('docs/topics/a.dita');
-    expect(flat[1]!.filePath).toBe('escape/b.dita');
+    // BUG-06: an explicit targetDir is a hard constraint — a model-proposed nested path is
+    // re-anchored under it instead of escaping to the workspace root.
+    expect(flat[1]!.filePath).toBe('docs/topics/escape/b.dita');
     expect(flat[2]!.filePath).toBe('docs/topics/flat.dita');
     expect(flat.some((node) => node.filePath.includes('..'))).toBe(false);
+  });
+
+  it('keeps every planned topic strictly under an explicit targetDir (BUG-06)', () => {
+    const plan = normalizePlanPaths(
+      samplePlan({
+        topics: [
+          { topicId: 'overview', title: 'Overview', type: 'concept', filePath: 'concepts/overview.dita' },
+          { topicId: 'install', title: 'Install', type: 'task', filePath: 'imported/overview.dita' },
+          { topicId: 'notes', title: 'Notes', type: 'concept', filePath: 'overview.dita' },
+        ],
+      }),
+      { targetDir: 'imported' },
+    );
+    const paths = flattenPlannedTopics(plan.topics).map((node) => node.filePath);
+
+    // A model-supplied folder is nested *inside* the target directory.
+    expect(paths[0]).toBe('imported/concepts/overview.dita');
+    // A path that already lives under the target directory is never prefixed twice.
+    expect(paths[1]).toBe('imported/overview.dita');
+    // A flat file name keeps landing directly in the target directory.
+    expect(paths[2]).toBe('imported/overview_2.dita');
+    expect(paths.every((path) => path.startsWith('imported/'))).toBe(true);
   });
 
   it('normalizes the root map extension to .ditamap', () => {

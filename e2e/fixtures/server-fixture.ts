@@ -10,6 +10,11 @@
  * template: `seedSampleWorkspace()` copies it (dropping `.git`) into the temp root, and the
  * registry then initialises a throw-away Git repository there. Neither `samples/` nor
  * `.dita-workspaces/` in the checkout is ever written to.
+ *
+ * The temp root keeps the *basename* of the bundled sample on purpose: `@dita/api` only treats a
+ * workspace as the seeded built-in demo manual (and only then initialises its Git repository at
+ * boot, BUG-08) when the directory is called `demo-dita-project`. Naming it `workspace` would
+ * silently test the "arbitrary configured workspace" path instead of the shipped default layout.
  */
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -233,7 +238,10 @@ async function startServer(): Promise<E2eServer> {
   }
 
   const rootDir = makeTempRoot();
-  const workspaceDir = path.join(rootDir, 'workspace');
+  // Same basename as the bundled sample: that is what makes it the *built-in demo manual*, and it
+  // is the only layout where the API eagerly initialises Git at boot (BUG-08).
+  const sampleProjectDirName = path.basename(SAMPLE_PROJECT_DIR);
+  const workspaceDir = path.join(rootDir, sampleProjectDirName);
   const importsRootDir = path.join(rootDir, 'imports');
   mkdirSync(importsRootDir, { recursive: true });
 
@@ -269,7 +277,9 @@ async function startServer(): Promise<E2eServer> {
 
   // The seeded workspace id is derived from its temp path, so it must be discovered, not assumed.
   const seeded =
-    snapshot.manuals.find((manual) => manual.isBuiltin && manual.name === 'demo-dita-project') ??
+    snapshot.manuals.find(
+      (manual) => manual.isBuiltin && manual.name === sampleProjectDirName,
+    ) ??
     snapshot.manuals.find((manual) => manual.isBuiltin) ??
     snapshot.manuals[0];
   if (!seeded) {

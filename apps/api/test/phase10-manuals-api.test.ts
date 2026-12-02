@@ -321,11 +321,11 @@ describe('Phase 10 manual workbench API', () => {
 <!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
 <task id="structure_regression">
   <title>Structure regression</title>
-  <body>
+  <taskbody>
     <steps>
       <step>${cmds}</step>
     </steps>
-  </body>
+  </taskbody>
 </task>`;
 
     // Prime the panel the way the editor does on open (branch state is scanned from disk).

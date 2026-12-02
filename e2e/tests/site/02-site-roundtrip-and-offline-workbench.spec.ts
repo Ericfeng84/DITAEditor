@@ -131,33 +131,20 @@ test('offline /workbench/ bootstraps, switches views, and edits in memory', asyn
 });
 
 /**
- * KNOWN BUG (reported, intentionally not fixed here): the static demo still asks the missing
- * backend for the identity list.
+ * The offline demo is a pure client-side workbench: it must not touch `/api/*` at all, because no
+ * static host can answer those routes (GitHub Pages returns 404 + a console error, the local static
+ * server returns the SPA shell, which then fails to parse as JSON).
  *
- * `apps/web/src/workbench/WorkbenchHubPage.tsx:83-86` calls `useGitStore.initialize()` on mount
- * without checking `VITE_STATIC_DEMO`, so `/workbench/` fetches `GET <base>/api/identity`, which
- * no static host can answer (GitHub Pages replies 404 + a console error; the local static server
- * answers the SPA shell, which then fails to parse as JSON). `App.tsx:369-374` guards the same
- * call for the editor route, which is why only the hub is affected.
- *
- * `test.fail()` keeps the contract executable without patching production code: the day the hub
- * guards the call, this test starts passing and Playwright fails it as "expected to fail", which
- * is the signal to delete the marker.
+ * BUG-07 (fixed): `WorkbenchHubPage` used to call `useGitStore.initialize()` on mount without a
+ * `VITE_STATIC_DEMO` guard, so the hub requested `GET <base>/api/identity`. `App.tsx` guarded the
+ * same call for the editor route — the hub now does too, and this test locks that in.
  */
-test.fail(
-  'offline hub makes no backend calls (known bug: unguarded identity fetch in WorkbenchHubPage)',
-  async ({ page }) => {
-    test.info().annotations.push({
-      type: 'bug',
-      description:
-        'apps/web/src/workbench/WorkbenchHubPage.tsx:83-86 calls useGitStore.initialize() without a VITE_STATIC_DEMO guard, so the offline demo requests /api/identity (404 on GitHub Pages).',
-    });
-    const apiRequests = trackApiRequests(page);
+test('offline hub makes no backend calls', async ({ page }) => {
+  const apiRequests = trackApiRequests(page);
 
-    await page.goto(url('/workbench/'));
-    await expect(page.getByTestId('manual-card-offline-demo')).toBeVisible({ timeout: 20_000 });
-    await page.waitForTimeout(500);
+  await page.goto(url('/workbench/'));
+  await expect(page.getByTestId('manual-card-offline-demo')).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(500);
 
-    expect(apiRequests, 'the offline hub must not call /api/*').toEqual([]);
-  },
-);
+  expect(apiRequests, 'the offline hub must not call /api/*').toEqual([]);
+});

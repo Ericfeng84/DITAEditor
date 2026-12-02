@@ -138,16 +138,14 @@ test.describe('Phase 14 document ingest with the real LLM and DITA-OT', () => {
     ).toBeTruthy();
     const manual = created!;
     /**
-     * BUG (severity: low, cosmetic) — the wizard's "Manual name" field is stored in
-     * `IngestJobOptions.manualName` (apps/api/src/modules/ingest/ingest-service.ts:281) but never
-     * consumed: `materializeIngestJob()` names the manual after the plan title
-     * (apps/api/src/modules/ingest/materializer.ts:296 `name: plan.title`), which for a Markdown
-     * upload is the document's first heading. Expected: the typed name. Actual: the H1 title.
+     * BUG-05 (fixed): the wizard's "Manual name" field is stored in `IngestJobOptions.manualName`
+     * and consumed by `materializeIngestJob()` → `effectiveName`, so it outranks `plan.title` (the
+     * document's first heading).
      */
     expect(
-      [manualName, 'DITAEditor Quick Start Guide'],
-      'the created manual keeps either the requested name or the document title (see BUG above)',
-    ).toContain(manual.name);
+      manual.name,
+      'the created manual uses the Manual name typed in the wizard, not the plan title',
+    ).toBe(manualName);
     const paths = await listWorkspacePaths(e2eServer, manual);
     const maps = paths.filter((entry) => entry.endsWith('.ditamap'));
     const topics = paths.filter((entry) => entry.endsWith('.dita'));
@@ -242,14 +240,15 @@ test.describe('Phase 14 document ingest with the real LLM and DITA-OT', () => {
     // the wizard field must reach the job options…
     expect(job.options.targetDir).toBe('topics/imported');
     /**
-     * …but it is only a *default* folder, not an override: `normalizePlanPaths()` keeps a planned
-     * `filePath` verbatim whenever it already contains a folder
-     * (packages/dita-core/src/ingest/dita-plan-builder.ts:196-204). The LLM planner usually proposes
-     * `concepts/<id>.dita` style paths, so the generated files can land outside the requested
-     * directory. BUG (severity: low, misplaced files only) — the "Target directory" option looks
-     * authoritative in the UI but silently loses to the model's own proposal.
+     * …and it is authoritative (BUG-06, fixed): `normalizePlanPaths()` prefixes every planned
+     * `filePath` with `targetDir` unless it already sits below it, so no generated topic may escape
+     * the directory the user asked for, whatever `concepts/<id>.dita` shape the planner proposed.
      */
-    for (const generated of generatedPaths) expect(generated).toMatch(/\.dita$/u);
+    for (const generated of generatedPaths) {
+      expect(generated, `BUG-06: ${generated} must live under topics/imported/`).toMatch(
+        /^topics\/imported\/.+\.dita$/u,
+      );
+    }
 
     // --- Lin sees her drafts + locks; the shared baseline stayed at HEAD ---------------------
     const linPaths = await listWorkspacePaths(e2eServer, manual, E2E_USERS.writerLin);

@@ -177,6 +177,10 @@ const nodes: Record<string, NodeSpec> = {
     group: 'inline',
     inline: true,
     atom: true,
+    // BUG-04: never expose the CDATA atom as a NodeSelection target. Clicking it should place a
+    // text caret next to the atom instead of selecting it, because a NodeSelection is blindly
+    // replaced by the next keystroke and would silently delete the `<![CDATA[...]]>` payload.
+    selectable: false,
     attrs: {
       data: { default: '' },
     },
@@ -258,8 +262,16 @@ const nodes: Record<string, NodeSpec> = {
 
   // --- Common block elements ---
   dita_p: makeTextBlockSpec('p', 'p'),
-  /** Block-container variant of <p> when a DITA <p> contains nested block children (e.g. <ul>, <codeblock>). */
-  dita_p_block: makeBlockContainerSpec('p', 'div'),
+  /**
+   * Block-container variant of <p> when a DITA <p> contains nested block children (e.g. <ul>,
+   * <codeblock>). `compactLayout` records that the original XML `<p>` was authored on a single
+   * line (no `\n` / `\r` in any descendant text node) so the serializer can keep it on one line
+   * on save (BUG-03). It is editor state only and never reaches `rawAttrs` or the XML output.
+   */
+  dita_p_block: {
+    ...makeBlockContainerSpec('p', 'div'),
+    attrs: baseAttrs({ compactLayout: { default: false } }),
+  },
   dita_note: makeBlockContainerSpec('note', 'aside'),
   dita_ul: makeBlockContainerSpec('ul', 'ul'),
   dita_ol: makeBlockContainerSpec('ol', 'ol'),

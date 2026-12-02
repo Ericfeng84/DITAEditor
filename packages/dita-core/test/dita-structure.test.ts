@@ -227,6 +227,69 @@ describe('DITA 1.3 ordered content models (sequence + cardinality)', () => {
       index: 1,
     });
   });
+
+  it('reports DTD-invalid blocks directly inside body / conbody / bodydiv / conbodydiv (BUG-11)', () => {
+    // A known DITA block that `body.cnt` / `conbody.cnt` never allows must be an error, not a
+    // silent passthrough (this is the `<conbody><title>` check-in escape of BUG-11).
+    const conbodyTitle = validateChildSequence('conbody', ['title']);
+    expect(conbodyTitle).toHaveLength(1);
+    expect(conbodyTitle[0]).toMatchObject({
+      code: 'child-not-allowed',
+      parentTag: 'conbody',
+      childTag: 'title',
+      index: 0,
+      severity: 'error',
+    });
+    expect(codes(validateChildSequence('body', ['title']))).toEqual(['child-not-allowed']);
+    expect(codes(validateChildSequence('bodydiv', ['shortdesc']))).toEqual(['child-not-allowed']);
+    expect(codes(validateChildSequence('conbodydiv', ['p']))).toEqual(['child-not-allowed']);
+    // Task/table/step-only elements are never concept/topic body children.
+    for (const tag of ['cmd', 'step', 'steps', 'properties', 'prolog', 'prereq', 'context', 'result', 'postreq', 'refsyn', 'thead', 'tbody', 'row', 'entry', 'li', 'dt', 'dd']) {
+      expect(codes(validateChildSequence('body', [tag]))).toEqual(['child-not-allowed']);
+      expect(codes(validateChildSequence('conbody', [tag]))).toEqual(['child-not-allowed']);
+    }
+  });
+
+  it('accepts every valid DITA 1.3 body block and every unknown specialized element (BUG-11)', () => {
+    const validBodyBlocks = [
+      'p',
+      'lq',
+      'note',
+      'hazardstatement',
+      'ul',
+      'ol',
+      'sl',
+      'dl',
+      'itemgroup',
+      'fig',
+      'image',
+      'codeblock',
+      'pre',
+      'lines',
+      'screen',
+      'msgblock',
+      'object',
+      'simpletable',
+      'table',
+      'div',
+      'syntaxdiagram',
+    ];
+    for (const parentTag of ['body', 'bodydiv', 'conbody']) {
+      expect(validateChildSequence(parentTag, validBodyBlocks)).toEqual([]);
+    }
+    expect(validateChildSequence('body', ['div', 'bodydiv', 'section', 'example'])).toEqual([]);
+    expect(validateChildSequence('conbody', ['p', 'section', 'example', 'conbodydiv'])).toEqual(
+      [],
+    );
+    expect(validateChildSequence('conbodydiv', ['section', 'example'])).toEqual([]);
+
+    // Unknown / specialized elements must stay lossless passthroughs (`AGENTS.md` §4.8).
+    expect(validateChildSequence('body', ['acme-widget'])).toEqual([]);
+    expect(validateChildSequence('conbody', ['acme-widget', 'p'])).toEqual([]);
+    const mixed = validateChildSequence('conbody', ['title', 'acme-widget']);
+    expect(mixed).toHaveLength(1);
+    expect(mixed[0]).toMatchObject({ code: 'child-not-allowed', childTag: 'title' });
+  });
 });
 
 describe('sequence-aware insertion slots', () => {

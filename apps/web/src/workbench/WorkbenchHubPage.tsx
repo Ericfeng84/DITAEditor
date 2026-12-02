@@ -25,6 +25,9 @@ import { isDesktopApp } from '../services/desktop-bridge.js';
 
 const FOCUS_REFRESH_THROTTLE_MS = 3000;
 
+/** BUG-07: static demo builds have no backend at all; never issue `/api/*` on mount. */
+const STATIC_DEMO = import.meta.env.VITE_STATIC_DEMO === 'true';
+
 /**
  * Phase 10 hub: one screen that lists the manuals of this installation, creates or
  * attaches more, and surfaces the caller's own assignments. Opening a manual navigates to
@@ -81,9 +84,12 @@ export function WorkbenchHubPage() {
   };
 
   // Identity first: the manual list is per-user (assignment counts), so load it after.
+  // BUG-07: an offline/static-demo workbench has no `/api/identity` to call — fetching it only
+  // produced a 404 in the browser console (and a stale error banner).
   useEffect(() => {
+    if (STATIC_DEMO || offline) return;
     void initializeIdentity();
-  }, [initializeIdentity]);
+  }, [initializeIdentity, offline]);
 
   // Language families: translated manuals are editions of their source manual, never extra cards.
   const loadTranslationLinks = useCallback(async () => {
@@ -171,9 +177,11 @@ export function WorkbenchHubPage() {
 
   const handleUpdate = async (id: string, patch: ManualUpdateInput) => {
     setFormBusy(true);
-    await updateManual(id, patch);
+    const manual = await updateManual(id, patch);
     setFormBusy(false);
-    setFormOpen(false);
+    // BUG-10: keep the dialog open on failure so its error banner (and the entered values) stay
+    // visible; only a successful update closes it.
+    if (manual) setFormOpen(false);
   };
 
   const handleToggleArchive = async (manual: Manual) => {

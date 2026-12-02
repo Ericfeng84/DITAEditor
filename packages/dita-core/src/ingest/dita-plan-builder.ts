@@ -199,7 +199,15 @@ export function normalizePlanPaths(
     let candidate = '';
     if (rawPath) {
       candidate = ensureExtension(rawPath, '.dita');
-      if (!candidate.includes('/')) candidate = `${defaultFolder}/${candidate}`;
+      if (targetDir) {
+        // BUG-06: an explicitly requested target directory is a hard constraint, not just a
+        // fallback folder — a model-proposed `concepts/overview.dita` must not escape it.
+        if (!candidate.toLowerCase().startsWith(`${targetDir.toLowerCase()}/`)) {
+          candidate = `${targetDir}/${candidate}`;
+        }
+      } else if (!candidate.includes('/')) {
+        candidate = `${defaultFolder}/${candidate}`;
+      }
     } else {
       candidate = `${defaultFolder}/${id}.dita`;
     }

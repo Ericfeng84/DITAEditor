@@ -75,13 +75,15 @@ export function ManualFormDialog({
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
+    // BUG-10: a double click must never fire two `POST /api/manuals` calls.
+    if (busy) return;
     if (editing && manual) {
       onUpdate(manual.id, {
         name: name.trim(),
         description: description.trim(),
         archived,
       });
-      dialogRef.current?.close('ok');
+      // The parent closes the dialog once the PATCH resolves (it owns the async call).
       return;
     }
     if (!name.trim()) {
@@ -103,7 +105,7 @@ export function ManualFormDialog({
             initGit: true,
           },
     );
-    dialogRef.current?.close('ok');
+    // Closing is the parent's job: it happens only after the request succeeds (BUG-10).
   };
 
   const title = editing
@@ -119,6 +121,10 @@ export function ManualFormDialog({
       data-mode={editing ? 'edit' : formMode}
       aria-labelledby={titleId}
       {...({ closedby: 'any' } as Record<string, string>)}
+      onCancel={(event) => {
+        // Escape / light dismiss must not abort an in-flight create/update.
+        if (busy) event.preventDefault();
+      }}
       className="dita-dialog w-full max-w-md rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl"
     >
       <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
@@ -131,8 +137,9 @@ export function ManualFormDialog({
         <button
           type="button"
           onClick={() => dialogRef.current?.close()}
+          disabled={busy}
           aria-label={t('workbench.formCancel')}
-          className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+          className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -278,8 +285,10 @@ export function ManualFormDialog({
         <div className="flex items-center justify-end gap-1.5 pt-1">
           <button
             type="button"
+            data-testid="manual-form-cancel"
             onClick={() => dialogRef.current?.close()}
-            className="rounded-md border border-slate-200 px-3 py-1.5 text-[11.5px] font-medium text-slate-700 hover:bg-slate-50"
+            disabled={busy}
+            className="rounded-md border border-slate-200 px-3 py-1.5 text-[11.5px] font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {t('workbench.formCancel')}
           </button>

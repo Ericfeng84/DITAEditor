@@ -6,7 +6,7 @@
  * ZIP or PDF bytes) instead of trusting the job status alone.
  */
 import { expect, test } from '../../fixtures/multi-user-fixture';
-import { checkinFiles, checkoutFile, readFileAs, setElementText, writeDraft } from '../../fixtures/collab';
+import { checkoutFile, readFileAs, setElementText, writeDraft } from '../../fixtures/collab';
 import {
   createFullSyntaxManual,
   FULL_SYNTAX_CONCEPT,
@@ -250,18 +250,54 @@ test.describe('Phase 12/15 publish themes and strict validation', () => {
     expect(blocked.ok).toBe(false);
     expect(blocked.diagnostics.some((item) => item.code === 'DOTJ012F')).toBe(true);
 
-    // The check-in gate is a well-formedness gate (`validateDitaFileForCheckin`), so this DTD
-    // violation is committed happily — only the DITA-OT CLI surfaces it. Documented app behaviour,
-    // not a test workaround: authors reach strict validation explicitly (Problems panel / check-in
-    // dialog button), which is exactly what the rest of this test drives.
-    const committed = await checkinFiles(
-      e2eServer,
-      manual,
-      [FULL_SYNTAX_CONCEPT],
-      'broken',
-      E2E_USERS.admin,
+    // BUG-11: check-in is no longer a well-formedness-only gate. `<conbody>` has an exhaustive
+    // content model, so a structural violation is reported by the check-in validation itself and
+    // the request is refused with 422 — the broken content never reaches the shared baseline, it
+    // stays in the author's personal draft overlay.
+    const scope = { user: E2E_USERS.admin, manualId: manual.id, branch: manual.currentBranch };
+    const historyBefore = await e2eServer.api.get<{ commits: unknown[] }>('/api/git/log', scope);
+    const rejection = await e2eServer.api.raw(
+      '/api/locks/checkin',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ paths: [FULL_SYNTAX_CONCEPT], message: 'broken' }),
+      },
+      scope,
     );
-    expect(committed.shortHash).toMatch(/^[0-9a-f]{7,}$/);
+    expect(rejection.status, 'a structure error must block the check-in').toBe(422);
+    const rejectionBody = (await rejection.json()) as {
+      code?: string;
+      error?: string;
+      issues?: Array<{ filePath?: string; code?: string; message?: string }>;
+    };
+    expect(rejectionBody.code).toBe('checkin_validation_failed');
+    expect(
+      rejectionBody.issues?.some(
+        (issue) => issue.code === 'child-not-allowed' && issue.filePath === FULL_SYNTAX_CONCEPT,
+      ),
+      `expected a child-not-allowed issue for ${FULL_SYNTAX_CONCEPT}, got ${JSON.stringify(
+        rejectionBody.issues ?? [],
+      )}`,
+    ).toBe(true);
+
+    const statusAfterReject = await readGitStatus(e2eServer, manual);
+    expect(
+      statusAfterReject.userDrafts.map((draft) => draft.filePath),
+      'the rejected file stays in the author overlay',
+    ).toContain(FULL_SYNTAX_CONCEPT);
+    // On `/api/git/status` `dirtyFiles` is the caller's draft overlay (label "Draft") and `isClean`
+    // also counts those drafts, so both are non-empty by design here. The shared worktree itself is
+    // reported through `externalDirtyFiles`/`externalDirtyCount` and must stay untouched.
+    expect(
+      statusAfterReject.externalDirtyFiles,
+      'the rejected draft is never materialized into the shared worktree',
+    ).toEqual([]);
+    expect(statusAfterReject.externalDirtyCount).toBe(0);
+    const historyAfter = await e2eServer.api.get<{ commits: unknown[] }>('/api/git/log', scope);
+    expect(historyAfter.commits.length, 'a rejected check-in creates no commit').toBe(
+      historyBefore.commits.length,
+    );
 
     const editor = new EditorPage(adminPage);
     await editor.open(manual.id, { topic: FULL_SYNTAX_CONCEPT });

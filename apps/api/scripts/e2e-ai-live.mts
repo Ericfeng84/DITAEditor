@@ -4,7 +4,7 @@
  * Usage (from apps/api):
  *   DEEPSEEK_BASE_URL=http://127.0.0.1:3425/v1 \
  *   DEEPSEEK_MODEL=workbuddy/deepseek-v4.1-flash \
- *   DEEPSEEK_API_KEY=magpie \
+ *   DEEPSEEK_API_KEY=sk-your-key \
  *   pnpm exec tsx scripts/e2e-ai-live.mts
  *
  * Boots a throwaway workspace (copy of samples/demo-dita-project), drives the real HTTP API

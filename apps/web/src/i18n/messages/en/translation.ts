@@ -598,6 +598,7 @@ export const enTranslation = {
   'translation.glossary.save': 'Save',
   'translation.glossary.cancel': 'Cancel',
   'translation.glossary.delete': 'Delete glossary',
+  'translation.glossary.deleteTerm': 'Delete term',
   'translation.glossary.deleteConfirm': 'Delete the glossary "{name}"? Its terms are removed too.',
   'translation.glossary.deleteTermConfirm': 'Delete the term "{term}"?',
   'translation.glossary.edit': 'Edit',

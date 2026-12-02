@@ -244,17 +244,25 @@ export const DITA_SEQUENCE_MODEL: Readonly<Record<string, readonly DitaSequenceS
   conbody: [
     many(
       'p',
+      'lq',
       'note',
       'hazardstatement',
       'ul',
       'ol',
+      'sl',
       'dl',
-      'codeblock',
-      'pre',
+      'itemgroup',
       'fig',
       'image',
+      'codeblock',
+      'pre',
+      'lines',
+      'screen',
+      'msgblock',
+      'object',
       'simpletable',
       'table',
+      'div',
     ),
     many('section', 'example', 'conbodydiv'),
   ],
@@ -528,6 +536,13 @@ const EXHAUSTIVE_MEMBERSHIP_CONTAINERS: ReadonlySet<string> = new Set([
   'refsyn',
   'refbody',
   'refbodydiv',
+  // BUG-11: the concept/topic bodies are closed `body.cnt` containers too, so a known DITA block
+  // the DTD forbids (e.g. `<title>` or `<cmd>` inside `<conbody>` / `<body>`) must be reported
+  // instead of silently absorbed. Their `DITA_CONTENT_MODEL` entry lists every legal child.
+  'body',
+  'bodydiv',
+  'conbody',
+  'conbodydiv',
 ]);
 
 /**
