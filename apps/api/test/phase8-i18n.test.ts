@@ -1,10 +1,10 @@
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { extractTargetFragment, normalizeLocale } from '@dita/core';
 import { buildAiMessages } from '../src/modules/ai/ai-prompt.js';
-import { createServer } from '../src/index.js';
+import { createServer, resetDitaRuntimeCache } from '../src/index.js';
 import { httpError, localizeErrorMessage } from '../src/modules/errors.js';
 import { apiT } from '../src/i18n/messages.js';
 
@@ -21,8 +21,16 @@ function createFixture() {
   cpSync(SAMPLE_ROOT, projectDir, { recursive: true });
   rmSync(path.join(projectDir, '.git'), { recursive: true, force: true });
   rmSync(path.join(projectDir, '.gitignore'), { force: true });
+  const fakeDita = path.join(root, 'fake-dita.sh');
+  writeFileSync(
+    fakeDita,
+    '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "DITA-OT 4.2.1"; exit 0; fi\nexit 0\n',
+    'utf8',
+  );
+  chmodSync(fakeDita, 0o755);
   return {
     projectDir,
+    fakeDita,
     importsDir: path.join(root, 'imports'),
     dbPath: path.join(root, 'phase8.sqlite'),
     worktreesRootDir: path.join(root, 'worktrees'),
@@ -30,11 +38,13 @@ function createFixture() {
 }
 
 function createApp(fixture: ReturnType<typeof createFixture>) {
+  resetDitaRuntimeCache();
   return createServer({
     workspaceDir: fixture.projectDir,
     importsRootDir: fixture.importsDir,
     dbPath: fixture.dbPath,
     worktreesRootDir: fixture.worktreesRootDir,
+    ditaRuntime: { command: fixture.fakeDita },
     logger: false,
   });
 }
