@@ -12,9 +12,9 @@
     "semantic_hash": ""
   },
   "apps/api/src/index.ts": {
-    "mtime": 1796189511.76037,
-    "seen": 1796193009.375687,
-    "ast_hash": "0e7a96eb6802bf573c23b5e3cb940cd1",
+    "mtime": 1796213685.7754881,
+    "seen": 1796218080.571542,
+    "ast_hash": "6565d6279cabe7a2a8c4ab4aadb752f6",
     "semantic_hash": ""
   },
   "apps/api/tsconfig.json": {
@@ -342,9 +342,9 @@
     "semantic_hash": ""
   },
   "AGENTS.md": {
-    "mtime": 1795951045.8054926,
-    "seen": 1795951301.845859,
-    "ast_hash": "0ca68fcf59d02bdead2049a3030fda96",
+    "mtime": 1796201917.4438312,
+    "seen": 1796213270.011575,
+    "ast_hash": "2936eb4bef91c71c3591a3e1d39a497c",
     "semantic_hash": ""
   },
   "apps/web/test/decorations-and-inserter.test.ts": {
@@ -702,9 +702,9 @@
     "semantic_hash": ""
   },
   "apps/api/src/modules/git/routes.ts": {
-    "mtime": 1796046937.769147,
-    "seen": 1796050720.875548,
-    "ast_hash": "c0185300ceeaa41d628fd6d3ce08c03d",
+    "mtime": 1796213647.9716778,
+    "seen": 1796218080.571564,
+    "ast_hash": "4c44970f10e0e803641583159d1963e6",
     "semantic_hash": ""
   },
   "apps/api/src/modules/identity/identity-service.ts": {
@@ -1482,9 +1482,9 @@
     "semantic_hash": ""
   },
   "apps/api/test/phase8-i18n.test.ts": {
-    "mtime": 1795334758.6798742,
-    "seen": 1795335014.011298,
-    "ast_hash": "6501f67a734e5dd2005d06993f499503",
+    "mtime": 1796216844.61763,
+    "seen": 1796218080.571639,
+    "ast_hash": "2d5e3d1f19c38166e5f687cb69dbce3c",
     "semantic_hash": ""
   },
   "apps/web/src/components/LocaleSwitcher.tsx": {
@@ -3696,9 +3696,9 @@
     "semantic_hash": ""
   },
   "packages/dita-core/src/translation/index.ts": {
-    "mtime": 1795918715.6203716,
-    "seen": 1795918866.465887,
-    "ast_hash": "ee85c0db9aa9ac411a7f175ddbc70f7d",
+    "mtime": 1796213222.741521,
+    "seen": 1796213270.0115168,
+    "ast_hash": "e53711bc41d53a24f1afe69174f662f3",
     "semantic_hash": ""
   },
   "packages/dita-core/src/translation/segment-extractor.ts": {
@@ -3750,15 +3750,15 @@
     "semantic_hash": ""
   },
   "apps/api/src/modules/translation/link-service.ts": {
-    "mtime": 1796045569.8988485,
-    "seen": 1796045726.8585951,
-    "ast_hash": "8ee114b702b38f9400e6d660d9321ec1",
+    "mtime": 1796213557.3666961,
+    "seen": 1796218080.571609,
+    "ast_hash": "249704abe20a1637fc2385323bb10ce2",
     "semantic_hash": ""
   },
   "apps/api/src/modules/translation/routes.ts": {
-    "mtime": 1796127355.052571,
-    "seen": 1796129110.060813,
-    "ast_hash": "e55ea9c26593196b74b658199748c9af",
+    "mtime": 1796213618.8832157,
+    "seen": 1796218080.5716128,
+    "ast_hash": "63cc73ad40dec3d44dec14488f7e8b34",
     "semantic_hash": ""
   },
   "apps/api/src/modules/translation/sync-service.ts": {
@@ -3768,9 +3768,9 @@
     "semantic_hash": ""
   },
   "apps/api/src/modules/translation/types.ts": {
-    "mtime": 1796134476.4303758,
-    "seen": 1796136974.190018,
-    "ast_hash": "718e4d0c72db0fe72a23dae03e66c82e",
+    "mtime": 1796213546.9175148,
+    "seen": 1796218080.571615,
+    "ast_hash": "bf761393a8ed0961030d03be0d28c91b",
     "semantic_hash": ""
   },
   "apps/api/test/glossary-routes.test.ts": {
@@ -3780,9 +3780,9 @@
     "semantic_hash": ""
   },
   "apps/api/test/translation-links-sync.test.ts": {
-    "mtime": 1796045437.2956393,
-    "seen": 1796045726.858637,
-    "ast_hash": "46cbad4863540f697cdf7b4b480925e6",
+    "mtime": 1796213737.1454182,
+    "seen": 1796218080.5716438,
+    "ast_hash": "cd69e7d0b219a55ae392ebf68cf51619",
     "semantic_hash": ""
   },
   "apps/api/src/modules/translation/ai-translator.ts": {
@@ -3792,57 +3792,57 @@
     "semantic_hash": ""
   },
   "apps/api/src/modules/translation/queue-service.ts": {
-    "mtime": 1795937266.3772388,
-    "seen": 1795937596.5898829,
-    "ast_hash": "86b96f26205f4993167968c4edde6673",
+    "mtime": 1796213703.401357,
+    "seen": 1796218080.571611,
+    "ast_hash": "0957a16e233fe13a6ccf26ddb41de45b",
     "semantic_hash": ""
   },
   "apps/api/src/modules/translation/review-apply-service.ts": {
-    "mtime": 1796134476.4305325,
-    "seen": 1796136974.190013,
-    "ast_hash": "ed91b6ab5ce486944b65077c16133c65",
+    "mtime": 1796213607.8956854,
+    "seen": 1796218080.571611,
+    "ast_hash": "3937c6000cc5bf7f5737c46b94a3b02c",
     "semantic_hash": ""
   },
   "apps/api/test/translation-queue-ai.test.ts": {
-    "mtime": 1795874275.9816537,
-    "seen": 1795874918.534831,
-    "ast_hash": "8dde0a4281a112ee476a2bbd14fbbcbe",
+    "mtime": 1796213744.4392042,
+    "seen": 1796218080.571646,
+    "ast_hash": "17144a29d54a615d22d2fea06852ade4",
     "semantic_hash": ""
   },
   "apps/api/test/translation-review-overlay.test.ts": {
-    "mtime": 1795940265.6774633,
-    "seen": 1795940794.824683,
-    "ast_hash": "7667ef6417d65536a16d84ddf0a351bd",
+    "mtime": 1796213744.444166,
+    "seen": 1796218080.571647,
+    "ast_hash": "de29b9fa71b5237a6f38d8383983e320",
     "semantic_hash": ""
   },
   "apps/web/src/i18n/messages/en/translation.ts": {
-    "mtime": 1796189198.145775,
-    "seen": 1796193009.375967,
-    "ast_hash": "027b6144b029ad961fcb9e293627d418",
+    "mtime": 1796213576.1384497,
+    "seen": 1796218080.571816,
+    "ast_hash": "98b9c2c5266901a4d6333736d2f42a24",
     "semantic_hash": ""
   },
   "apps/web/src/i18n/messages/zh-CN/translation.ts": {
-    "mtime": 1796189198.1457758,
-    "seen": 1796193009.375978,
-    "ast_hash": "b15fe7c22447def6164303ec8f310256",
+    "mtime": 1796213571.3219042,
+    "seen": 1796218080.571826,
+    "ast_hash": "b3e488ff664058d19c15bdd543967210",
     "semantic_hash": ""
   },
   "apps/web/src/services/translation-api.ts": {
-    "mtime": 1796134701.9018228,
-    "seen": 1796136974.190285,
-    "ast_hash": "7eb772bf86237b9768c35e790737ec17",
+    "mtime": 1796213464.692205,
+    "seen": 1796218080.571854,
+    "ast_hash": "f8945e116db671c93b81727860e46cf0",
     "semantic_hash": ""
   },
   "apps/web/src/store/translation-store.ts": {
-    "mtime": 1796127221.3603027,
-    "seen": 1796129110.061741,
-    "ast_hash": "f762af3733420673beb471ae61ca852c",
+    "mtime": 1796213478.492044,
+    "seen": 1796218080.571869,
+    "ast_hash": "ae2403d9207283b2c74cd43708183d09",
     "semantic_hash": ""
   },
   "apps/web/src/translation/AddTargetLanguageDialog.tsx": {
-    "mtime": 1795875970.937335,
-    "seen": 1795876248.535061,
-    "ast_hash": "604ba2718d5647616d49cfdeefa78fd5",
+    "mtime": 1796213550.3705628,
+    "seen": 1796218080.5718699,
+    "ast_hash": "f17445174d98090244e6a2eff66b5b8d",
     "semantic_hash": ""
   },
   "apps/web/src/translation/BilingualReviewPage.tsx": {
@@ -3870,27 +3870,27 @@
     "semantic_hash": ""
   },
   "apps/web/src/translation/TranslationFilesTab.tsx": {
-    "mtime": 1796194020.0569685,
-    "seen": 1796194345.697323,
-    "ast_hash": "981e4cfa479b719c93c7c5e4991a0e8c",
+    "mtime": 1796213508.0904808,
+    "seen": 1796218080.571875,
+    "ast_hash": "ac2f8e98dfe8d99cf57984157b3e2bca",
     "semantic_hash": ""
   },
   "apps/web/src/translation/TranslationQueueTab.tsx": {
-    "mtime": 1796128365.3968592,
-    "seen": 1796129110.061773,
-    "ast_hash": "1db95a461f2616815eaef85bad2d53f8",
+    "mtime": 1796213559.4603205,
+    "seen": 1796218080.571878,
+    "ast_hash": "ba6e0422f08b73a0589d8a857790e4f0",
     "semantic_hash": ""
   },
   "apps/web/src/translation/TranslationSettingsTab.tsx": {
-    "mtime": 1796128295.8035567,
-    "seen": 1796129110.061779,
-    "ast_hash": "8a5681e58eac0ef4b865d518d4c9dc3e",
+    "mtime": 1796213628.1885142,
+    "seen": 1796218080.571879,
+    "ast_hash": "c1e1df53bcb29f31df8c8d7a240cee79",
     "semantic_hash": ""
   },
   "apps/web/test/phase16-translation-ui.test.tsx": {
-    "mtime": 1796194024.6945994,
-    "seen": 1796194345.697403,
-    "ast_hash": "b29ddc83275196147c4214106b08e6b4",
+    "mtime": 1796213811.3734503,
+    "seen": 1796218080.571948,
+    "ast_hash": "e066b824963051a7aac40c5734377974",
     "semantic_hash": ""
   },
   "apps/web/src/workbench/manual-language-families.ts": {
@@ -4062,9 +4062,9 @@
     "semantic_hash": ""
   },
   "apps/api/test/translation-review-and-strict.test.ts": {
-    "mtime": 1796134495.5445805,
-    "seen": 1796136974.190052,
-    "ast_hash": "7c655c20ba507a4e4cb57afd9d4384f4",
+    "mtime": 1796216852.7370903,
+    "seen": 1796218080.571646,
+    "ast_hash": "0ab5d1833e0a87ffc47e723e0f438f9a",
     "semantic_hash": ""
   },
   "apps/web/src/translation/TranslationLineageSidebar.tsx": {
@@ -4260,9 +4260,9 @@
     "semantic_hash": ""
   },
   "apps/api/test/translation-reviewer-assign.test.ts": {
-    "mtime": 1795937266.3941917,
-    "seen": 1795937596.589914,
-    "ast_hash": "70041727098fca692a49b3be6a7fe0e0",
+    "mtime": 1796213744.4489481,
+    "seen": 1796218080.571648,
+    "ast_hash": "254e540a8b0b982b23928d424e850eeb",
     "semantic_hash": ""
   },
   "docs/plans/phase16-reviewer-assignment.md": {
@@ -4380,9 +4380,9 @@
     "semantic_hash": ""
   },
   "apps/web/test/phase18-manual-lifecycle.test.tsx": {
-    "mtime": 1796018678.4351969,
-    "seen": 1796018954.428737,
-    "ast_hash": "c327a389fe7a77ab81bffe8e5cf9debb",
+    "mtime": 1796216618.95385,
+    "seen": 1796218080.5719502,
+    "ast_hash": "3d77810f31851e4135d8c1082371ec37",
     "semantic_hash": ""
   },
   "docs/plans/phase18-manual-export-and-purge.md": {
@@ -4530,9 +4530,9 @@
     "semantic_hash": ""
   },
   "apps/web/test/perf-p0-boot.test.ts": {
-    "mtime": 1796076068.1569865,
-    "seen": 1796076278.2130718,
-    "ast_hash": "673d960d9cdbb91b6f4434b694c7414b",
+    "mtime": 1796216618.955375,
+    "seen": 1796218080.5719419,
+    "ast_hash": "1c7999a592c3fa6efc3494462fef3c59",
     "semantic_hash": ""
   },
   "apps/web/.impeccable/config.json": {
@@ -4602,9 +4602,9 @@
     "semantic_hash": ""
   },
   "apps/api/test/translation-preview-and-changes.test.ts": {
-    "mtime": 1796130453.8978398,
-    "seen": 1796131159.989106,
-    "ast_hash": "2bb2fc5a191923f712080e1328640642",
+    "mtime": 1796213744.4340432,
+    "seen": 1796218080.571645,
+    "ast_hash": "ccac4f16d1bb8364a70ca45233c26fd5",
     "semantic_hash": ""
   },
   "apps/web/src/translation/TranslationFileInspectorDrawer.tsx": {
@@ -4620,15 +4620,15 @@
     "semantic_hash": ""
   },
   "apps/web/test/translation-inspector-drawer.test.tsx": {
-    "mtime": 1796128783.5589564,
-    "seen": 1796129110.062041,
-    "ast_hash": "f47947e9b29db06b01d18fa59e1af586",
+    "mtime": 1796213762.7950153,
+    "seen": 1796218080.5719612,
+    "ast_hash": "d33ad1fb77c0ba395af81bd54f10034a",
     "semantic_hash": ""
   },
   "apps/web/test/translation-tabs-redesign.test.tsx": {
-    "mtime": 1796128384.0466127,
-    "seen": 1796129110.062049,
-    "ast_hash": "fd71ce90702796059bc1c9e548b6713a",
+    "mtime": 1796213772.8178773,
+    "seen": 1796218080.5719638,
+    "ast_hash": "bedcee366355e14cf21440e84e7320fa",
     "semantic_hash": ""
   },
   "docs/plans/phase20-translation-center-ia-redesign.md": {
@@ -4764,9 +4764,9 @@
     "semantic_hash": ""
   },
   "e2e/fixtures/page-errors.ts": {
-    "mtime": 1796186663.1691751,
-    "seen": 1796187582.5341618,
-    "ast_hash": "d9240d9ffae6632a9d35afacdd1e16d3",
+    "mtime": 1796217049.885561,
+    "seen": 1796218080.571981,
+    "ast_hash": "6736be7909b4bf8fcbeb7e294f261401",
     "semantic_hash": ""
   },
   "e2e/fixtures/publish.ts": {
@@ -4794,9 +4794,9 @@
     "semantic_hash": ""
   },
   "e2e/fixtures/translation.ts": {
-    "mtime": 1796185763.342798,
-    "seen": 1796187582.534165,
-    "ast_hash": "937db39301d2b3d8859c5f2727ffe9b7",
+    "mtime": 1796217543.2482543,
+    "seen": 1796218080.571985,
+    "ast_hash": "7494e6ac62998f8fffd3a0ef3522b5b5",
     "semantic_hash": ""
   },
   "e2e/fixtures/validate.ts": {
@@ -4812,9 +4812,9 @@
     "semantic_hash": ""
   },
   "e2e/package.json": {
-    "mtime": 1796186632.4824507,
-    "seen": 1796187582.534167,
-    "ast_hash": "e58811cf9e276d539009a7e49ced00c7",
+    "mtime": 1796201607.835515,
+    "seen": 1796213270.011306,
+    "ast_hash": "da4b94e4d62bededae997921c603afcd",
     "semantic_hash": ""
   },
   "e2e/pages/dialogs.page.ts": {
@@ -4956,9 +4956,9 @@
     "semantic_hash": ""
   },
   "e2e/tests/web/11-translation-ai-and-bilingual-review.spec.ts": {
-    "mtime": 1796185829.3552115,
-    "seen": 1796187582.5341818,
-    "ast_hash": "4b0cb8eced10c19d522b94009b2c23f4",
+    "mtime": 1796217220.231759,
+    "seen": 1796218080.572007,
+    "ast_hash": "40b6a6b90e63c699ed9ec0d5954448b7",
     "semantic_hash": ""
   },
   "e2e/tests/web/12-i18n-routing-and-resilience.spec.ts": {
@@ -5201,10 +5201,34 @@
     "ast_hash": "13df5d03d2185ed220e6704c2e0f6176",
     "semantic_hash": ""
   },
+  "packages/dita-core/src/translation/path-rules.ts": {
+    "mtime": 1796213222.74006,
+    "seen": 1796213270.011518,
+    "ast_hash": "53c23f8181482295fcd16e4e00910117",
+    "semantic_hash": ""
+  },
+  "packages/dita-core/test/translation-path-rules.test.ts": {
+    "mtime": 1796213234.1488295,
+    "seen": 1796213270.011551,
+    "ast_hash": "e1e1b16f6c7440c34b0671c10c0c3fb6",
+    "semantic_hash": ""
+  },
+  "apps/api/src/modules/translation/auto-trigger.ts": {
+    "mtime": 1796213421.3490682,
+    "seen": 1796218080.571605,
+    "ast_hash": "b6281ed9b5d2190dede91b572a33b0c8",
+    "semantic_hash": ""
+  },
+  "apps/api/test/translation-auto-trigger.test.ts": {
+    "mtime": 1796216430.0174377,
+    "seen": 1796218080.5716429,
+    "ast_hash": "8f28726760121980f5d2bee9a1043aeb",
+    "semantic_hash": ""
+  },
   "pnpm-lock.yaml": {
-    "mtime": 1796195595.105736,
-    "seen": 1796198891.3941429,
-    "ast_hash": "3dc00fa180deed42e4ba0d9c00bcd609",
+    "mtime": 1796201759.1514525,
+    "seen": 1796213270.011737,
+    "ast_hash": "1cb725c6d19ec779a32479a153f09f1c",
     "semantic_hash": ""
   }
 }
