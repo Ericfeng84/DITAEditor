@@ -250,7 +250,7 @@ export function TranslationFilesTab({
   const [retranslateRequest, setRetranslateRequest] = useState<{ paths: string[] } | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [loadedLinkId, setLoadedLinkId] = useState<string | null>(null);
-  /** Explicitly collapsed ledger groups; `null` falls back to `defaultCollapsedStages(files)`. */
+  /** Explicitly collapsed ledger groups; `null` falls back to `defaultCollapsedStages(scopeFiles)`. */
   const [collapsedStages, setCollapsedStages] = useState<ReadonlySet<FileStage> | null>(null);
   const [rowMenuId, setRowMenuId] = useState<string | null>(null);
   const [trayMoreOpen, setTrayMoreOpen] = useState(false);
@@ -731,6 +731,11 @@ export function TranslationFilesTab({
   );
   const batch = useMemo(() => getBatchCapabilities(selectedFiles), [selectedFiles]);
 
+  const scopeFiles = useMemo(
+    () => files.filter((file) => classifyWorkspaceScope(file) === scope),
+    [files, scope],
+  );
+
   const visibleFiles = useMemo(() => {
     const needle = search.trim().toLowerCase();
     const inScope = files.filter((file) => {
@@ -939,7 +944,14 @@ export function TranslationFilesTab({
   const folderGroups = useMemo(() => groupFilesByFolder(visibleFiles), [visibleFiles]);
   const qualityAlertCount = useMemo(() => countQualityAlertFiles(files), [files]);
   const todoSubCounts = useMemo(() => computeTodoSubCounts(files, scope), [files, scope]);
-  const effectiveCollapsed = collapsedStages ?? defaultCollapsedStages(files);
+  const effectiveCollapsed = collapsedStages ?? defaultCollapsedStages(scopeFiles);
+  /**
+   * The default fold is a property of the *scope*, not of the whole pair: a workspace whose own
+   * rows are all settled must open, even when another workspace still has work above it.
+   */
+  useEffect(() => {
+    setCollapsedStages(null);
+  }, [scope]);
   /**
    * Rail filter and group collapse share the same lifecycle names, so filtering to a stage must
    * expand that group: landing on a collapsed, empty ledger after clicking its own segment reads
@@ -952,7 +964,7 @@ export function TranslationFilesTab({
       return;
     }
     setCollapsedStages((current) => {
-      const base = current ?? defaultCollapsedStages(files);
+      const base = current ?? defaultCollapsedStages(scopeFiles);
       if (!base.has(next)) return current;
       const copy = new Set(base);
       copy.delete(next);
@@ -961,7 +973,7 @@ export function TranslationFilesTab({
   };
   const toggleStage = (target: FileStage) => {
     setCollapsedStages((current) => {
-      const base = current ?? defaultCollapsedStages(files);
+      const base = current ?? defaultCollapsedStages(scopeFiles);
       const next = new Set(base);
       if (next.has(target)) next.delete(target);
       else next.add(target);
@@ -1084,25 +1096,38 @@ export function TranslationFilesTab({
         onClick: () => void runResolveRenamed(batch.migratableRenamedPaths),
       });
     }
+    // Deleting a source file is a decision, not an emergency: keeping the finished target is the
+    // non-destructive half of the pair and therefore belongs on the bar, not behind “more”.
+    if (batch.deletedPaths.length > 0) {
+      entries.push({
+        id: 'keep-target',
+        label: t('translation.batch.keepTarget', { count: batch.deletedPaths.length }),
+        testid: 'translation-batch-keep-target',
+        onClick: () => void runResolveDeleted(batch.deletedPaths, 'keep_target'),
+      });
+    }
     return entries;
     // Handlers close over the same `files`/`batch` snapshots the buttons render with.
   }, [batch, selectedFiles, t]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const trayPrimary = trayActions[0] ?? null;
   const trayRest = trayActions.slice(1);
+  /**
+   * A full re-translation is only offered as its own button when nothing more urgent exists —
+   * otherwise the incremental translate primary already owns that slot and "full" stays in the
+   * overflow menu. Both routes go through the same confirmation form, never straight to a job.
+   */
+  const showRetranslateOnBar =
+    canEdit && trayPrimary === null && batch.retranslatablePaths.length > 0;
+  /**
+   * Honest empty state of the bar: no document/asset/structure action exists at all. A viewer
+   * never counts the editor-only re-translate as executable, and foreign drafts are excluded
+   * because their own hint (not this one) explains the situation.
+   */
   const noLegalBatchAction =
-    !canEdit &&
-    batch.translatablePaths.length === 0 &&
-    batch.reviewablePaths.length === 0 &&
-    batch.applicablePaths.length === 0 &&
-    batch.draftReadyPaths.length === 0 &&
     batch.foreignDraftReadyPaths.length === 0 &&
-    batch.syncableAssetPaths.length === 0 &&
-    batch.keepLocalPaths.length === 0 &&
-    batch.syncableDitavalPaths.length === 0 &&
-    batch.metadataOnlyPaths.length === 0 &&
-    batch.deletedPaths.length === 0 &&
-    batch.migratableRenamedPaths.length === 0;
+    trayActions.length === 0 &&
+    !(canEdit && batch.retranslatablePaths.length > 0);
 
   /* -------------------------------------------------------------- render */
 
@@ -1600,7 +1625,7 @@ export function TranslationFilesTab({
   };
 
   return (
-    <section data-testid="translation-files-tab" className="flex min-w-0 flex-1 flex-col gap-2.5">
+    <section data-testid="translation-files-tab" className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5">
       {/* Next-step action strip — ONE calm 38px bar directly above the master–detail split.
           A scenario is an action, not a hierarchy level, so it no longer shares a card with the
           lifecycle filters (which are a *child* of the scope selector inside the ledger). */}
@@ -1621,7 +1646,7 @@ export function TranslationFilesTab({
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
           {feedback ? (
             <p
-              className={`flex items-start gap-1 border-b border-slate-200/70 px-3 py-1.5 text-[11px] ${
+              className={`flex shrink-0 items-start gap-1 border-b border-slate-200/70 px-3 py-1.5 text-[11px] ${
                 feedback.tone === 'ok' ? 'bg-white text-emerald-700' : 'bg-white text-rose-700'
               }`}
             >
@@ -1635,14 +1660,14 @@ export function TranslationFilesTab({
           ) : null}
 
           {actionError ? (
-            <p className="flex items-start gap-1 border-b border-slate-200/70 bg-white px-3 py-1.5 text-[11px] text-rose-700">
+            <p className="flex shrink-0 items-start gap-1 border-b border-slate-200/70 bg-white px-3 py-1.5 text-[11px] text-rose-700">
               <AlertCircle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
               {t('translation.error', { message: actionError })}
             </p>
           ) : null}
 
           {filesError ? (
-            <p className="border-b border-slate-200/70 bg-white px-3 py-1.5 text-[11px] text-rose-700">
+            <p className="shrink-0 border-b border-slate-200/70 bg-white px-3 py-1.5 text-[11px] text-rose-700">
               {t('translation.error.loadFailed', { message: filesError })}
             </p>
           ) : null}
@@ -1653,7 +1678,7 @@ export function TranslationFilesTab({
             data-testid="translation-ledger-toolbar"
             role="toolbar"
             aria-label={t('translation.ledger.toolbarAria')}
-            className="flex items-center justify-between gap-2 border-b border-slate-200/80 bg-white px-3 py-1.5"
+            className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white px-3 py-1.5"
           >
             <div
               role="group"
@@ -1758,7 +1783,7 @@ export function TranslationFilesTab({
 
           {/* Row 2 — the child filter: the lifecycle pill strip, with the quality gate and the
               grouping switch on the same single line. */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/75 px-3 py-1.5">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/75 px-3 py-1.5">
             <TranslationPipelineBar
               counts={stageCounts}
               stage={stage}
@@ -1823,7 +1848,7 @@ export function TranslationFilesTab({
           {guidance ? (
             <p
               data-testid="translation-scope-guidance"
-              className="border-b border-slate-200/60 bg-white px-3 py-1.5 text-[10.5px] leading-relaxed text-slate-600"
+              className="shrink-0 border-b border-slate-200/60 bg-white px-3 py-1.5 text-[10.5px] leading-relaxed text-slate-600"
             >
               {guidance}
             </p>
@@ -1831,7 +1856,7 @@ export function TranslationFilesTab({
 
           {/* Viewport-locked: Zone 3 owns the only vertical scrollbar, so the docked inspector
               never stacks a second page scroll on top of it. */}
-          <div className="min-h-0 flex-1 overflow-auto" data-testid="translation-ledger">
+          <div className="dita-scroller min-h-0 flex-1 overflow-auto" data-testid="translation-ledger">
             <div className="min-w-[680px]">
               {/* Explicit sticky header: select-all lives in the leading cell where every modern
                   table puts it, and the five label cells stay legible after a long scroll. */}
@@ -1844,15 +1869,15 @@ export function TranslationFilesTab({
                   type="checkbox"
                   data-testid="translation-files-select-all"
                   checked={allSelected}
-                  disabled={visibleFiles.length === 0}
+                  disabled={renderedPaths.length === 0}
                   onChange={toggleVisibleSelection}
                   title={t(
                     allSelected ? 'translation.files.deselectAllAria' : 'translation.files.selectAllAria',
-                    { count: visibleFiles.length },
+                    { count: renderedPaths.length },
                   )}
                   aria-label={t(
                     allSelected ? 'translation.files.deselectAllAria' : 'translation.files.selectAllAria',
-                    { count: visibleFiles.length },
+                    { count: renderedPaths.length },
                   )}
                   className="h-3 w-3 cursor-pointer rounded border-slate-300 accent-blue-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-40"
                 />
@@ -1964,7 +1989,7 @@ export function TranslationFilesTab({
                 event.preventDefault();
                 void confirmCheckin();
               }}
-              className="flex flex-wrap items-center gap-1.5 border-t border-slate-200 bg-white px-4 py-2"
+              className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-slate-200 bg-white px-4 py-2"
             >
               <label className="text-[11px] font-medium text-slate-700" htmlFor="translation-checkin-message">
                 {t('translation.batch.checkinMessage')}
@@ -2006,7 +2031,7 @@ export function TranslationFilesTab({
                 event.preventDefault();
                 confirmRetranslate();
               }}
-              className="flex flex-wrap items-center gap-1.5 border-t border-slate-200 bg-white px-4 py-2"
+              className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-slate-200 bg-white px-4 py-2"
             >
               <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden="true" />
               <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-slate-700">
@@ -2032,7 +2057,9 @@ export function TranslationFilesTab({
           {selectedFiles.length > 0 ? (
             <div
               data-testid="translation-files-batch-bar"
-              className="sticky bottom-11 z-20 mx-auto my-3 flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 shadow-lg"
+              role="region"
+              aria-label={t('translation.batch.aria')}
+              className="relative z-20 flex shrink-0 flex-wrap items-center gap-2 border-t border-slate-200 bg-slate-50/95 px-3 py-2 shadow-[0_-4px_12px_rgba(15,23,42,0.06)]"
             >
               <span className="text-[10.5px] text-slate-500">
                 <b className="font-semibold text-slate-900">
@@ -2074,6 +2101,29 @@ export function TranslationFilesTab({
                 </button>
               ) : null}
 
+              {showRetranslateOnBar ? (
+                <button
+                  type="button"
+                  data-testid="translation-batch-retranslate"
+                  disabled={!canEdit || busy}
+                  onClick={() => requestRetranslate(batch.retranslatablePaths)}
+                  className={BATCH_BUTTON}
+                >
+                  {t('translation.batch.translateFull', {
+                    count: batch.retranslatablePaths.length,
+                  })}
+                </button>
+              ) : null}
+
+              {noLegalBatchAction ? (
+                <span
+                  data-testid="translation-batch-no-legal"
+                  className="text-[10.5px] text-slate-500"
+                >
+                  {t('translation.batch.noLegal')}
+                </span>
+              ) : null}
+
               {trayRest.length > 0 || canEdit ? (
                 <div ref={trayMoreRef} className="relative">
                   <button
@@ -2091,7 +2141,7 @@ export function TranslationFilesTab({
                     <div
                       role="menu"
                       data-testid="translation-batch-more-menu"
-                      className="absolute bottom-full left-0 z-30 mb-1.5 flex w-64 flex-col gap-0.5 rounded-lg border border-slate-200 bg-white p-2 shadow-lg"
+                      className="absolute bottom-full left-0 z-30 mb-1.5 flex max-h-[min(320px,60vh)] w-64 flex-col gap-0.5 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2 shadow-lg"
                     >
                       {/* Reviewer assignment works on any status, including already-synced rows. */}
                       {canEdit ? (
@@ -2133,14 +2183,14 @@ export function TranslationFilesTab({
                           </button>
                         </div>
                       ))}
-                      {batch.translatablePaths.length > 0 ? (
+                      {!showRetranslateOnBar && batch.retranslatablePaths.length > 0 ? (
                         <button
                           type="button"
                           disabled={!canEdit || busy}
-                          onClick={() => requestRetranslate(batch.translatablePaths)}
+                          onClick={() => requestRetranslate(batch.retranslatablePaths)}
                           className={`${BATCH_BUTTON} justify-start`}
                         >
-                          {t('translation.batch.translateFull', { count: batch.translatablePaths.length })}
+                          {t('translation.batch.translateFull', { count: batch.retranslatablePaths.length })}
                         </button>
                       ) : null}
                       {batch.applicablePaths.length > 0 ? (
@@ -2187,40 +2237,25 @@ export function TranslationFilesTab({
                         </button>
                       ) : null}
                       {batch.deletedPaths.length > 0 ? (
-                        <>
-                          <button
-                            type="button"
-                            disabled={!canEdit || busy}
-                            onClick={() => void runResolveDeleted(batch.deletedPaths, 'keep_target')}
-                            className={`${BATCH_BUTTON} justify-start`}
-                          >
-                            {t('translation.batch.keepTarget', { count: batch.deletedPaths.length })}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={!canEdit || busy}
-                            onClick={() => {
-                              if (
-                                window.confirm(
-                                  t('translation.batch.deleteConfirm', {
-                                    count: batch.deletedPaths.length,
-                                  }),
-                                )
-                              ) {
-                                void runResolveDeleted(batch.deletedPaths, 'stage_delete');
-                              }
-                            }}
-                            className={`${BATCH_DANGER} justify-start`}
-                          >
-                            <Trash2 className="h-3 w-3" aria-hidden="true" />
-                            {t('translation.batch.stageDelete', { count: batch.deletedPaths.length })}
-                          </button>
-                        </>
-                      ) : null}
-                      {noLegalBatchAction ? (
-                        <span className="text-[10.5px] text-slate-500">
-                          {t('translation.batch.noLegal')}
-                        </span>
+                        <button
+                          type="button"
+                          disabled={!canEdit || busy}
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                t('translation.batch.deleteConfirm', {
+                                  count: batch.deletedPaths.length,
+                                }),
+                              )
+                            ) {
+                              void runResolveDeleted(batch.deletedPaths, 'stage_delete');
+                            }
+                          }}
+                          className={`${BATCH_DANGER} justify-start`}
+                        >
+                          <Trash2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          {t('translation.batch.stageDelete', { count: batch.deletedPaths.length })}
+                        </button>
                       ) : null}
                     </div>
                   ) : null}
@@ -2230,7 +2265,7 @@ export function TranslationFilesTab({
               <button
                 type="button"
                 onClick={() => setSelected(new Set())}
-                className="px-1 text-[10.5px] font-medium text-slate-500 transition-colors hover:text-slate-800"
+                className="ml-auto px-1 text-[10.5px] font-medium text-slate-500 transition-colors hover:text-slate-800"
               >
                 <X className="mr-0.5 inline h-3 w-3 align-[-2px]" aria-hidden="true" />
                 {t('translation.files.clearSelection')}
@@ -2240,7 +2275,7 @@ export function TranslationFilesTab({
           {/* ------------------------------------------------------------- colophon */}
           <div
             data-testid="translation-colophon"
-            className="flex min-h-8 flex-wrap items-center gap-1.5 border-t border-slate-200/80 bg-slate-50/60 px-3 py-1 text-[10.5px] text-slate-400"
+            className="flex min-h-8 shrink-0 flex-wrap items-center gap-1.5 border-t border-slate-200/80 bg-slate-50/60 px-3 py-1 text-[10.5px] text-slate-400"
           >
             <button
               type="button"

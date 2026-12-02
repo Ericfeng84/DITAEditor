@@ -365,13 +365,13 @@ export function TranslationCenterPage({
       </header>
 
       {linksError ? (
-        <div className="border-b border-rose-200 bg-rose-50 px-4 py-1.5 text-[11.5px] text-rose-700">
+        <div className="shrink-0 border-b border-rose-200 bg-rose-50 px-4 py-1.5 text-[11.5px] text-rose-700">
           {t('translation.error', { message: linksError })}
         </div>
       ) : null}
 
       {links.length > 0 ? (
-        <div className="flex min-w-0 flex-1 flex-col gap-2 min-[901px]:flex-row min-[901px]:gap-0">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden min-[901px]:flex-row min-[901px]:gap-0">
           <TranslationLineageSidebar
             lineage={lineage}
             entryManualId={manualId}
@@ -582,7 +582,7 @@ export function TranslationCenterPage({
                 {t('translation.loading')}
               </div>
             ) : activeLink && activeTab !== 'files' ? (
-              <div className="flex min-h-0 flex-1 flex-col overflow-auto rounded-xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+              <div className="dita-scroller flex min-h-0 flex-1 flex-col overflow-auto rounded-xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                 {renderTab()}
               </div>
             ) : (
@@ -591,7 +591,7 @@ export function TranslationCenterPage({
           </main>
         </div>
       ) : (
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-3">
+        <main className="mx-auto min-h-0 w-full max-w-6xl flex-1 overflow-y-auto px-4 py-3">
           {linksLoading ? (
             <div className="flex items-center gap-2 py-10 text-[12px] text-slate-500">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />

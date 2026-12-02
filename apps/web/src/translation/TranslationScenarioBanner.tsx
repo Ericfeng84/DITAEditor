@@ -208,7 +208,7 @@ export function TranslationScenarioBanner({
       data-scenario={scenario.id}
       data-variant={foreignOnly ? 'foreign' : nonDocDraftsOnly ? 'config' : undefined}
       data-tone={copy.tone}
-      className="flex min-h-[38px] w-full min-w-0 flex-wrap items-center gap-x-2 rounded-xl border border-slate-200/90 bg-white px-3.5 py-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+      className="flex min-h-[38px] w-full min-w-0 shrink-0 flex-wrap items-center gap-x-2 rounded-xl border border-slate-200/90 bg-white px-3.5 py-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
     >
       <span
         className={`shrink-0 text-[10px] font-semibold uppercase tracking-[0.06em] ${

@@ -817,7 +817,7 @@ export function TranslationFileInspectorDrawer({
       {/* Two rows only: identity on the first, machine context on the second. The old five-row
           stack repeated the drawer's own name, wrapped the copy button onto its own line and kept
           a permanent keyboard tutorial; all of that becomes tooltips. */}
-      <header className="border-b border-slate-200/80 bg-slate-50/80 px-3 py-2">
+      <header className="shrink-0 border-b border-slate-200/80 bg-slate-50/80 px-3 py-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <h3
             className="min-w-0 flex-1 truncate text-[13px] font-semibold text-slate-900"
@@ -934,7 +934,7 @@ export function TranslationFileInspectorDrawer({
           bilingual view, so it sits on the same baseline instead of opening a second toolbar.
           The preview-mode readout shrinks into the same row as a quiet pill. */}
       {!isAssetMode && !isStructuralMode ? (
-        <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 bg-white px-3">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white px-3">
           <div
             role="tablist"
             aria-label={t('translation.inspector.tabsAria')}
@@ -991,7 +991,7 @@ export function TranslationFileInspectorDrawer({
 
       {/* ---------------------------------------------------------------- body */}
       <div
-        className="min-h-0 flex-1 overflow-y-auto bg-slate-50/40 p-2.5"
+        className="dita-scroller min-h-0 flex-1 overflow-y-auto bg-slate-50/40 p-2.5"
         data-testid="translation-inspector-body"
       >
         {isAssetMode || isStructuralMode ? (
@@ -1003,7 +1003,7 @@ export function TranslationFileInspectorDrawer({
       </div>
 
       {/* -------------------------------------------------------------- footer */}
-      <footer className="flex flex-wrap items-center gap-1 border-t border-slate-200 bg-slate-50/70 px-2 py-1.5">
+      <footer className="flex shrink-0 flex-wrap items-center gap-1 border-t border-slate-200 bg-slate-50/70 px-2 py-1.5">
         {menu.primary ? (
           <button
             type="button"

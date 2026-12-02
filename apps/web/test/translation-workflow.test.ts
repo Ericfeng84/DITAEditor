@@ -869,6 +869,49 @@ describe('batch capabilities', () => {
     expect(batch.syncableDitavalPaths).toHaveLength(2);
   });
 
+  it('offers a full re-translation for settled documents but never for assets or structure rows', () => {
+    const pending = makeFile('topic', 'untranslated', { sourcePath: 'topics/a.dita' });
+    const outdated = makeFile('topic', 'outdated', { sourcePath: 'topics/b.dita' });
+    const synced = makeFile('topic', 'synced', { sourcePath: 'topics/c.dita' });
+    const metadata = makeFile('topic', 'outdated_metadata_only', {
+      sourcePath: 'maps/meta.ditamap',
+    });
+    const deleted = makeFile('topic', 'source_deleted', { sourcePath: 'topics/gone.dita' });
+    const ditaval = makeFile('ditaval', 'synced', { sourcePath: 'ditaval/flags.ditaval' });
+    const asset = makeFile('asset', 'synced', {
+      sourcePath: 'images/plain.png',
+      localizedAssetOverride: false,
+    });
+
+    const batch = getBatchCapabilities([
+      pending,
+      outdated,
+      synced,
+      metadata,
+      deleted,
+      ditaval,
+      asset,
+    ]);
+
+    // `translatablePaths` stays the incremental queue: settled docs have nothing left to diff.
+    expect(batch.translatablePaths).toEqual(['topics/a.dita', 'topics/b.dita']);
+    // A full pass redoes every segment, so `synced` documents belong to it too — but only DITA
+    // documents: an asset has no segments and a structure row is not content-translatable.
+    expect(batch.retranslatablePaths).toEqual([
+      'topics/a.dita',
+      'topics/b.dita',
+      'topics/c.dita',
+    ]);
+    expect(batch.retranslatablePaths).not.toContain('ditaval/flags.ditaval');
+    expect(batch.retranslatablePaths).not.toContain('images/plain.png');
+
+    // A settled-only selection has no primary action at all, yet still re-translatable.
+    const settledOnly = getBatchCapabilities([synced]);
+    expect(settledOnly.translatablePaths).toEqual([]);
+    expect(settledOnly.retranslatablePaths).toEqual(['topics/c.dita']);
+    expect(getBatchCapabilities([asset]).retranslatablePaths).toEqual([]);
+  });
+
   it('separates migratable renamed rows from renamed rows without an old path', () => {
     const migratable = makeFile('topic', 'source_renamed', { sourcePath: 'topics/moved.dita' });
     const fresh = makeFile('topic', 'source_renamed', {

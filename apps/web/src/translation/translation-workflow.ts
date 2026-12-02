@@ -608,8 +608,16 @@ export function pathClickTarget(file: TranslationFileStateView): PathClickTarget
 /* -------------------------------------------------------------------------- */
 
 export interface BatchCapabilities {
-  /** Document files an AI job may translate. */
+  /** Document files an AI job may translate incrementally (`untranslated` / `outdated`). */
   translatablePaths: string[];
+  /**
+   * Document files eligible for a *full* AI re-translation.
+   *
+   * Wider than `translatablePaths` by exactly one status: `synced` documents have a finished
+   * translation, so they are never part of an incremental run, but selecting only those must still
+   * offer an explicit "translate from scratch" action instead of an empty batch bar.
+   */
+  retranslatablePaths: string[];
   /** Files with an active translation item that can be reviewed (`in_review` + `draft_ready`). */
   reviewablePaths: string[];
   /**
@@ -660,6 +668,7 @@ export function getBatchCapabilities(
 ): BatchCapabilities {
   const capabilities: BatchCapabilities = {
     translatablePaths: [],
+    retranslatablePaths: [],
     reviewablePaths: [],
     applicablePaths: [],
     draftReadyPaths: [],
@@ -683,6 +692,15 @@ export function getBatchCapabilities(
       (file.status === 'untranslated' || file.status === 'outdated')
     ) {
       capabilities.translatablePaths.push(path);
+    }
+    if (
+      scope === 'docs' &&
+      isDocKind(file.fileKind) &&
+      (file.status === 'untranslated' ||
+        file.status === 'outdated' ||
+        file.status === 'synced')
+    ) {
+      capabilities.retranslatablePaths.push(path);
     }
     if (file.activeItem && (file.status === 'in_review' || file.status === 'draft_ready')) {
       capabilities.reviewablePaths.push(path);

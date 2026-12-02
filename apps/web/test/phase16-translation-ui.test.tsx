@@ -774,8 +774,10 @@ describe('TranslationCenterPage', () => {
     renderCenter();
 
     const tab = await screen.findByTestId('translation-files-tab');
-    // The synced row sits in the settled group, which starts collapsed — open it first.
-    fireEvent.click(within(tab).getByTestId('translation-ledger-head-synced'));
+    // Docs holds this single settled row, so the synced group already starts open; collapsing it
+    // would hide the very row under test.
+    const syncedHead = within(tab).getByTestId('translation-ledger-head-synced');
+    if (syncedHead.getAttribute('data-collapsed') === 'true') fireEvent.click(syncedHead);
     const path = await within(tab).findByTestId('translation-file-open-review-f-1');
     expect(path.getAttribute('title')).toBe(translate('translation.files.openCheckedInReview'));
 
@@ -865,9 +867,10 @@ describe('TranslationCenterPage', () => {
     renderCenter();
 
     const tab = await screen.findByTestId('translation-files-tab');
-    // The settled group starts collapsed, and a synced row has no primary — `retranslate` waits
-    // inside the ⋯ menu.
-    fireEvent.click(within(tab).getByTestId('translation-ledger-head-synced'));
+    // Docs holds only this settled row, so its group starts open; a synced row has no primary —
+    // `retranslate` waits inside the ⋯ menu.
+    const syncedHead = within(tab).getByTestId('translation-ledger-head-synced');
+    if (syncedHead.getAttribute('data-collapsed') === 'true') fireEvent.click(syncedHead);
     await within(tab).findByTestId('translation-file-row-f-1');
     const openMenu = () => fireEvent.click(within(tab).getByTestId('translation-row-menu-f-1'));
     openMenu();
@@ -4616,5 +4619,212 @@ describe('Phase 16 file-level reviewer assignment', () => {
 
     fireEvent.change(filter, { target: { value: 'all' } });
     await waitFor(() => expect(rows()).toBe(2));
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* 8. Scroll contract & the docked selection tray                             */
+/* -------------------------------------------------------------------------- */
+
+describe('Translation files: scroll contract and selection tray', () => {
+  function renderFiles(): ReturnType<typeof render> {
+    return render(
+      <TranslationCenterPage
+        manualId="manual-src"
+        manualName="Gateway Manual"
+        manualSourceLang="en-US"
+        branch="main"
+        linkId={null}
+        tab="files"
+      />,
+    );
+  }
+
+  /** Serves a given file matrix; every other endpoint falls back to the shared chrome stub. */
+  function filesHandler(files: TranslationFileStateView[]): FetchHandler {
+    return (call) => {
+      const fromChrome = chrome(call);
+      if (fromChrome) return fromChrome;
+      if (call.path === '/api/translation/links' && call.method === 'GET') {
+        return json({ links: [makeLink()] });
+      }
+      if (call.path === '/api/translation/links/link-1/files') {
+        return json({ files, counts: makeLink().counts });
+      }
+      if (call.path === '/api/translation/jobs' && call.method === 'GET') return json({ jobs: [] });
+      if (call.path === '/api/translation/jobs' && call.method === 'POST') {
+        const job: TranslationJobView = {
+          id: 'job-full',
+          linkId: 'link-1',
+          userId: USER.id,
+          mode: 'full',
+          status: 'queued',
+          sourceCommit: 'abc1234',
+          totalItems: 1,
+          completedItems: 0,
+          failedItems: 0,
+          cancelRequested: false,
+          createdAt: '2026-01-04T00:00:00.000Z',
+          startedAt: null,
+          finishedAt: null,
+        };
+        return json({ job, items: [{ ...ACTIVE_ITEM, id: 'item-full', jobId: 'job-full' }] }, 201);
+      }
+      if (call.path.endsWith('/stream')) return emptyStream();
+      return json({});
+    };
+  }
+
+  const syncedFiles = (): TranslationFileStateView[] =>
+    makeFiles().map((file) =>
+      file.id === 'f-1' ? { ...file, status: 'synced' as const, activeItem: null } : file,
+    );
+
+  it('gives the tab, the ledger and the banner their own scroll boxes', async () => {
+    installFetch(filesHandler(makeFiles()));
+    renderFiles();
+
+    const tab = await screen.findByTestId('translation-files-tab');
+    // Without `min-h-0` the flex child keeps its content height and the ledger is clipped by the
+    // page instead of scrolling.
+    expect(tab.className).toContain('min-h-0');
+
+    const ledger = within(tab).getByTestId('translation-ledger');
+    expect(ledger.className).toContain('dita-scroller');
+    expect(ledger.className).toContain('min-h-0');
+    expect(ledger.className).toContain('overflow-auto');
+
+    const banner = screen.getByTestId('translation-scenario-banner');
+    expect(banner.className).toContain('shrink-0');
+
+    // The tray only exists while something is selected.
+    expect(within(tab).queryByTestId('translation-files-batch-bar')).toBeNull();
+  });
+
+  it('opens a settled-only docs scope and docks a re-translate tray above the colophon', async () => {
+    const calls = installFetch(filesHandler(syncedFiles()));
+    renderFiles();
+
+    const tab = await screen.findByTestId('translation-files-tab');
+    // The docs scope holds one settled row and nothing else: folding it would hide the whole
+    // workspace behind an empty ledger.
+    const syncedHead = await within(tab).findByTestId('translation-ledger-head-synced');
+    expect(syncedHead.getAttribute('data-collapsed')).toBeNull();
+    expect(within(tab).getByTestId('translation-file-row-f-1')).toBeTruthy();
+
+    const selectAll = within(tab).getByTestId('translation-files-select-all') as HTMLInputElement;
+    expect(selectAll.disabled).toBe(false);
+    expect(selectAll.getAttribute('title')).toBe(
+      translate('translation.files.selectAllAria', { count: 1 }),
+    );
+    fireEvent.click(selectAll);
+
+    const bar = await within(tab).findByTestId('translation-files-batch-bar');
+    expect(bar.getAttribute('role')).toBe('region');
+    expect(bar.getAttribute('aria-label')).toBe(translate('translation.batch.aria'));
+    expect(bar.className).toContain('shrink-0');
+    expect(bar.className).not.toContain('sticky');
+
+    // A settled-only selection has no primary action, so the full pass owns its own button.
+    expect(within(bar).queryByTestId('translation-batch-translate')).toBeNull();
+    const retranslate = within(bar).getByTestId('translation-batch-retranslate');
+    expect(retranslate.textContent).toContain(
+      translate('translation.batch.translateFull', { count: 1 }),
+    );
+    expect(within(bar).queryByTestId('translation-batch-no-legal')).toBeNull();
+
+    // The full pass is offered exactly once: it already owns a button on the bar, so the
+    // "More actions" menu must not repeat it.
+    fireEvent.click(within(bar).getByTestId('translation-batch-more'));
+    const menu = await within(bar).findByTestId('translation-batch-more-menu');
+    expect(
+      within(menu).queryByText(translate('translation.batch.translateFull', { count: 1 })),
+    ).toBeNull();
+    fireEvent.click(within(bar).getByTestId('translation-batch-more'));
+
+    fireEvent.click(retranslate);
+    fireEvent.click(await screen.findByTestId('translation-files-retranslate-confirm-button'));
+    await waitFor(() =>
+      expect(
+        calls.find((call) => call.path === '/api/translation/jobs' && call.method === 'POST')?.body,
+      ).toEqual({ linkId: 'link-1', paths: [SOURCE_PATH], mode: 'full' }),
+    );
+  });
+
+  it('disables select-all once every group is folded away', async () => {
+    installFetch(filesHandler(makeFiles()));
+    renderFiles();
+
+    const tab = await screen.findByTestId('translation-files-tab');
+    const selectAll = (await within(tab).findByTestId(
+      'translation-files-select-all',
+    )) as HTMLInputElement;
+    expect(selectAll.disabled).toBe(false);
+    expect(selectAll.getAttribute('title')).toBe(
+      translate('translation.files.selectAllAria', { count: 1 }),
+    );
+
+    fireEvent.click(within(tab).getByTestId('translation-ledger-head-checkin'));
+    await waitFor(() =>
+      expect(
+        (within(tab).getByTestId('translation-files-select-all') as HTMLInputElement).disabled,
+      ).toBe(true),
+    );
+  });
+
+  it('keeps the non-destructive resolution on the bar and the deletion behind the menu', async () => {
+    const deleted = makeFiles().map((file) =>
+      file.id === 'f-1'
+        ? { ...file, status: 'source_deleted' as const, activeItem: null }
+        : file,
+    );
+    installFetch(filesHandler(deleted));
+    renderFiles();
+
+    const tab = await screen.findByTestId('translation-files-tab');
+    // A deleted source lives in the structure scope, not in docs.
+    fireEvent.click(await within(tab).findByTestId('translation-files-scope-structure'));
+    const row = await within(tab).findByLabelText(
+      translate('translation.files.selectRow', { path: SOURCE_PATH }),
+    );
+    fireEvent.click(row);
+
+    const bar = await within(tab).findByTestId('translation-files-batch-bar');
+    expect(
+      within(bar).getByTestId('translation-batch-keep-target').textContent,
+    ).toContain(translate('translation.batch.keepTarget', { count: 1 }));
+    // The destructive half never sits next to the quiet one.
+    expect(within(bar).queryByText(translate('translation.batch.stageDelete', { count: 1 }))).toBeNull();
+
+    fireEvent.click(within(bar).getByTestId('translation-batch-more'));
+    const menu = await within(bar).findByTestId('translation-batch-more-menu');
+    expect(menu.className).toContain('overflow-y-auto');
+    expect(
+      within(menu).getByText(translate('translation.batch.stageDelete', { count: 1 })),
+    ).toBeTruthy();
+    expect(within(menu).queryByText(translate('translation.batch.keepTarget', { count: 1 }))).toBeNull();
+  });
+
+  it('explains an inert selection instead of showing an empty tray', async () => {
+    const inert = makeFiles().map((file) =>
+      file.id === 'f-1'
+        ? { ...file, status: 'in_review' as const, activeItem: null, checkedInItem: null }
+        : file,
+    );
+    installFetch(filesHandler(inert));
+    renderFiles();
+
+    const tab = await screen.findByTestId('translation-files-tab');
+    fireEvent.click(
+      await within(tab).findByLabelText(
+        translate('translation.files.selectRow', { path: SOURCE_PATH }),
+      ),
+    );
+
+    const bar = await within(tab).findByTestId('translation-files-batch-bar');
+    expect(within(bar).getByTestId('translation-batch-no-legal').textContent).toBe(
+      translate('translation.batch.noLegal'),
+    );
+    expect(within(bar).queryByTestId('translation-batch-retranslate')).toBeNull();
   });
 });
