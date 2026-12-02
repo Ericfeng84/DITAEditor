@@ -23,6 +23,7 @@ import {
   countFileStatuses,
   isValidLangTag,
   normalizeLangTag,
+  type AutoTranslateTriggerFn,
   type CreateTranslationLinkInput,
   type TranslationFileCounts,
   type TranslationLinkView,
@@ -166,12 +167,24 @@ export class TranslationLinkService {
   private readonly git: GitManager;
   private readonly registry: ManualRegistryService;
   private readonly sync: IncrementalSyncService;
+  /** Phase 21: injected after construction, because the queue owns `maybeAutoTranslateLink`. */
+  private autoTrigger: AutoTranslateTriggerFn | null = null;
 
   constructor(options: TranslationLinkServiceOptions) {
     this.db = options.db;
     this.git = options.git;
     this.registry = options.registry;
     this.sync = options.sync;
+  }
+
+  /**
+   * Phase 21: registers the automatic incremental trigger.
+   *
+   * Optional and late-bound (`apps/api/src/index.ts` wires it once the queue exists), so a unit test
+   * that only cares about linking keeps working without a queue.
+   */
+  attachAutoTrigger(fn: AutoTranslateTriggerFn): void {
+    this.autoTrigger = fn;
   }
 
   // ------------------------------------------------------------------------------------------
@@ -442,6 +455,9 @@ export class TranslationLinkService {
 
     // Populate `translation_file_states` immediately so the translation center opens with data.
     await this.sync.scanLink(linkId).catch(() => undefined);
+    // Phase 21: pairing a language is an explicit intent to translate, so the first incremental job
+    // starts without waiting for the user to press a button. Never fails the create request.
+    await this.autoTrigger?.({ linkId, user, triggerSource: 'link_created' }).catch(() => undefined);
     return await this.getLink(linkId);
   }
 
@@ -640,6 +656,12 @@ export class TranslationLinkService {
     if (patch.options !== undefined) {
       updates.optionsJson = JSON.stringify(patch.options);
     }
+    // Phase 21: flipping the switch off→on is a fresh "translate everything pending" instruction,
+    // while on→off must only stop future automatic jobs (an in-flight one keeps running).
+    const prevAutoEnabled = parseOptions(row.optionsJson)['autoTranslateEnabled'] !== false;
+    const nextAutoEnabled =
+      patch.options !== undefined ? patch.options['autoTranslateEnabled'] !== false : prevAutoEnabled;
+    const autoReEnabled = prevAutoEnabled === false && nextAutoEnabled === true;
 
     this.db.transaction((tx) => {
       tx.update(translationLinks).set(updates).where(eq(translationLinks.id, linkId)).run();
@@ -661,6 +683,9 @@ export class TranslationLinkService {
     }
     if (rescan) {
       await this.sync.scanLink(linkId).catch(() => undefined);
+    }
+    if (autoReEnabled) {
+      await this.autoTrigger?.({ linkId, user, triggerSource: 'settings_enabled' }).catch(() => undefined);
     }
     return await this.getLink(linkId);
   }

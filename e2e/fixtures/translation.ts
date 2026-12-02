@@ -364,21 +364,32 @@ export async function listGlossaryTerms(
   return response.terms;
 }
 
-/** `GET /api/translation/links?sourceManualId=` — the link a manual already participates in. */
+/**
+ * `GET /api/translation/links?manualId=` — plus client-side `sourceManualId` / `targetManualId` narrowing.
+ *
+ * The route only knows `manualId` (it expands to the whole connected family) and `branch`; sending
+ * `sourceManualId` was silently ignored by the zod query schema, so the server answered with *every*
+ * link of *every* manual and a `toHaveLength(1)` assertion became "however many specs ran in
+ * parallel" — a leaked `stage3-translate-*` link from another worker failed spec 11.
+ */
 export async function listTranslationLinks(
   api: E2eApi,
-  filter: { sourceManualId?: string; targetManualId?: string } = {},
+  filter: { sourceManualId?: string; targetManualId?: string; manualId?: string } = {},
   userId: E2EUserId = E2E_USERS.admin,
 ): Promise<TranslationLinkView[]> {
-  const params = new URLSearchParams();
-  if (filter.sourceManualId) params.set('sourceManualId', filter.sourceManualId);
-  if (filter.targetManualId) params.set('targetManualId', filter.targetManualId);
-  const query = params.toString();
+  const familyManualId = filter.manualId ?? filter.sourceManualId ?? filter.targetManualId;
+  const query = familyManualId
+    ? `?${new URLSearchParams({ manualId: familyManualId }).toString()}`
+    : '';
   const response = await api.get<{ links: TranslationLinkView[] }>(
-    `/api/translation/links${query ? `?${query}` : ''}`,
+    `/api/translation/links${query}`,
     { user: userId },
   );
-  return response.links;
+  return response.links.filter(
+    (link) =>
+      (!filter.sourceManualId || link.sourceManualId === filter.sourceManualId) &&
+      (!filter.targetManualId || link.targetManualId === filter.targetManualId),
+  );
 }
 
 /** Convenience: the tracked target path whose `activeItem` is still waiting for a human. */

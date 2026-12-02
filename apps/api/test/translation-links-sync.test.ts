@@ -182,7 +182,15 @@ async function createBareManual(app: App, name: string, lang: string): Promise<M
 }
 
 async function createLink(app: App, payload: Record<string, unknown>, headers = WRITER_A) {
-  return await app.inject({ method: 'POST', url: '/api/translation/links', headers, payload });
+  // Phase 21: these fixtures enqueue jobs explicitly; keep automatic incremental jobs out of the
+  // way even when the shell exports a real `DEEPSEEK_API_KEY`.
+  const extra = (payload['options'] as Record<string, unknown> | undefined) ?? {};
+  return await app.inject({
+    method: 'POST',
+    url: '/api/translation/links',
+    headers,
+    payload: { ...payload, options: { autoTranslateEnabled: false, ...extra } },
+  });
 }
 
 async function setDefaultRootMap(app: App, manualId: string, defaultRootMap: string | null) {

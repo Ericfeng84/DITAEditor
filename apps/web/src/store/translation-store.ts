@@ -49,6 +49,7 @@ import {
   subscribeTranslationJobStream,
   syncTranslationAssets,
   syncTranslationPassthrough,
+  triggerAutoTranslation,
   updateGlossary,
   updateGlossaryTerm,
   updateTranslationLink,
@@ -77,6 +78,7 @@ import {
   type SaveReviewEditsInput,
   type SyncAssetsResult,
   type SyncPassthroughResult,
+  type TranslationAutoTriggerResult,
   type TranslationFileCounts,
   type TranslationFilePreviewPayload,
   type TranslationFileStateFilter,
@@ -206,6 +208,13 @@ export interface TranslationState {
   loadSourceChanges: (linkId: string, limit?: number) => Promise<void>;
   clearSourceChanges: () => void;
   scanLink: (linkId: string) => Promise<TranslationScanResult | null>;
+  /**
+   * Phase 21 — front-end fallback for "this pair has pending work but no job".
+   *
+   * Resolves `null` (never an error) when the backend cannot answer, so an older API, a static demo
+   * build or a transient hiccup can never paint a red banner over a perfectly healthy files tab.
+   */
+  triggerAutoTranslate: (linkId: string) => Promise<TranslationAutoTriggerResult | null>;
   syncAssets: (
     linkId: string,
     paths?: string[],
@@ -562,9 +571,36 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
       if (filePreviewLinkId === linkId || filePreviewLinkId === null) {
         syncPreviewAfterListChange(get, linkId, result.files ?? []);
       }
+      // Phase 21 — a scan may enqueue an incremental job server-side; adopt it so the queue tab and
+      // the inline progress bar follow the job the user never asked for by hand.
+      const auto = result.autoTrigger;
+      if (auto?.triggered && auto.jobSnapshot) {
+        set({ activeJobId: auto.jobSnapshot.job.id, jobSnapshot: auto.jobSnapshot });
+        void get().loadJobs({ linkId });
+        get().subscribeJob(auto.jobSnapshot.job.id);
+      }
       return result;
     } catch (error) {
       set({ scanning: false, actionError: messageOf(error) });
+      return null;
+    }
+  },
+
+  triggerAutoTranslate: async (linkId) => {
+    try {
+      const result = await triggerAutoTranslation(linkId);
+      if (result?.triggered && result.jobSnapshot) {
+        set({ activeJobId: result.jobSnapshot.job.id, jobSnapshot: result.jobSnapshot });
+        // The job rewrites statuses as it runs, so the matrix and the counters are both stale.
+        void get().loadFiles(linkId);
+        void get().loadLink(linkId);
+        void get().loadJobs({ linkId });
+        get().subscribeJob(result.jobSnapshot.job.id);
+      }
+      return result;
+    } catch {
+      // Deliberately silent: a 404 on an older backend, an offline demo build or a network hiccup
+      // must not turn "opening the Translation Center" into an error banner.
       return null;
     }
   },

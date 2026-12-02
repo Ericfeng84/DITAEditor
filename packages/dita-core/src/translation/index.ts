@@ -61,6 +61,11 @@ export type {
 
 export { matchGlossaryTerms, mergeGlossaryEntries } from './glossary-matcher.js';
 
+export {
+  matchesAnyDoNotTranslateRule,
+  matchesDoNotTranslateRule,
+} from './path-rules.js';
+
 export { runTranslationQa } from './translation-qa.js';
 
 export {

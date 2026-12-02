@@ -291,6 +291,8 @@ interface LinkOptionsInput {
   ditaOtStrictEnabled?: boolean;
   maxQaRepairRounds?: number;
   qaStrict?: boolean;
+  /** Phase 21: keep these legacy fixtures free of automatic incremental jobs. */
+  autoTranslateEnabled?: boolean;
 }
 
 async function createSourceManual(app: App, files?: Array<{ path: string; content: string }>): Promise<ManualLite> {
@@ -322,7 +324,7 @@ async function createLink(
     method: 'POST',
     url: '/api/translation/links',
     headers: WRITER,
-    payload: { sourceManualId, targetLang: 'zh-CN', options },
+    payload: { sourceManualId, targetLang: 'zh-CN', options: { autoTranslateEnabled: false, ...options } },
   });
   expect(response.statusCode).toBe(201);
   return (response.json() as { link: LinkLite }).link;
@@ -594,82 +596,90 @@ interface AiConfigResponse {
 describe('Phase 16 — reviewer AI configuration', () => {
   it('inherits the primary model, masks a dedicated key and clears back to inherit', async () => {
     const model = scriptedModel(() => 'pong');
+    // This case asserts "nothing configured yet", so pin the ambient environment: a shell that
+    // exports DEEPSEEK_API_KEY must not turn it into a configured-provider test.
+    const ambientKey = process.env['DEEPSEEK_API_KEY'];
+    delete process.env['DEEPSEEK_API_KEY'];
     const { app } = boot({ aiModelFactory: model.factory });
+    try {
+      const initial = await app.inject({ method: 'GET', url: '/api/ai/config', headers: ADMIN });
+      expect(initial.statusCode).toBe(200);
+      const before = initial.json() as AiConfigResponse;
+      expect(before.reviewer.configured).toBe(false);
+      expect(before.reviewer.isDedicated).toBe(false);
+      expect(before.reviewer.baseUrl).toBe(before.baseUrl);
+      expect(before.reviewer.model).toBe(before.model);
+      // Reviewer temperature inherits `min(primary, 0.1)` — a reviewer is a colder role than a writer.
+      expect(before.reviewer.temperature).toBe(0.1);
 
-    const initial = await app.inject({ method: 'GET', url: '/api/ai/config', headers: ADMIN });
-    expect(initial.statusCode).toBe(200);
-    const before = initial.json() as AiConfigResponse;
-    expect(before.reviewer.configured).toBe(false);
-    expect(before.reviewer.isDedicated).toBe(false);
-    expect(before.reviewer.baseUrl).toBe(before.baseUrl);
-    expect(before.reviewer.model).toBe(before.model);
-    // Reviewer temperature inherits `min(primary, 0.1)` — a reviewer is a colder role than a writer.
-    expect(before.reviewer.temperature).toBe(0.1);
-
-    const primary = await app.inject({
-      method: 'PUT',
-      url: '/api/ai/config',
-      headers: ADMIN,
-      payload: {
-        baseUrl: 'https://api.example.com/v1',
-        model: 'primary-model',
-        apiKey: 'sk-primary-key-1234',
-        temperature: 0.7,
-      },
-    });
-    expect(primary.statusCode).toBe(200);
-    const inherited = primary.json() as AiConfigResponse;
-    expect(inherited.reviewer.isDedicated).toBe(false);
-    expect(inherited.reviewer.model).toBe('primary-model');
-    expect(inherited.reviewer.baseUrl).toBe('https://api.example.com/v1');
-    expect(inherited.reviewer.temperature).toBe(0.1);
-    expect(inherited.reviewer.hasDedicatedTemperature).toBe(false);
-    expect(inherited.reviewer.apiKeySource).toBe('db');
-
-    const dedicated = await app.inject({
-      method: 'PUT',
-      url: '/api/ai/config',
-      headers: ADMIN,
-      payload: {
-        reviewer: {
-          baseUrl: 'https://review.example.com/v1',
-          model: 'review-model',
-          apiKey: 'sk-reviewer-secret-9876',
-          temperature: 0.05,
+      const primary = await app.inject({
+        method: 'PUT',
+        url: '/api/ai/config',
+        headers: ADMIN,
+        payload: {
+          baseUrl: 'https://api.example.com/v1',
+          model: 'primary-model',
+          apiKey: 'sk-primary-key-1234',
+          temperature: 0.7,
         },
-      },
-    });
-    expect(dedicated.statusCode).toBe(200);
-    const reviewer = (dedicated.json() as AiConfigResponse).reviewer;
-    expect(reviewer.configured).toBe(true);
-    expect(reviewer.isDedicated).toBe(true);
-    expect(reviewer.model).toBe('review-model');
-    expect(reviewer.baseUrl).toBe('https://review.example.com/v1');
-    expect(reviewer.temperature).toBe(0.05);
-    expect(reviewer.hasDedicatedBaseUrl).toBe(true);
-    expect(reviewer.hasDedicatedModel).toBe(true);
-    expect(reviewer.hasDedicatedApiKey).toBe(true);
-    expect(reviewer.hasDedicatedTemperature).toBe(true);
-    expect(reviewer.maskedApiKey).not.toBeNull();
-    expect(reviewer.maskedApiKey).toContain('****');
-    expect(JSON.stringify(dedicated.json())).not.toContain('sk-reviewer-secret-9876');
+      });
+      expect(primary.statusCode).toBe(200);
+      const inherited = primary.json() as AiConfigResponse;
+      expect(inherited.reviewer.isDedicated).toBe(false);
+      expect(inherited.reviewer.model).toBe('primary-model');
+      expect(inherited.reviewer.baseUrl).toBe('https://api.example.com/v1');
+      expect(inherited.reviewer.temperature).toBe(0.1);
+      expect(inherited.reviewer.hasDedicatedTemperature).toBe(false);
+      expect(inherited.reviewer.apiKeySource).toBe('db');
 
-    const cleared = await app.inject({
-      method: 'PUT',
-      url: '/api/ai/config',
-      headers: ADMIN,
-      payload: { reviewer: { baseUrl: '', model: null, apiKey: '', temperature: null } },
-    });
-    expect(cleared.statusCode).toBe(200);
-    const back = (cleared.json() as AiConfigResponse).reviewer;
-    expect(back.isDedicated).toBe(false);
-    expect(back.model).toBe('primary-model');
-    expect(back.baseUrl).toBe('https://api.example.com/v1');
-    expect(back.temperature).toBe(0.1);
-    expect(back.hasDedicatedBaseUrl).toBe(false);
-    expect(back.hasDedicatedModel).toBe(false);
-    expect(back.hasDedicatedApiKey).toBe(false);
-    expect(back.hasDedicatedTemperature).toBe(false);
+      const dedicated = await app.inject({
+        method: 'PUT',
+        url: '/api/ai/config',
+        headers: ADMIN,
+        payload: {
+          reviewer: {
+            baseUrl: 'https://review.example.com/v1',
+            model: 'review-model',
+            apiKey: 'sk-reviewer-secret-9876',
+            temperature: 0.05,
+          },
+        },
+      });
+      expect(dedicated.statusCode).toBe(200);
+      const reviewer = (dedicated.json() as AiConfigResponse).reviewer;
+      expect(reviewer.configured).toBe(true);
+      expect(reviewer.isDedicated).toBe(true);
+      expect(reviewer.model).toBe('review-model');
+      expect(reviewer.baseUrl).toBe('https://review.example.com/v1');
+      expect(reviewer.temperature).toBe(0.05);
+      expect(reviewer.hasDedicatedBaseUrl).toBe(true);
+      expect(reviewer.hasDedicatedModel).toBe(true);
+      expect(reviewer.hasDedicatedApiKey).toBe(true);
+      expect(reviewer.hasDedicatedTemperature).toBe(true);
+      expect(reviewer.maskedApiKey).not.toBeNull();
+      expect(reviewer.maskedApiKey).toContain('****');
+      expect(JSON.stringify(dedicated.json())).not.toContain('sk-reviewer-secret-9876');
+
+      const cleared = await app.inject({
+        method: 'PUT',
+        url: '/api/ai/config',
+        headers: ADMIN,
+        payload: { reviewer: { baseUrl: '', model: null, apiKey: '', temperature: null } },
+      });
+      expect(cleared.statusCode).toBe(200);
+      const back = (cleared.json() as AiConfigResponse).reviewer;
+      expect(back.isDedicated).toBe(false);
+      expect(back.model).toBe('primary-model');
+      expect(back.baseUrl).toBe('https://api.example.com/v1');
+      expect(back.temperature).toBe(0.1);
+      expect(back.hasDedicatedBaseUrl).toBe(false);
+      expect(back.hasDedicatedModel).toBe(false);
+      expect(back.hasDedicatedApiKey).toBe(false);
+      expect(back.hasDedicatedTemperature).toBe(false);
+    } finally {
+      if (ambientKey === undefined) delete process.env['DEEPSEEK_API_KEY'];
+      else process.env['DEEPSEEK_API_KEY'] = ambientKey;
+    }
   });
 
   it('reads AI_REVIEWER_* env overrides and probes the reviewer role on demand', async () => {

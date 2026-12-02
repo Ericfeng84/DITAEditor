@@ -345,10 +345,20 @@ export function TranslationQueueTab({ link, identity, onOpenReview }: Translatio
           <span className="text-[11.5px] font-semibold text-slate-800">
             {t(entry.mode === 'full' ? 'translation.queue.mode.full' : 'translation.queue.mode.incremental')}
           </span>
-          <span
-            className={`inline-flex items-center rounded border px-1.5 py-[1px] text-[10px] font-medium ${JOB_TONE[entry.status] ?? JOB_TONE.queued}`}
-          >
-            {t(JOB_STATUS_KEYS[entry.status] ?? 'translation.jobStatus.queued')}
+          <span className="flex items-center gap-1">
+            {entry.trigger === 'auto' ? (
+              <span
+                data-testid="translation-job-auto-badge"
+                className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-1.5 py-px text-[9.5px] font-medium text-blue-700"
+              >
+                {t('translation.queue.autoBadge')}
+              </span>
+            ) : null}
+            <span
+              className={`inline-flex items-center rounded border px-1.5 py-[1px] text-[10px] font-medium ${JOB_TONE[entry.status] ?? JOB_TONE.queued}`}
+            >
+              {t(JOB_STATUS_KEYS[entry.status] ?? 'translation.jobStatus.queued')}
+            </span>
           </span>
         </div>
         <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-slate-200">
@@ -814,6 +824,14 @@ export function TranslationQueueTab({ link, identity, onOpenReview }: Translatio
                   >
                     {t(JOB_STATUS_KEYS[job.status] ?? 'translation.jobStatus.queued')}
                   </span>
+                  {job.trigger === 'auto' ? (
+                    <span
+                      data-testid="translation-job-auto-badge"
+                      className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-1.5 py-px text-[9.5px] font-medium text-blue-700"
+                    >
+                      {t('translation.queue.autoBadge')}
+                    </span>
+                  ) : null}
                   {streaming ? (
                     <span className="inline-flex items-center gap-0.5 rounded border border-blue-200 bg-blue-50 px-1 py-[1px] text-[10px] font-medium text-blue-700">
                       <Activity className="h-2.5 w-2.5 animate-pulse" aria-hidden="true" />

@@ -47,6 +47,7 @@ import {
   parseDitaOtItemReport,
   summarizeQaIssues,
   type ApplyTranslationDraftResult,
+  type AutoTranslateTriggerFn,
   type BatchApplyDraftInput,
   type BatchApplyDraftResult,
   type BatchCheckinInput,
@@ -246,6 +247,8 @@ export class ReviewApplyService {
   private readonly ditaOtValidator: TranslationDitaOtValidator | null;
   private readonly identity: IdentityService;
   private readonly onTargetBaselineChanged?: ReviewApplyServiceOptions['onTargetBaselineChanged'];
+  /** Phase 21: injected by `apps/api/src/index.ts`; `null` when only linking/review is exercised. */
+  private autoTrigger: AutoTranslateTriggerFn | null = null;
   /**
    * Phase 17 — `git ls-tree` memo keyed by `workDir\u0000commit`. Commit trees are immutable, so a
    * cache entry can never go stale; only unbounded growth needs guarding.
@@ -265,6 +268,37 @@ export class ReviewApplyService {
     this.ditaOtValidator = options.ditaOtValidator ?? null;
     this.identity = options.identity;
     this.onTargetBaselineChanged = options.onTargetBaselineChanged;
+  }
+
+  /**
+   * Phase 21: registers the automatic incremental trigger.
+   *
+   * Late-bound for the same reason as `TranslationLinkService.attachAutoTrigger()`: the queue needs
+   * this service (translator + review apply) while this service calls back into the queue.
+   */
+  attachAutoTrigger(fn: AutoTranslateTriggerFn): void {
+    this.autoTrigger = fn;
+  }
+
+  /**
+   * Phase 21: resolves the `IdentityUser` a lifecycle hook should attribute its job to.
+   *
+   * Git/collaboration callers only carry a user id. A deleted user (or a system-driven merge) must
+   * still produce a writer identity, because `enqueueJob()` rejects readers for a manual job — the
+   * synthetic fallback keeps an unattended source change translatable instead of silently dropping it.
+   */
+  private resolveTriggerActor(userId?: string): IdentityUser {
+    const id = (userId ?? '').trim();
+    const known = id ? this.identity?.get(id) : undefined;
+    if (known) return known;
+    return {
+      id: id || 'system',
+      displayName: id || 'System',
+      role: 'writer',
+      email: '',
+      color: '#64748b',
+      initials: 'TR',
+    };
   }
 
   // ------------------------------------------------------------------ lookups
@@ -1746,6 +1780,13 @@ export class ReviewApplyService {
           .all();
         for (const outLink of outLinks) {
           await this.sync.scanLink(outLink.id).catch(() => undefined);
+          // Phase 21: the hub language just advanced, so any child still `untranslated`/`outdated`
+          // is queued automatically. It stops at `ready_for_review` and never chains further.
+          await this.autoTrigger?.({
+            linkId: outLink.id,
+            user: this.resolveTriggerActor(input.userId),
+            triggerSource: 'source_checkin',
+          }).catch(() => undefined);
         }
       } catch (error) {
         // A rescan failure must never surface to a caller whose Git commit already succeeded.
@@ -1756,6 +1797,49 @@ export class ReviewApplyService {
       void error;
     }
     return result;
+  }
+
+  /**
+   * Phase 21 — Phase 16 Q4 extended to *non-checkin* source baseline changes.
+   *
+   * `onTargetCheckinCommitted()` covers a source commit made through the review flow, but a source
+   * baseline also moves on external commits, restores, reverts and merges. Those paths have no
+   * translation items to reconcile, so all they need is "rescan my outgoing links, then queue
+   * whatever flipped to `outdated`/`untranslated`".
+   *
+   * Never throws: it runs after a Git operation that already succeeded, and a translation
+   * bookkeeping failure must not turn a successful merge into an HTTP 500.
+   */
+  async onSourceBaselineChanged(input: {
+    manualId: string;
+    branch: string;
+    userId: string;
+  }): Promise<void> {
+    try {
+      const outLinks = this.db
+        .select()
+        .from(translationLinks)
+        .where(
+          and(
+            eq(translationLinks.sourceManualId, input.manualId),
+            eq(translationLinks.sourceBranch, input.branch),
+          ),
+        )
+        .all();
+      if (outLinks.length === 0) return;
+      const actor = this.resolveTriggerActor(input.userId);
+      for (const outLink of outLinks) {
+        await this.sync.scanLink(outLink.id).catch(() => undefined);
+        await this.autoTrigger?.({
+          linkId: outLink.id,
+          user: actor,
+          triggerSource: 'source_baseline',
+        }).catch(() => undefined);
+      }
+    } catch (error) {
+      // A canonical baseline mutation already happened; translation follow-up is best effort.
+      void error;
+    }
   }
 
   /** Exposed for routes so a review response can include the link's own counters. */

@@ -223,6 +223,17 @@ export interface GitRouteOptions extends LockRouteOptions {
       renames?: { from: string; to: string }[];
     },
   ) => Promise<void> | void;
+  /**
+   * Phase 21: the source baseline of a manual moved outside the check-in path (external commit,
+   * restore, revert, merge), so downstream translation links must rescan and maybe auto-enqueue.
+   *
+   * Deliberately *not* called from `/api/git/commit` or `/api/locks/checkin`: those already go
+   * through `onCheckin` → `onTargetCheckinCommitted`, which does the same work with item watermarks.
+   */
+  onSourceBaselineMutated?: (input: {
+    scope: Phase4Scope;
+    paths: string[];
+  }) => Promise<void> | void;
 }
 
 export function registerGitRoutes(app: FastifyInstance, options: GitRouteOptions): void {
@@ -261,6 +272,15 @@ export function registerGitRoutes(app: FastifyInstance, options: GitRouteOptions
       await options.onBaselineChanged?.(scope, info);
     } catch {
       // A stale index must not roll back a committed baseline.
+    }
+  }
+
+  async function notifySourceBaselineMutated(scope: Phase4Scope, paths: string[]): Promise<void> {
+    if (!scope.manualId) return;
+    try {
+      await options.onSourceBaselineMutated?.({ scope, paths });
+    } catch {
+      // The Git mutation already succeeded; translation follow-up is best effort.
     }
   }
 
@@ -681,6 +701,7 @@ export function registerGitRoutes(app: FastifyInstance, options: GitRouteOptions
       const paths = before.dirtyFiles.map((file) => file.path);
       const commit = await git.commitExternalChanges(scope.workDir, parsed.data.message, scope.user);
       await notifyBaselineChanged(scope, { writtenPaths: paths });
+      await notifySourceBaselineMutated(scope, paths);
       return {
         commit,
         status: await git.status(scope.workDir, scope.projectRootDir, resolveRequestLocale(req)),
@@ -921,6 +942,7 @@ export function registerGitRoutes(app: FastifyInstance, options: GitRouteOptions
         // The commit already advanced the baseline; a missing lock is harmless.
       }
       await notifyBaselineChanged(scope, { writtenPaths: [filePath] });
+      await notifySourceBaselineMutated(scope, [filePath]);
       recordAudit({
         scope,
         action: 'restore',
@@ -1006,6 +1028,7 @@ export function registerGitRoutes(app: FastifyInstance, options: GitRouteOptions
       const revertedPaths = await git.commitChangedFiles(scope.workDir, commit.hash);
       const changedFiles = revertedPaths.length > 0 ? revertedPaths : targetPaths;
       await notifyBaselineChanged(scope, { writtenPaths: changedFiles });
+      await notifySourceBaselineMutated(scope, changedFiles);
       recordAudit({
         scope,
         action: 'revert',
@@ -1093,6 +1116,10 @@ export function registerGitRoutes(app: FastifyInstance, options: GitRouteOptions
         ...(parsed.data.resolutions ? { resolutions: parsed.data.resolutions } : {}),
       });
       await notifyBaselineChanged({ ...scope, branch: targetBranch }, { writtenPaths: result.changedFiles });
+      await notifySourceBaselineMutated(
+        { ...scope, branch: targetBranch },
+        result.changedFiles,
+      );
       return {
         ...result,
         status: await git.status(targetWorkDir, scope.projectRootDir, resolveRequestLocale(req)),

@@ -57,6 +57,10 @@ test.describe('AI translation and bilingual review with the real LLM', () => {
     // with no target language yet the page shows its empty state, whose CTA opens the same dialog
     await page.getByRole('button', { name: 'Add target language', exact: true }).click();
     await page.getByTestId('translation-add-lang').selectOption('zh-CN');
+    // Phase 21 pairs translate by default (`link_created` auto-enqueue). This spec deliberately
+    // covers the *manual* row action, so opt the pair out — otherwise the files are already
+    // `in_queue` and the row's primary action becomes "View queue" instead of `ai_translate`.
+    await page.getByTestId('translation-add-auto-translate').getByRole('checkbox').uncheck();
     await page.fill('#translation-add-name', `${manual.name} (zh-CN)`);
     await page
       .getByRole('dialog')

@@ -224,6 +224,11 @@ export interface TranslationScanSummary {
 export interface TranslationScanResult {
   summary: TranslationScanSummary;
   files: TranslationFileStateView[];
+  /**
+   * Phase 21 — the server's own auto-trigger verdict for this scan. Absent on older backends and on
+   * scans that were never eligible, so callers must treat `null`/`undefined` as "no auto job".
+   */
+  autoTrigger?: TranslationAutoTriggerResult | null;
 }
 
 export interface TranslationFileStateFilter {
@@ -303,6 +308,27 @@ export type TranslationJobStatus =
   | 'completed_with_errors'
   | 'failed'
   | 'cancelled';
+
+/** Phase 21 — whether a job was enqueued by a human or by the auto-translate gate. */
+export type TranslationJobTrigger = 'manual' | 'auto';
+
+/** Phase 21 — which event asked for an automatic job (audit only, never a gate). */
+export type TranslationAutoTriggerSource =
+  | 'link_created'
+  | 'source_checkin'
+  | 'source_baseline'
+  | 'scan'
+  | 'settings_enabled'
+  | 'center_open';
+
+/** Phase 21 — why an automatic trigger did nothing; every value is a calm, expected state. */
+export type TranslationAutoTriggerSkipReason =
+  | 'disabled'
+  | 'ai_unconfigured'
+  | 'already_running'
+  | 'no_source_commit'
+  | 'no_pending_docs'
+  | 'suppressed_previous_attempt';
 
 export type TranslationItemStatus =
   | 'queued'
@@ -460,11 +486,30 @@ export interface TranslationJobView {
   finishedAt: string | null;
   /** Job-level DITA-OT strict validation summary (Phase 16, absent before it ran). */
   validationReport?: TranslationJobValidationReport | null;
+  /** Phase 21 — `auto` when the auto-translate gate enqueued it; absent on pre-Phase-21 rows. */
+  trigger?: TranslationJobTrigger;
+  /** Phase 21 — the event that woke the gate (`null` for manual jobs). */
+  triggerSource?: TranslationAutoTriggerSource | null;
 }
 
 export interface TranslationJobSnapshot {
   job: TranslationJobView;
   items: TranslationItemView[];
+}
+
+/**
+ * Phase 21 — the idempotent result of `POST /links/:id/auto-translate`.
+ *
+ * `triggered: false` is the normal answer (gate closed, nothing pending, AI unconfigured), so it
+ * carries no error: the caller renders nothing instead of a scary banner.
+ */
+export interface TranslationAutoTriggerResult {
+  triggered: boolean;
+  reason?: TranslationAutoTriggerSkipReason;
+  enqueuedCount: number;
+  excludedByRuleCount: number;
+  suppressedCount: number;
+  jobSnapshot: TranslationJobSnapshot | null;
 }
 
 export interface EnqueueTranslationJobInput {
@@ -868,6 +913,18 @@ export function deleteTranslationLink(
 
 export function scanTranslationLink(linkId: string): Promise<TranslationScanResult> {
   return requestJson<TranslationScanResult>(`${LINKS}/${encode(linkId)}/scan`, { method: 'POST' });
+}
+
+/**
+ * Phase 21 — the front-end fallback trigger.
+ *
+ * Idempotent on the server (one in-flight job per link), so opening the Translation Center from
+ * three tabs still enqueues at most one job. A 404 on an older/stubbed backend is expected.
+ */
+export function triggerAutoTranslation(linkId: string): Promise<TranslationAutoTriggerResult> {
+  return requestJson<TranslationAutoTriggerResult>(`${LINKS}/${encode(linkId)}/auto-translate`, {
+    method: 'POST',
+  });
 }
 
 export interface TranslationFilesPayload {

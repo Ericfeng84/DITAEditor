@@ -217,7 +217,9 @@ describe('P0 workspace boot single-flight', () => {
     // post the same document a second time.
     expect(callsTo('/api/semantics/resolve-document')).toHaveLength(1);
 
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    // The deferred work is a nested `setTimeout(0)`: poll instead of sleeping a fixed 10ms,
+    // which raced the timer on slower/loaded CI runners (`[]` instead of one `/semantics/ids`).
+    await vi.waitFor(() => expect(callsTo('/api/semantics/ids')).toHaveLength(1));
 
     const contextCalls = callsTo('/api/semantics/context');
     expect(contextCalls).toHaveLength(1);

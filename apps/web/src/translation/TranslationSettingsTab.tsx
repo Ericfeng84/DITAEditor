@@ -64,6 +64,7 @@ export type StylePresetKey = (typeof STYLE_PRESET_KEYS)[number];
 /** One normalised snapshot of every persisted field, so dirty tracking is a plain comparison. */
 export interface SettingsDraft {
   segmentReuse: boolean;
+  autoTranslateEnabled: boolean;
   qaStrict: boolean;
   aiReviewEnabled: boolean;
   ditaOtStrictEnabled: boolean;
@@ -75,6 +76,8 @@ export interface SettingsDraft {
 export function readSettingsDraft(options: Record<string, unknown>): SettingsDraft {
   return {
     segmentReuse: boolOption(options, 'segmentReuse', true),
+    // Phase 21 — opt-out, not opt-in: a fresh pair starts translating as soon as work appears.
+    autoTranslateEnabled: boolOption(options, 'autoTranslateEnabled', true),
     qaStrict: boolOption(options, 'qaStrict', false),
     aiReviewEnabled: boolOption(options, 'aiReviewEnabled', true),
     ditaOtStrictEnabled: boolOption(options, 'ditaOtStrictEnabled', true),
@@ -94,6 +97,7 @@ export function validateDoNotTranslateRule(value: string): boolean {
 export function settingsDraftsEqual(left: SettingsDraft, right: SettingsDraft): boolean {
   if (
     left.segmentReuse !== right.segmentReuse ||
+    left.autoTranslateEnabled !== right.autoTranslateEnabled ||
     left.qaStrict !== right.qaStrict ||
     left.aiReviewEnabled !== right.aiReviewEnabled ||
     left.ditaOtStrictEnabled !== right.ditaOtStrictEnabled ||
@@ -139,6 +143,8 @@ export function TranslationSettingsTab({
   const actionError = useTranslationStore((state) => state.actionError);
 
   const [segmentReuse, setSegmentReuse] = useState(true);
+  /** Phase 21 — default `true`: pending documents are translated without a manual enqueue. */
+  const [autoTranslateEnabled, setAutoTranslateEnabled] = useState(true);
   const [qaStrict, setQaStrict] = useState(false);
   /** Phase 16 — both default to `true`: the dual-AI loop and the strict gate are opt-out, not opt-in. */
   const [aiReviewEnabled, setAiReviewEnabled] = useState(true);
@@ -157,6 +163,7 @@ export function TranslationSettingsTab({
 
   const applyDraft = (draft: SettingsDraft) => {
     setSegmentReuse(draft.segmentReuse);
+    setAutoTranslateEnabled(draft.autoTranslateEnabled);
     setQaStrict(draft.qaStrict);
     setAiReviewEnabled(draft.aiReviewEnabled);
     setDitaOtStrictEnabled(draft.ditaOtStrictEnabled);
@@ -177,6 +184,7 @@ export function TranslationSettingsTab({
 
   const draft: SettingsDraft = {
     segmentReuse,
+    autoTranslateEnabled,
     qaStrict,
     aiReviewEnabled,
     ditaOtStrictEnabled,
@@ -194,6 +202,7 @@ export function TranslationSettingsTab({
         options: {
           ...link.options,
           segmentReuse,
+          autoTranslateEnabled,
           qaStrict,
           aiReviewEnabled,
           ditaOtStrictEnabled,
@@ -266,6 +275,23 @@ export function TranslationSettingsTab({
                   </span>
                   <span className="mt-0.5 block text-[10.5px] text-slate-500">
                     {t('translation.settings.segmentReuseHint')}
+                  </span>
+                </span>
+              </label>
+
+              <label className={toggleRowClass} data-testid="translation-settings-auto-translate">
+                <input
+                  type="checkbox"
+                  checked={autoTranslateEnabled}
+                  onChange={(event) => setAutoTranslateEnabled(event.target.checked)}
+                  className={checkboxClass}
+                />
+                <span>
+                  <span className="font-medium text-slate-800">
+                    {t('translation.settings.autoTranslate')}
+                  </span>
+                  <span className="mt-0.5 block text-[10.5px] text-slate-500">
+                    {t('translation.settings.autoTranslateHint')}
                   </span>
                 </span>
               </label>

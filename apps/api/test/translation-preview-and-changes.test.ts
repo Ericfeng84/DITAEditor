@@ -233,7 +233,12 @@ async function seedLink(app: App): Promise<{ source: ManualLite; link: LinkLite 
     payload: {
       sourceManualId: source.id,
       targetLang: 'zh-CN',
-      options: { aiReviewEnabled: false, ditaOtStrictEnabled: false, maxQaRepairRounds: 0 },
+      options: {
+        aiReviewEnabled: false,
+        ditaOtStrictEnabled: false,
+        maxQaRepairRounds: 0,
+        autoTranslateEnabled: false,
+      },
     },
   });
   expect(response.statusCode).toBe(201);

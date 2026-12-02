@@ -108,6 +108,8 @@ export const enTranslation = {
   'translation.files.scan': 'Scan for changes',
   'translation.files.scanning': 'Scanning…',
   'translation.files.scanSummary': '{created} added · {updated} updated · {removed} removed · {renames} renamed',
+  'translation.files.autoEnqueued':
+    'Detected {count} pending document(s); AI incremental translation started automatically',
   'translation.files.filterStatus': 'Status filter',
   'translation.files.filterKind': 'Type filter',
   'translation.files.filterAll': 'All',
@@ -215,6 +217,8 @@ export const enTranslation = {
   'translation.scenario.scanBusy': 'Checking…',
   'translation.scenario.scanSummary':
     '{created} added · {updated} updated · {removed} removed · {renames} renamed',
+  'translation.scenario.scanAutoEnqueued':
+    'Checked changes: {created} added, {updated} updated, {removed} removed, {renames} renamed; auto-queued {count} document(s) for AI translation',
   'translation.scenario.blocked': 'Your role cannot modify this manual — progress stays read-only.',
   'translation.scenario.runningJob.cancel': 'Cancel job',
 
@@ -358,6 +362,7 @@ export const enTranslation = {
   'translation.queue.mode.full': 'Full',
   'translation.queue.progress': '{done}/{total} files',
   'translation.queue.failedCount': '{count} failed',
+  'translation.queue.autoBadge': 'Auto',
   'translation.queue.reused': '{count} reused',
   'translation.queue.translated': '{count} translated',
   'translation.queue.qaErrors': '{count} QA errors',
@@ -387,6 +392,9 @@ export const enTranslation = {
   'translation.settings.segmentReuse': 'Reuse unchanged segments',
   'translation.settings.segmentReuseHint':
     'Reuse the existing translation for blocks whose source text did not change.',
+  'translation.settings.autoTranslate': 'Auto-trigger AI incremental translation',
+  'translation.settings.autoTranslateHint':
+    'Automatically queue incremental AI translation when untranslated or outdated documents are detected on source check-in, link creation, scan, or opening the Translation Center. Stops at review and never loops after cancel or failure.',
   'translation.settings.qaStrict': 'Strict QA gate',
   'translation.settings.qaStrictHint':
     'In strict mode a file with unresolved deterministic QA errors, AI review issues or DITA-OT strict errors cannot be batch-applied to its draft.',
@@ -429,6 +437,9 @@ export const enTranslation = {
   'translation.add.submitting': 'Adding…',
   'translation.add.cancel': 'Cancel',
   'translation.add.manualRequired': 'Select the manual to bind.',
+  'translation.add.autoTranslate': 'Auto-trigger AI incremental translation after creation',
+  'translation.add.autoTranslateHint':
+    'If an AI model is configured, pending documents are queued immediately and stop for human review.',
 
   /* ------------------------------------------------------------ review page */
   'translation.review.back': 'Back to translation center',

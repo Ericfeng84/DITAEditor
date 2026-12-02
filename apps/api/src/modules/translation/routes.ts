@@ -45,6 +45,11 @@ const linkOptionsSchema = z
     ditaOtStrictEnabled: z.boolean().optional(),
     /** Phase 16: targeted QA repair rounds, `0..3` (default 2). */
     maxQaRepairRounds: z.number().int().min(0).max(3).optional(),
+    /**
+     * Phase 21: allow lifecycle events (link created, source check-in, baseline change, center
+     * open) to auto-enqueue an incremental job. Absent/true means enabled.
+     */
+    autoTranslateEnabled: z.boolean().optional(),
     targetLocaleStyle: z.string().max(64).optional(),
   })
   .passthrough();
@@ -337,7 +342,45 @@ export function registerTranslationRoutes(
           .status(403)
           .send({ error: apiT(resolveRequestLocale(req), 'translation.viewerForbidden') });
       }
-      return await options.sync.scanLink(linkId, actor.id);
+      const result = await options.sync.scanLink(linkId, actor.id);
+      // Phase 21: a manual scan is also the natural moment to catch up on pending work. The
+      // decision is best effort — a scan response must never fail because auto-enqueue did.
+      const autoTrigger = await options.queue
+        .maybeAutoTranslateLink(linkId, { user: actor, triggerSource: 'scan' })
+        .catch(() => null);
+      if (autoTrigger?.triggered) {
+        // Re-read the file states so the response already shows `in_queue` instead of a stale
+        // `untranslated` row the client would have to refresh for.
+        const files = await options.sync.listFileStates(linkId, {}, actor.id);
+        const counts = options.sync.countLinkFiles(linkId);
+        return { summary: { ...result.summary, counts }, files, autoTrigger };
+      }
+      return { ...result, ...(autoTrigger ? { autoTrigger } : {}) };
+    } catch (err) {
+      return handleError(req, reply, err);
+    }
+  });
+
+  /**
+   * Phase 21 — opening the translation center asks for "translate whatever is pending".
+   *
+   * Unlike the passive lifecycle hooks this call may repair a stale scan first (`scanIfStale`), so a
+   * user who opens the center after an external commit still gets an automatic job.
+   */
+  app.post('/api/translation/links/:linkId/auto-translate', async (req, reply) => {
+    try {
+      const { linkId } = z.object({ linkId: z.string().min(1) }).parse(req.params);
+      const actor = user(req);
+      if (actor.role === 'viewer') {
+        return reply
+          .status(403)
+          .send({ error: apiT(resolveRequestLocale(req), 'translation.viewerForbidden') });
+      }
+      return await options.queue.maybeAutoTranslateLink(linkId, {
+        user: actor,
+        triggerSource: 'center_open',
+        scanIfStale: true,
+      });
     } catch (err) {
       return handleError(req, reply, err);
     }

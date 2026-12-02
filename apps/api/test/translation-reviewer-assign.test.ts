@@ -226,7 +226,12 @@ async function createLink(app: App, sourceManualId: string): Promise<LinkLite> {
       sourceManualId,
       targetLang: 'zh-CN',
       // Reviewer assignment is orthogonal to the dual-AI loop / DITA-OT gate.
-      options: { aiReviewEnabled: false, ditaOtStrictEnabled: false, maxQaRepairRounds: 0 },
+      options: {
+        aiReviewEnabled: false,
+        ditaOtStrictEnabled: false,
+        maxQaRepairRounds: 0,
+        autoTranslateEnabled: false,
+      },
     },
   });
   expect(response.statusCode).toBe(201);

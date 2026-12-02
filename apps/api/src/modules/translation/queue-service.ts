@@ -12,11 +12,17 @@ import {
   type TranslationLinkRow,
 } from '../../db/schema.js';
 import { httpError, isHttpError } from '../errors.js';
+import type { AiSettingsService } from '../ai/ai-settings-service.js';
 import type { GitManager } from '../git/git-manager.js';
 import type { IdentityService, IdentityUser } from '../identity/identity-service.js';
 import type { ManualRegistryService } from '../manuals/manual-registry-service.js';
 import type { AiTranslationOrchestrator } from './ai-translator.js';
 import { mapWithConcurrency } from './concurrency.js';
+import {
+  filterSuppressedPaths,
+  selectAutoTranslatableCandidates,
+  type AutoTriggerLatestItemRow,
+} from './auto-trigger.js';
 import type {
   TranslationDitaOtValidator,
   ValidatedTranslationItem,
@@ -35,12 +41,16 @@ import {
   parseJobValidationReport,
   type AssignTranslationReviewerResult,
   type EnqueueTranslationJobInput,
+  type TranslationAutoTriggerResult,
+  type TranslationAutoTriggerSkipReason,
+  type TranslationAutoTriggerSource,
   type TranslationItemStatus,
   type TranslationItemView,
   type TranslationJobFilter,
   type TranslationJobMode,
   type TranslationJobSnapshot,
   type TranslationJobStatus,
+  type TranslationJobTrigger,
   type TranslationJobView,
   type TranslationStreamEvent,
 } from './types.js';
@@ -84,6 +94,8 @@ export interface TranslationQueueServiceOptions {
   /** Phase 16: job-level DITA-OT strict validation; absent disables the `validating` stage. */
   ditaOtValidator?: TranslationDitaOtValidator;
   identity?: IdentityService;
+  /** Phase 21: the automatic incremental trigger is a no-op when no API key is configured. */
+  aiSettings?: AiSettingsService;
   concurrency?: number;
   logger?: (message: string, error?: unknown) => void;
 }
@@ -137,6 +149,14 @@ export interface TranslationQueueLinkOptions {
   ditaOtStrictEnabled: boolean;
   maxQaRepairRounds: number;
   qaStrict: boolean;
+  /** Phase 21: may lifecycle events auto-enqueue incremental jobs for this pair? */
+  autoTranslateEnabled: boolean;
+  /** Phase 21: paths that must never be auto-enqueued.
+   *
+   * The matcher is `matchesAnyDoNotTranslateRule()` from `@dita/core`; the queue only carries the
+   * raw rules so the API and the web workbench share one implementation.
+   */
+  doNotTranslatePaths: string[];
 }
 
 const DEFAULT_MAX_QA_REPAIR_ROUNDS = 2;
@@ -146,7 +166,19 @@ function clampRepairRounds(value: unknown): number {
   return Math.min(3, Math.max(0, Math.trunc(value)));
 }
 
-/** Reads the Phase 16 switches off a link; unknown JSON degrades to the defaults. */
+/** Reads the optional `doNotTranslatePaths` whitelist-safe array off a link's options blob. */
+function parseDoNotTranslatePaths(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const paths: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'string') continue;
+    const trimmed = entry.trim();
+    if (trimmed) paths.push(trimmed);
+  }
+  return paths;
+}
+
+/** Reads the Phase 21 switches off a link; unknown JSON degrades to the defaults. */
 export function parseLinkOptions(optionsJson: string): TranslationQueueLinkOptions {
   try {
     const parsed = JSON.parse(optionsJson) as Record<string, unknown>;
@@ -155,6 +187,8 @@ export function parseLinkOptions(optionsJson: string): TranslationQueueLinkOptio
       ditaOtStrictEnabled: parsed['ditaOtStrictEnabled'] !== false,
       maxQaRepairRounds: clampRepairRounds(parsed['maxQaRepairRounds']),
       qaStrict: parsed['qaStrict'] === true,
+      autoTranslateEnabled: parsed['autoTranslateEnabled'] !== false,
+      doNotTranslatePaths: parseDoNotTranslatePaths(parsed['doNotTranslatePaths']),
     };
   } catch {
     return {
@@ -162,11 +196,66 @@ export function parseLinkOptions(optionsJson: string): TranslationQueueLinkOptio
       ditaOtStrictEnabled: true,
       maxQaRepairRounds: DEFAULT_MAX_QA_REPAIR_ROUNDS,
       qaStrict: false,
+      autoTranslateEnabled: true,
+      doNotTranslatePaths: [],
     };
   }
 }
 
+const JOB_TRIGGERS: readonly TranslationJobTrigger[] = ['manual', 'auto'];
+const JOB_TRIGGER_SOURCES: readonly TranslationAutoTriggerSource[] = [
+  'link_created',
+  'source_checkin',
+  'source_baseline',
+  'scan',
+  'settings_enabled',
+  'center_open',
+];
+
+/**
+ * Phase 21: reads `trigger` / `triggerSource` back off a job's `options_json`. Rows written before
+ * the automatic pipeline existed (or by a manual enqueue) default to `manual` / `null`.
+ */
+function parseJobTriggerOptions(optionsJson: string): {
+  trigger: TranslationJobTrigger;
+  triggerSource: TranslationAutoTriggerSource | null;
+} {
+  try {
+    const parsed = JSON.parse(optionsJson) as Record<string, unknown>;
+    const rawTrigger = parsed['trigger'];
+    const trigger = JOB_TRIGGERS.includes(rawTrigger as TranslationJobTrigger)
+      ? (rawTrigger as TranslationJobTrigger)
+      : 'manual';
+    const rawSource = parsed['triggerSource'];
+    const triggerSource = JOB_TRIGGER_SOURCES.includes(rawSource as TranslationAutoTriggerSource)
+      ? (rawSource as TranslationAutoTriggerSource)
+      : null;
+    return { trigger, triggerSource };
+  } catch {
+    return { trigger: 'manual', triggerSource: null };
+  }
+}
+
+/**
+ * Phase 21: the canonical "we declined to enqueue" answer. `triggered: false` plus a reason, with
+ * `jobSnapshot: null`, so every caller (route, hook, test) can branch on `reason` alone.
+ */
+function autoTriggerSkipped(
+  reason: TranslationAutoTriggerSkipReason,
+  extra: { excludedByRuleCount?: number; suppressedCount?: number } = {},
+): TranslationAutoTriggerResult {
+  return {
+    triggered: false,
+    reason,
+    enqueuedCount: 0,
+    excludedByRuleCount: extra.excludedByRuleCount ?? 0,
+    suppressedCount: extra.suppressedCount ?? 0,
+    jobSnapshot: null,
+  };
+}
+
 function toJobView(row: TranslationJobRow): TranslationJobView {
+  const triggerOptions = parseJobTriggerOptions(row.optionsJson);
   return {
     id: row.id,
     linkId: row.linkId,
@@ -179,6 +268,8 @@ function toJobView(row: TranslationJobRow): TranslationJobView {
     failedItems: row.failedItems,
     cancelRequested: row.cancelRequested === 1,
     validationReport: parseJobValidationReport(row.validationReportJson),
+    trigger: triggerOptions.trigger,
+    triggerSource: triggerOptions.triggerSource,
     createdAt: toIso(row.createdAt),
     startedAt: row.startedAt === null ? null : toIso(row.startedAt),
     finishedAt: row.finishedAt === null ? null : toIso(row.finishedAt),
@@ -247,6 +338,8 @@ export class TranslationQueueService {
   private readonly git: GitManager;
   private readonly registry: ManualRegistryService;
   private readonly links: TranslationLinkService;
+  /** Phase 21: `scanIfStale` repairs the mirror before the automatic decision reads it. */
+  private readonly sync: IncrementalSyncService;
   private readonly translator: AiTranslationOrchestrator;
   private readonly ditaOtValidator: TranslationDitaOtValidator | null;
   private readonly identity: IdentityService | null;
@@ -260,6 +353,10 @@ export class TranslationQueueService {
   private readonly validatingJobs = new Set<string>();
   private readonly validationControllers = new Map<string, AbortController>();
   private readonly validationRuns = new Map<string, Promise<void>>();
+  /** Phase 21: one automatic decision at a time per link (link_created + checkin can race). */
+  private readonly autoTriggerInFlight = new Map<string, Promise<TranslationAutoTriggerResult>>();
+  /** Phase 21: source of truth for "is the model configured?" before auto-enqueueing. */
+  private readonly aiSettings: AiSettingsService | null;
   private shuttingDown = false;
   private started = false;
 
@@ -268,8 +365,10 @@ export class TranslationQueueService {
     this.git = options.git;
     this.registry = options.registry;
     this.links = options.links;
+    this.sync = options.sync;
     this.translator = options.translator;
     this.ditaOtValidator = options.ditaOtValidator ?? null;
+    this.aiSettings = options.aiSettings ?? null;
     this.identity = options.identity ?? null;
     this.logger = options.logger ?? (() => undefined);
     this.concurrency = resolveConcurrency(options.concurrency);
@@ -505,9 +604,14 @@ export class TranslationQueueService {
     const mode: TranslationJobMode = input.mode === 'full' ? 'full' : 'incremental';
     const jobId = randomUUID();
     const now = Date.now();
+    // Phase 21: `trigger` / `triggerSource` live in `options_json` so no migration is needed and a
+    // manual job stays byte-identical to pre-Phase-21 rows (`trigger: 'manual'`).
+    const trigger: TranslationJobTrigger = input.trigger ?? 'manual';
     const optionsJson = JSON.stringify({
       ...(input.customInstruction?.trim() ? { customInstruction: input.customInstruction.trim() } : {}),
       ...(input.reviewerId ? { reviewerId: input.reviewerId } : {}),
+      trigger,
+      ...(input.triggerSource ? { triggerSource: input.triggerSource } : {}),
     });
 
     const existingStates = new Map(
@@ -633,6 +737,146 @@ export class TranslationQueueService {
     this.drain();
 
     return { job: toJobView(job), items: items.map(itemView) };
+  }
+
+  /**
+   * Phase 21 — the automatic incremental trigger.
+   *
+   * A lifecycle event (link created, source checked in, source baseline mutated, settings flipped,
+   * translation center opened) asks this method to queue whatever still needs translating. It is
+   * the only place that decides *whether* to auto-enqueue; the routes and services merely call it.
+   *
+   * Every early return is a `TranslationAutoTriggerResult` with `triggered: false` plus a machine
+   * readable `reason` — callers render an explanation instead of an empty job.
+   */
+  async maybeAutoTranslateLink(
+    linkId: string,
+    input: { user: IdentityUser; triggerSource: TranslationAutoTriggerSource; scanIfStale?: boolean },
+  ): Promise<TranslationAutoTriggerResult> {
+    if (this.shuttingDown) return autoTriggerSkipped('already_running');
+    // Second caller wins nothing: the first decision is still running and will enqueue (or not).
+    if (this.autoTriggerInFlight.has(linkId)) return autoTriggerSkipped('already_running');
+
+    const run = this.runAutoTrigger(linkId, input);
+    this.autoTriggerInFlight.set(linkId, run);
+    try {
+      return await run;
+    } finally {
+      this.autoTriggerInFlight.delete(linkId);
+    }
+  }
+
+  private async runAutoTrigger(
+    linkId: string,
+    input: { user: IdentityUser; triggerSource: TranslationAutoTriggerSource; scanIfStale?: boolean },
+  ): Promise<TranslationAutoTriggerResult> {
+    const link = readLinkRow(this.db, linkId);
+    const linkOptions = parseLinkOptions(link.optionsJson);
+    if (!linkOptions.autoTranslateEnabled) return autoTriggerSkipped('disabled');
+    // Without a server-side key the queue can only ever fail, so never create a doomed job.
+    if (!this.aiSettings || !this.aiSettings.resolveConfig().apiKey) {
+      return autoTriggerSkipped('ai_unconfigured');
+    }
+    const activeJob = this.db
+      .select({ id: translationJobs.id })
+      .from(translationJobs)
+      .where(
+        and(eq(translationJobs.linkId, link.id), inArray(translationJobs.status, ['queued', 'running'])),
+      )
+      .limit(1)
+      .get();
+    if (activeJob) return autoTriggerSkipped('already_running');
+
+    const { sourceWorkDir } = await this.resolveLink(link.id);
+    const sourceHead = await this.git.headCommit(sourceWorkDir);
+    if (!sourceHead) return autoTriggerSkipped('no_source_commit');
+
+    // Opening the translation center is allowed to repair a stale mirror first; the passive
+    // lifecycle hooks skip that because their write path already scanned.
+    if (input.scanIfStale && link.lastScannedSourceCommit !== sourceHead) {
+      await this.sync.scanLink(link.id, input.user.id);
+    }
+
+    const states = this.db
+      .select()
+      .from(translationFileStates)
+      .where(eq(translationFileStates.linkId, link.id))
+      .all();
+    const { candidates, excludedByRule } = selectAutoTranslatableCandidates(
+      states,
+      linkOptions.doNotTranslatePaths,
+    );
+    const excludedByRuleCount = excludedByRule.length;
+    if (candidates.length === 0) return autoTriggerSkipped('no_pending_docs', { excludedByRuleCount });
+
+    // Newest item per source path: a document may have several historical items, but only the last
+    // attempt's outcome decides whether retrying now would loop.
+    const itemRows = this.db
+      .select({
+        sourcePath: translationItems.sourcePath,
+        status: translationItems.status,
+        sourceCommit: translationItems.sourceCommit,
+        updatedAt: translationItems.updatedAt,
+      })
+      .from(translationItems)
+      .where(eq(translationItems.linkId, link.id))
+      .orderBy(desc(translationItems.updatedAt))
+      .all();
+    const latestItemsByPath = new Map<string, AutoTriggerLatestItemRow>();
+    for (const row of itemRows) {
+      if (latestItemsByPath.has(row.sourcePath)) continue;
+      latestItemsByPath.set(row.sourcePath, {
+        sourcePath: row.sourcePath,
+        status: row.status,
+        sourceCommit: row.sourceCommit ?? null,
+      });
+    }
+
+    const headBlobHashes = new Map(
+      (await this.git.listTreeFiles(sourceWorkDir, sourceHead)).map((file) => [file.path, file.blobHash]),
+    );
+    const blobHashesByCommit = new Map<string, Map<string, string>>();
+    const getBlobHashAt = async (commit: string, sourcePath: string): Promise<string | null> => {
+      let tree = blobHashesByCommit.get(commit);
+      if (!tree) {
+        tree = new Map(
+          (await this.git.listTreeFiles(sourceWorkDir, commit)).map((file) => [file.path, file.blobHash]),
+        );
+        blobHashesByCommit.set(commit, tree);
+      }
+      return tree.get(sourcePath) ?? null;
+    };
+
+    const { eligiblePaths, suppressedPaths } = await filterSuppressedPaths({
+      candidates,
+      latestItemsByPath,
+      sourceHead,
+      headBlobHashes,
+      getBlobHashAt,
+    });
+    if (eligiblePaths.length === 0) {
+      return autoTriggerSkipped('suppressed_previous_attempt', {
+        excludedByRuleCount,
+        suppressedCount: suppressedPaths.length,
+      });
+    }
+
+    const jobSnapshot = await this.enqueueJob({
+      linkId: link.id,
+      paths: eligiblePaths,
+      mode: 'incremental',
+      trigger: 'auto',
+      triggerSource: input.triggerSource,
+      user: input.user,
+    });
+
+    return {
+      triggered: true,
+      enqueuedCount: eligiblePaths.length,
+      excludedByRuleCount,
+      suppressedCount: suppressedPaths.length,
+      jobSnapshot,
+    };
   }
 
   listJobs(filter: TranslationJobFilter = {}): TranslationJobView[] {

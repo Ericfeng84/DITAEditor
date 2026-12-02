@@ -1,7 +1,7 @@
 ---
 title: Paired translation and bilingual review
 description: 'A target language is a real manual: pair or bind it, translate by Git diff, review segment by segment with live terminology checks, and only advance the target baseline on check-in.'
-updated: '2026-11-28'
+updated: '2026-12-02'
 ---
 
 DITAEditor does not hide translations in a proprietary translation store, and it does not copy a special "translation-only" flavour of your XML. **Every target language is a real manual**: its own directory, Git repository, branches, locks, draft overlay and publish theme. Translation only pairs a source manual with a target manual file by file, then runs incremental sync, AI translation, bilingual review and check-in on that pair.
@@ -40,8 +40,9 @@ Images and assets are not sent to the model: SVGs and bitmaps can reuse the sour
 Jobs and items live in SQLite (`translation_jobs`, `translation_items`) and run in an in-process worker — no Redis, RabbitMQ or external task system.
 
 - Each pair has its own job list and SSE progress; refreshing the page does not lose a job.
+- **Automatic incremental translation for pending documents (enabled by default)**: whenever source check-in, merge/revert, new target language pairing, manual scan, or opening the Translation Center detects pending translatable documents (`untranslated` / `outdated` topics and maps, respecting do-not-translate path rules while leaving images, DITAVAL files, metadata-only edits, renames and deletions to humans), the queue automatically starts an incremental AI job badged **Auto** if an AI model is configured — and still stops at **Ready for review**. Cancelled or failed files are suppressed for the same source blob so auto-trigger never loops, and unconfigured AI skips silently. Toggle this per pair in the Add Target Language dialog or the Settings tab.
 - Every file is translated into a temporary directory, then goes through deterministic QA. Failed items can be retried and jobs can be cancelled.
-- Per-pair settings: reuse unchanged segments, strict QA gate, independent AI review, strict DITA-OT validation, target locale style. They only affect the translation flow, never DITA documents.
+- Per-pair settings: reuse unchanged segments, auto-trigger AI incremental translation, do-not-translate path rules, strict QA gate, independent AI review, strict DITA-OT validation, target locale style. They only affect the translation flow, never DITA documents.
 - The queue reports reused vs. newly translated segments, QA errors and warnings, the AI review verdict and the DITA-OT result.
 
 Model configuration is shared with the normal AI assistant; see [AI setup and safety boundaries](/en/docs/ai-setup). A model is optional: the target is an ordinary manual, so manual translation or an external tool followed by a draft import works too.

@@ -333,7 +333,12 @@ async function createLink(
       // Phase 16: the dual-AI review loop and the job-level DITA-OT pass have their own suite
       // (`translation-review-and-strict.test.ts`); these legacy queue/review tests stay
       // deterministic and fast by turning both off at the link level.
-      options: { aiReviewEnabled: false, ditaOtStrictEnabled: false, maxQaRepairRounds: 0 },
+      options: {
+        aiReviewEnabled: false,
+        ditaOtStrictEnabled: false,
+        maxQaRepairRounds: 0,
+        autoTranslateEnabled: false,
+      },
     },
   });
   expect(response.statusCode).toBe(201);

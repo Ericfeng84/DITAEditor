@@ -41,6 +41,7 @@ import type {
   TranslationReviewPayload,
 } from '../src/services/translation-api.js';
 import { BilingualReviewPage } from '../src/translation/BilingualReviewPage';
+import { AddTargetLanguageDialog } from '../src/translation/AddTargetLanguageDialog';
 import { GlossaryManagerPage } from '../src/translation/GlossaryManagerPage';
 import { TranslationCenterPage } from '../src/translation/TranslationCenterPage';
 import { TranslationQueueTab } from '../src/translation/TranslationQueueTab';
@@ -4826,5 +4827,224 @@ describe('Translation files: scroll contract and selection tray', () => {
       translate('translation.batch.noLegal'),
     );
     expect(within(bar).queryByTestId('translation-batch-retranslate')).toBeNull();
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* 12. Phase 21 auto-translate fallback on the Translation Center              */
+/* -------------------------------------------------------------------------- */
+
+describe('Phase 21 auto-translate fallback', () => {
+  /** Two genuinely pending documents (`topic` + `map`), so the auto gate has work to queue. */
+  function pendingFiles(): TranslationFileStateView[] {
+    const base = makeFiles()[0] as TranslationFileStateView;
+    return [
+      { ...base, id: 'f-pending-topic', status: 'untranslated', activeItem: null },
+      {
+        ...base,
+        id: 'f-pending-map',
+        sourcePath: 'maps/book.ditamap',
+        targetPath: 'maps/book.ditamap',
+        fileKind: 'map',
+        status: 'outdated',
+        activeItem: null,
+      },
+    ];
+  }
+
+  const AUTO_JOB: TranslationJobView = {
+    id: 'job-auto',
+    linkId: 'link-1',
+    userId: USER.id,
+    mode: 'incremental',
+    status: 'queued',
+    sourceCommit: 'abc1234',
+    totalItems: 2,
+    completedItems: 0,
+    failedItems: 0,
+    cancelRequested: false,
+    createdAt: '2026-01-05T00:00:00.000Z',
+    startedAt: null,
+    finishedAt: null,
+    trigger: 'auto',
+    triggerSource: 'center_open',
+  };
+
+  /**
+   * The same stub as `TranslationCenterPage`'s `baseHandler`, minus the running job (a live job is
+   * one of the fallback's gates) and with the auto-translate endpoint answered.
+   */
+  function autoHandler(call: FetchCall): Response {
+    const fromChrome = chrome(call);
+    if (fromChrome) return fromChrome;
+    if (call.path === '/api/translation/links' && call.method === 'GET') {
+      return json({ links: [makeLink()] });
+    }
+    if (call.path === '/api/translation/links/link-1/files') {
+      return json({ files: pendingFiles(), counts: makeLink().counts });
+    }
+    if (call.path === '/api/translation/links/link-1/auto-translate' && call.method === 'POST') {
+      return json({
+        triggered: true,
+        enqueuedCount: 2,
+        excludedByRuleCount: 0,
+        suppressedCount: 0,
+        jobSnapshot: { job: AUTO_JOB, items: [] },
+      });
+    }
+    if (call.path === '/api/translation/jobs' && call.method === 'GET') return json({ jobs: [] });
+    if (call.path === '/api/translation/jobs/job-auto') {
+      return json({ job: AUTO_JOB, items: [] });
+    }
+    if (call.path.endsWith('/stream')) return eventStream([]);
+    return json({});
+  }
+
+  function renderCenter() {
+    return render(
+      <TranslationCenterPage
+        manualId="manual-src"
+        manualName="Gateway Manual"
+        manualSourceLang="en-US"
+        branch="main"
+        linkId={null}
+        tab="files"
+      />,
+    );
+  }
+
+  function autoCalls(calls: FetchCall[]): FetchCall[] {
+    return calls.filter(
+      (call) => call.method === 'POST' && call.path === '/api/translation/links/link-1/auto-translate',
+    );
+  }
+
+  it('queues pending documents once, streams the job and tells the user', async () => {
+    const calls = installFetch(autoHandler);
+    renderCenter();
+
+    await waitFor(() => expect(autoCalls(calls)).toHaveLength(1));
+    expect(
+      await screen.findByText(translate('translation.files.autoEnqueued', { count: 2 })),
+    ).toBeTruthy();
+    // Adopting the snapshot means the job stream is live, exactly like a manual enqueue.
+    await waitFor(() =>
+      expect(calls.some((call) => call.path === '/api/translation/jobs/job-auto/stream')).toBe(true),
+    );
+    // One request per pending state: the refresh cycle must not enqueue a second job.
+    expect(autoCalls(calls)).toHaveLength(1);
+  });
+
+  it('stays quiet when the pair switched the auto gate off', async () => {
+    const calls = installFetch((call) => {
+      if (call.path === '/api/translation/links' && call.method === 'GET') {
+        return json({ links: [makeLink({ options: { autoTranslateEnabled: false } })] });
+      }
+      return autoHandler(call);
+    });
+    renderCenter();
+
+    const tab = await screen.findByTestId('translation-files-tab');
+    await waitFor(() =>
+      expect(within(tab).getByTestId('translation-file-row-f-pending-topic')).toBeTruthy(),
+    );
+    expect(autoCalls(calls)).toHaveLength(0);
+  });
+
+  it('stays quiet for a viewer', async () => {
+    // The page reloads `/api/identity` on mount, so the stub has to be the viewer, not just the store.
+    const viewer: IdentityUser = { ...USER, role: 'viewer' };
+    useGitStore.setState({
+      identity: { currentUser: viewer, users: [viewer] },
+      currentUser: viewer,
+    });
+    const calls = installFetch((call) => {
+      if (call.path === '/api/identity') return json({ currentUser: viewer, users: [viewer] });
+      return autoHandler(call);
+    });
+    renderCenter();
+
+    const tab = await screen.findByTestId('translation-files-tab');
+    await waitFor(() =>
+      expect(within(tab).getByTestId('translation-file-row-f-pending-topic')).toBeTruthy(),
+    );
+    expect(autoCalls(calls)).toHaveLength(0);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* 13. Phase 21 add-target-language auto-translate option                      */
+/* -------------------------------------------------------------------------- */
+
+describe('Phase 21 AddTargetLanguageDialog auto-translate option', () => {
+  function dialogHandler(): FetchHandler {
+    return (call) => {
+      const fromChrome = chrome(call);
+      if (fromChrome) return fromChrome;
+      if (call.path === '/api/manuals') return json({ manuals: [] });
+      if (call.path === '/api/translation/links' && call.method === 'POST') {
+        return json({ link: makeLink({ id: 'link-new' }) }, 201);
+      }
+      return json({});
+    };
+  }
+
+  function renderDialog() {
+    render(
+      <AddTargetLanguageDialog
+        open
+        manualId="manual-src"
+        sourceLang="en-US"
+        onClose={() => undefined}
+        onCreated={() => undefined}
+      />,
+    );
+  }
+
+  it('defaults to on and sends the unchecked choice with the new link', async () => {
+    const calls = installFetch(dialogHandler());
+    renderDialog();
+
+    const row = await screen.findByTestId('translation-add-auto-translate');
+    const toggle = within(row).getByRole('checkbox') as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    expect((screen.getByTestId('translation-add-lang') as HTMLSelectElement).value).toBe('zh-CN');
+
+    fireEvent.click(toggle);
+    expect(toggle.checked).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: translate('translation.add.submit') }));
+
+    await waitFor(() =>
+      expect(
+        calls.some((call) => call.method === 'POST' && call.path === '/api/translation/links'),
+      ).toBe(true),
+    );
+    const post = calls.find(
+      (call) => call.method === 'POST' && call.path === '/api/translation/links',
+    ) as FetchCall;
+    expect(post.body).toMatchObject({
+      targetLang: 'zh-CN',
+      options: { autoTranslateEnabled: false },
+    });
+  });
+
+  it('sends autoTranslateEnabled: true when left at its default', async () => {
+    const calls = installFetch(dialogHandler());
+    renderDialog();
+
+    const row = await screen.findByTestId('translation-add-auto-translate');
+    expect((within(row).getByRole('checkbox') as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: translate('translation.add.submit') }));
+
+    await waitFor(() =>
+      expect(
+        calls.some((call) => call.method === 'POST' && call.path === '/api/translation/links'),
+      ).toBe(true),
+    );
+    const post = calls.find(
+      (call) => call.method === 'POST' && call.path === '/api/translation/links',
+    ) as FetchCall;
+    expect(post.body).toMatchObject({ options: { autoTranslateEnabled: true } });
   });
 });

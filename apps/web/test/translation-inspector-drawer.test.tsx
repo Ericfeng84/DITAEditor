@@ -851,9 +851,16 @@ describe('TranslationFileInspectorDrawer', () => {
       await waitFor(() =>
         expect(window.location.pathname).toBe('/manuals/manual-src/translation/review/item-review'),
       );
-      // Read-only preview: opening the drawer itself never wrote anything.
+      // Read-only preview: opening the drawer itself never wrote anything. (Phase 21 adds one
+      // deliberate write on mount — the Translation Center's auto-translate fallback — so it is
+      // excluded here; nothing the drawer does is.)
       expect(
-        calls.filter((call) => call.method !== 'GET' && call.path.startsWith('/api/translation/')),
+        calls.filter(
+          (call) =>
+            call.method !== 'GET' &&
+            call.path.startsWith('/api/translation/') &&
+            !call.path.endsWith('/auto-translate'),
+        ),
       ).toHaveLength(0);
     } finally {
       restore();

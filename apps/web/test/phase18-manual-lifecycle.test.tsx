@@ -539,7 +539,10 @@ describe('workbench store lifecycle actions', () => {
   });
 
   it('downloads the exported ZIP and honours the RFC 5987 file name', async () => {
-    const zip = new Response(new Blob(['PK\u0003\u0004'], { type: 'application/zip' }), {
+    // A `Uint8Array` body, not a `Blob`: jsdom's `Blob` is not the realm's fetch `Blob`, and
+    // Node 22's undici `Response` requires a `.stream()` method that jsdom's does not provide
+    // (`TypeError: object.stream is not a function`). Raw ZIP magic bytes are just as faithful.
+    const zip = new Response(new Uint8Array([0x50, 0x4b, 0x03, 0x04]), {
       status: 200,
       headers: {
         'content-type': 'application/zip',

@@ -725,4 +725,97 @@ describe('Phase 20 TranslationSettingsTab', () => {
     expect(validateDoNotTranslateRule('   ')).toBe(false);
     expect(STYLE_PRESET_KEYS).toHaveLength(4);
   });
+
+  /* -------------------------------------------------- Phase 21 auto gate */
+
+  it('defaults the auto-translate switch on and persists it once unchecked', async () => {
+    const calls = installFetch(settingsHandler());
+    renderSettings();
+
+    const row = await screen.findByTestId('translation-settings-auto-translate');
+    const toggle = within(row).getByRole('checkbox') as HTMLInputElement;
+    // Absent from `options` means on: a pair translates as soon as work appears.
+    expect(toggle.checked).toBe(true);
+    expect(screen.getByTestId('translation-settings-save-bar').dataset.dirty).toBe('false');
+
+    fireEvent.click(toggle);
+    expect(toggle.checked).toBe(false);
+    await waitFor(() =>
+      expect(screen.getByTestId('translation-settings-save-bar').dataset.dirty).toBe('true'),
+    );
+
+    fireEvent.click(screen.getByTestId('translation-settings-save'));
+    await waitFor(() =>
+      expect(calls.some((call) => call.method === 'PATCH')).toBe(true),
+    );
+    const patch = calls.find((call) => call.method === 'PATCH') as FetchCall;
+    expect(patch.path).toBe('/api/translation/links/link-1');
+    expect(patch.body).toMatchObject({ options: { autoTranslateEnabled: false } });
+  });
+
+  it('reads an explicitly disabled auto gate as off', () => {
+    expect(readSettingsDraft({}).autoTranslateEnabled).toBe(true);
+    expect(readSettingsDraft({ autoTranslateEnabled: false }).autoTranslateEnabled).toBe(false);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* 4. Phase 21 auto-translated jobs                                            */
+/* -------------------------------------------------------------------------- */
+
+describe('Phase 21 auto-triggered job badge', () => {
+  const JOB_AUTO = makeJob({
+    id: 'job-auto',
+    status: 'queued',
+    trigger: 'auto',
+    triggerSource: 'center_open',
+    createdAt: '2026-01-05T00:00:00.000Z',
+  });
+  const JOB_MANUAL = makeJob({
+    id: 'job-manual',
+    status: 'completed',
+    createdAt: '2026-01-02T00:00:00.000Z',
+  });
+
+  function autoBadgeHandler(): FetchHandler {
+    return (call) => {
+      if (call.path === '/api/translation/jobs') {
+        return json({ jobs: [JOB_AUTO, JOB_MANUAL] });
+      }
+      if (call.path === '/api/translation/jobs/job-auto') {
+        return json({ job: JOB_AUTO, items: [] });
+      }
+      if (call.path === '/api/translation/jobs/job-manual') {
+        return json({ job: JOB_MANUAL, items: [] });
+      }
+      if (call.path.endsWith('/stream')) return emptyStream();
+      if (call.path === '/api/identity') return json({ currentUser: null, users: [] });
+      return json({});
+    };
+  }
+
+  it('marks auto-triggered jobs and leaves manual jobs unmarked', async () => {
+    installFetch(autoBadgeHandler());
+    render(<TranslationQueueTab link={makeLink()} identity={null} onOpenReview={() => undefined} />);
+
+    const autoCard = await screen.findByTestId('translation-job-job-auto');
+    const badge = within(autoCard).getByTestId('translation-job-auto-badge');
+    expect(badge.textContent).toBe(translate('translation.queue.autoBadge'));
+
+    const manualCard = screen.getByTestId('translation-job-job-manual');
+    expect(within(manualCard).queryByTestId('translation-job-auto-badge')).toBeNull();
+  });
+
+  it('shows the badge in the selected job header too', async () => {
+    installFetch(autoBadgeHandler());
+    render(<TranslationQueueTab link={makeLink()} identity={null} onOpenReview={() => undefined} />);
+
+    fireEvent.click(await screen.findByTestId('translation-job-job-auto'));
+
+    await waitFor(() => {
+      const badges = screen.getAllByTestId('translation-job-auto-badge');
+      // One in the list card, one in the opened job workspace.
+      expect(badges.length).toBeGreaterThanOrEqual(2);
+    });
+  });
 });

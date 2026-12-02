@@ -1,3 +1,4 @@
+import { matchesAnyDoNotTranslateRule } from '@dita/core';
 import {
   AlertCircle,
   Check,
@@ -208,6 +209,16 @@ function readInspectorPreference(): boolean | null {
 }
 
 /**
+ * Phase 21 — `link.options.doNotTranslatePaths` is persisted arbitrary JSON, so normalise it before
+ * handing it to `@dita/core`'s matcher (the same rules the API's auto gate applies).
+ */
+function doNotTranslateRules(options: Record<string, unknown> | undefined): string[] {
+  const raw = options?.doNotTranslatePaths;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((rule): rule is string => typeof rule === 'string' && rule.trim().length > 0);
+}
+
+/**
  * Phase 16 — scenario-driven Files tab.
  *
  * The old tab was a filterable state dump. It now answers three questions in order: what is the
@@ -234,6 +245,8 @@ export function TranslationFilesTab({
   const syncBusy = useTranslationStore((state) => state.syncBusy);
   const actionError = useTranslationStore((state) => state.actionError);
   const jobs = useTranslationStore((state) => state.jobs);
+  /** Phase 21 — source commits this pair has not absorbed yet; a key input of the fallback gate. */
+  const sourceChangesAhead = useTranslationStore((state) => state.sourceChangesAhead);
   const store = useTranslationStore.getState;
   const currentUser = useGitStore((state) => state.currentUser);
 
@@ -250,6 +263,11 @@ export function TranslationFilesTab({
   const [retranslateRequest, setRetranslateRequest] = useState<{ paths: string[] } | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [loadedLinkId, setLoadedLinkId] = useState<string | null>(null);
+  /**
+   * Phase 21 — which link's job list has actually landed. The auto-translate fallback must not fire
+   * before we know whether a `liveJob` already exists, or it would enqueue a duplicate job.
+   */
+  const [jobsLoadedLinkId, setJobsLoadedLinkId] = useState<string | null>(null);
   /** Explicitly collapsed ledger groups; `null` falls back to `defaultCollapsedStages(scopeFiles)`. */
   const [collapsedStages, setCollapsedStages] = useState<ReadonlySet<FileStage> | null>(null);
   const [rowMenuId, setRowMenuId] = useState<string | null>(null);
@@ -265,6 +283,8 @@ export function TranslationFilesTab({
   const selectAllRef = useRef<HTMLInputElement | null>(null);
   const autoScanned = useRef<Set<string>>(new Set());
   const subscribedJob = useRef<string | null>(null);
+  /** Phase 21 — dedupe keys already sent to `POST /auto-translate` (one request per state). */
+  const autoTriggeredKeys = useRef<Set<string>>(new Set());
   const compact = useMediaQuery(COMPACT_QUERY);
   /** ≥1280px: the inspector is a docked third pane. Below it, the same panel is a slide-over. */
   const wide = useMediaQuery(WIDE_QUERY);
@@ -336,7 +356,16 @@ export function TranslationFilesTab({
   }, [link.id, store]);
 
   useEffect(() => {
-    void store().loadJobs({ linkId: link.id });
+    let cancelled = false;
+    setJobsLoadedLinkId(null);
+    void store()
+      .loadJobs({ linkId: link.id })
+      .finally(() => {
+        if (!cancelled) setJobsLoadedLinkId(link.id);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [link.id, store]);
 
   const liveJob = useMemo(
@@ -346,6 +375,28 @@ export function TranslationFilesTab({
           job.linkId === link.id && (job.status === 'queued' || job.status === 'running'),
       ) ?? null,
     [jobs, link.id],
+  );
+
+  /**
+   * Phase 21 — the rows the auto gate is allowed to pick up: translatable document kinds that are
+   * genuinely pending, minus the pair's do-not-translate rules. Asset/ditaval rows, metadata-only
+   * drift and renames stay human work on purpose.
+   */
+  const autoTranslatablePaths = useMemo(
+    () => {
+      const rules = doNotTranslateRules(link.options);
+      return files
+        .filter(
+          (file) =>
+            (file.fileKind === 'topic' ||
+              file.fileKind === 'map' ||
+              file.fileKind === 'keydef_map') &&
+            (file.status === 'untranslated' || file.status === 'outdated') &&
+            !matchesAnyDoNotTranslateRule(file.sourcePath, rules),
+        )
+        .map((file) => file.sourcePath);
+    },
+    [files, link.options],
   );
 
   // Watch the running job from *this* tab so the inline progress bar updates without navigating.
@@ -364,9 +415,20 @@ export function TranslationFilesTab({
     if (!result) return;
     setScanSummaries((prev) => ({ ...prev, [link.id]: result.summary }));
     const { created, updated, removed, renames } = result.summary;
+    // Phase 21 — a scan can itself enqueue an incremental job; say so instead of a bare diff line.
+    const autoCount = result.autoTrigger?.triggered ? result.autoTrigger.enqueuedCount : 0;
     setFeedback({
       tone: 'ok',
-      text: t('translation.scenario.scanSummary', { created, updated, removed, renames }),
+      text:
+        autoCount > 0
+          ? t('translation.scenario.scanAutoEnqueued', {
+              created,
+              updated,
+              removed,
+              renames,
+              count: autoCount,
+            })
+          : t('translation.scenario.scanSummary', { created, updated, removed, renames }),
     });
   }, [link.id, store, t]);
 
@@ -383,6 +445,44 @@ export function TranslationFilesTab({
   /* ----------------------------------------------------------- handlers */
 
   const finish = (text: string) => setFeedback({ tone: 'ok', text });
+
+  /**
+   * Phase 21 — front-end fallback trigger.
+   *
+   * The backend already fires on check-in / new link / scan, but a pair opened after a merge, a
+   * failed worker, or from an older tab can still hold pending rows with no job behind them. One
+   * request per (link, pending set, source drift) state keeps this idempotent on the client too.
+   */
+  useEffect(() => {
+    if (OFFLINE || !canEdit) return;
+    if (loadedLinkId !== link.id || jobsLoadedLinkId !== link.id) return;
+    if (filesLoading || scanning || liveJob) return;
+    if (link.options?.autoTranslateEnabled === false) return;
+    if (autoTranslatablePaths.length === 0 && sourceChangesAhead <= 0) return;
+    const key = `${link.id}|${sourceChangesAhead}|${autoTranslatablePaths.join(',')}`;
+    if (autoTriggeredKeys.current.has(key)) return;
+    autoTriggeredKeys.current.add(key);
+    void store()
+      .triggerAutoTranslate(link.id)
+      .then((result) => {
+        if (result?.triggered && result.enqueuedCount > 0) {
+          finish(t('translation.files.autoEnqueued', { count: result.enqueuedCount }));
+        }
+      });
+  }, [
+    autoTranslatablePaths,
+    canEdit,
+    filesLoading,
+    jobsLoadedLinkId,
+    link.id,
+    link.options?.autoTranslateEnabled,
+    liveJob,
+    loadedLinkId,
+    scanning,
+    sourceChangesAhead,
+    store,
+    t,
+  ]);
 
   const enqueueJob = async (paths: string[], mode: 'incremental' | 'full') => {
     setFeedback(null);

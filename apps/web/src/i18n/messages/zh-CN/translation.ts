@@ -107,6 +107,7 @@ export const zhCNTranslation = {
   'translation.files.scan': '扫描增量变更',
   'translation.files.scanning': '扫描中…',
   'translation.files.scanSummary': '新增 {created} · 更新 {updated} · 移除 {removed} · 重命名 {renames}',
+  'translation.files.autoEnqueued': '检测到 {count} 篇待处理文档，已自动启动 AI 增量翻译',
   'translation.files.filterStatus': '状态筛选',
   'translation.files.filterKind': '类型筛选',
   'translation.files.filterAll': '全部',
@@ -203,6 +204,8 @@ export const zhCNTranslation = {
   'translation.scenario.scan': '检查源手册更新',
   'translation.scenario.scanBusy': '正在检查…',
   'translation.scenario.scanSummary': '新增 {created} · 更新 {updated} · 移除 {removed} · 重命名 {renames}',
+  'translation.scenario.scanAutoEnqueued':
+    '已检查变更：新增 {created}、更新 {updated}、移除 {removed}、重命名 {renames}；已自动触发 {count} 篇文档 AI 增量翻译',
   'translation.scenario.blocked': '当前身份没有修改权限，只能查看进度。',
   'translation.scenario.runningJob.cancel': '取消任务',
 
@@ -340,6 +343,7 @@ export const zhCNTranslation = {
   'translation.queue.mode.full': '全量',
   'translation.queue.progress': '{done}/{total} 个文件',
   'translation.queue.failedCount': '失败 {count}',
+  'translation.queue.autoBadge': '自动',
   'translation.queue.reused': '复用 {count} 段',
   'translation.queue.translated': '新译 {count} 段',
   'translation.queue.qaErrors': '{count} 个 QA 错误',
@@ -367,6 +371,9 @@ export const zhCNTranslation = {
   'translation.settings.description': '这些选项只影响本目标语言的翻译流程，不会改动任何 DITA 文档。',
   'translation.settings.segmentReuse': '复用未变更段落',
   'translation.settings.segmentReuseHint': '源段落未变更时直接复用原译文，只翻译改动过的段落。',
+  'translation.settings.autoTranslate': '待处理文档自动触发 AI 增量翻译',
+  'translation.settings.autoTranslateHint':
+    '源文档签入、新建语言对、扫描或进入翻译中心发现未翻译/待更新文档时，自动入队增量翻译并停在待审校。取消或失败后不会重复循环。',
   'translation.settings.qaStrict': '严格 QA 门槛',
   'translation.settings.qaStrictHint':
     '严格模式下，仍存在确定性 QA 错误、AI 审校问题或 DITA-OT 严格校验错误的文件无法批量应用为草稿。',
@@ -408,6 +415,9 @@ export const zhCNTranslation = {
   'translation.add.submitting': '正在添加…',
   'translation.add.cancel': '取消',
   'translation.add.manualRequired': '请选择要绑定的手册。',
+  'translation.add.autoTranslate': '创建后自动触发 AI 增量翻译',
+  'translation.add.autoTranslateHint':
+    '若已配置 AI 模型，系统将立即为待翻译文档入队增量翻译并停在待审校。',
 
   /* ------------------------------------------------------------ review page */
   'translation.review.back': '返回翻译中心',

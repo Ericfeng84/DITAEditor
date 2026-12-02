@@ -6,6 +6,7 @@ import type {
   TranslationQaIssueCode,
 } from '@dita/core';
 import type { GitCommitEntry } from '../git/git-manager.js';
+import type { IdentityUser } from '../identity/identity-service.js';
 
 /**
  * Phase 16 Stage 2 — server-side translation contracts.
@@ -258,6 +259,11 @@ export interface TranslationScanSummary {
 export interface TranslationScanResult {
   summary: TranslationScanSummary;
   files: TranslationFileStateView[];
+  /**
+   * Phase 21: the automatic incremental trigger decision taken right after a manual scan, so the
+   * translation center can subscribe to a job it never explicitly queued.
+   */
+  autoTrigger?: TranslationAutoTriggerResult | null;
 }
 
 export interface TranslationFileStateFilter {
@@ -348,6 +354,54 @@ export interface ResolveRenamedResult {
 /* -------------------------------------------------------------------------- */
 
 export type TranslationJobMode = 'incremental' | 'full';
+
+/** Phase 21: whether a job was queued by a human or by the automatic incremental trigger. */
+export type TranslationJobTrigger = 'manual' | 'auto';
+
+/** Phase 21: the lifecycle event that asked the queue to auto-enqueue an incremental job. */
+export type TranslationAutoTriggerSource =
+  | 'link_created'
+  | 'source_checkin'
+  | 'source_baseline'
+  | 'scan'
+  | 'settings_enabled'
+  | 'center_open';
+
+/** Phase 21: why an automatic trigger declined to enqueue anything. */
+export type TranslationAutoTriggerSkipReason =
+  | 'disabled'
+  | 'ai_unconfigured'
+  | 'already_running'
+  | 'no_source_commit'
+  | 'no_pending_docs'
+  | 'suppressed_previous_attempt';
+
+/** Phase 21: wire shape of one automatic trigger decision. */
+export interface TranslationAutoTriggerResult {
+  triggered: boolean;
+  reason?: TranslationAutoTriggerSkipReason;
+  /** Documents actually auto-enqueued (always `0` when nothing was triggered). */
+  enqueuedCount: number;
+  /** Documents filtered out by the link's `doNotTranslatePaths` rules. */
+  excludedByRuleCount: number;
+  /** Documents suppressed because their current blob already failed / was cancelled. */
+  suppressedCount: number;
+  /** Snapshot of the job this trigger created, so the UI can subscribe immediately. */
+  jobSnapshot: TranslationJobSnapshot | null;
+}
+
+/**
+ * Phase 21: the injection point every lifecycle owner uses to ask the queue for an automatic job.
+ *
+ * `@dita/api` wires one implementation (`TranslationQueueService.maybeAutoTranslateLink`) into the
+ * link service, the review/apply service and the routes; keeping it a callback avoids the circular
+ * dependency `queue → links → queue`.
+ */
+export type AutoTranslateTriggerFn = (input: {
+  linkId: string;
+  user: IdentityUser;
+  triggerSource: TranslationAutoTriggerSource;
+}) => Promise<TranslationAutoTriggerResult>;
 
 export type TranslationJobStatus =
   | 'queued'
@@ -592,6 +646,10 @@ export interface TranslationJobView {
   cancelRequested: boolean;
   /** Phase 16 job-level DITA-OT strict validation summary. */
   validationReport: TranslationJobValidationReport | null;
+  /** Phase 21: `auto` when the job was queued by the automatic incremental trigger. */
+  trigger?: TranslationJobTrigger;
+  /** Phase 21: which lifecycle event produced an `auto` job; `null` for manual jobs. */
+  triggerSource?: TranslationAutoTriggerSource | null;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
@@ -610,6 +668,10 @@ export interface EnqueueTranslationJobInput {
   customInstruction?: string;
   /** Pre-assign a reviewer for every created item. */
   reviewerId?: string;
+  /** Phase 21: internal — `auto` marks a job queued by the automatic incremental trigger. */
+  trigger?: TranslationJobTrigger;
+  /** Phase 21: internal — the lifecycle event that requested this automatic job. */
+  triggerSource?: TranslationAutoTriggerSource;
 }
 
 /**

@@ -65,6 +65,8 @@ export function AddTargetLanguageDialog({
   const [manuals, setManuals] = useState<Manual[]>([]);
   const [busy, setBusy] = useState(false);
   const [validation, setValidation] = useState<string | null>(null);
+  /** Phase 21 — a new pair translates its pending documents right away unless opted out. */
+  const [autoTranslateEnabled, setAutoTranslateEnabled] = useState(true);
 
   const candidates = sourceCandidates ?? [];
   const selectedSource =
@@ -98,6 +100,7 @@ export function AddTargetLanguageDialog({
     setTargetManualName('');
     setTargetManualId('');
     setValidation(null);
+    setAutoTranslateEnabled(true);
     // Re-running on every candidate edit would fight the user's own parent choice.
   }, [open, defaultSourceManualId]);
 
@@ -151,6 +154,8 @@ export function AddTargetLanguageDialog({
               ...(targetManualName.trim() ? { targetManualName: targetManualName.trim() } : {}),
             }
           : { targetManualId }),
+        // Phase 21 — the API enqueues an incremental job on create unless this is explicitly off.
+        options: { autoTranslateEnabled },
       });
       if (link) onCreated(link);
     } finally {
@@ -307,8 +312,27 @@ export function AddTargetLanguageDialog({
             </div>
           )}
 
-          {validation ? <p className="text-[11px] text-rose-600">{validation}</p> : null}
-          {actionError ? (
+          <label
+            className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 bg-slate-50/60 px-2.5 py-1.5"
+            data-testid="translation-add-auto-translate"
+          >
+            <input
+              type="checkbox"
+              checked={autoTranslateEnabled}
+              onChange={(event) => setAutoTranslateEnabled(event.target.checked)}
+              className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-slate-300 text-blue-600 focus:ring-blue-200"
+            />
+            <span>
+              <span className="font-medium text-slate-800">
+                {t('translation.add.autoTranslate')}
+              </span>
+              <span className="mt-0.5 block text-[10.5px] text-slate-500">
+                {t('translation.add.autoTranslateHint')}
+              </span>
+            </span>
+          </label>
+
+          {validation ? <p className="text-[11px] text-rose-600">{validation}</p> : null}          {actionError ? (
             <p className="text-[11px] text-rose-600">{t('translation.error', { message: actionError })}</p>
           ) : null}
         </div>

@@ -77,6 +77,7 @@
 | [plans/phase20-translation-center-ia-redesign.md](./plans/phase20-translation-center-ia-redesign.md) | ✅ 已实现 | Phase 20：翻译中心信息架构重构、变更点洞察与全 Tab 快速阅览工作台 |
 | [plans/phase21-review-immersive-visual-parity.md](./plans/phase21-review-immersive-visual-parity.md) | ✅ 已实现 | Phase 21：双语审校「沉浸对照」复用可视化编辑器无标签渲染（ProseMirror 只读纸面、图片回退、语义解析与悬浮按段编辑） |
 | [plans/phase22-bilingual-review-ui-alignment.md](./plans/phase22-bilingual-review-ui-alignment.md) | ✅ 已实现 | Phase 22：双语审校工作台 UI/UX 规范统一与场景化重构（视口锁定三栏、单行三段顶栏、3-Tab 检查器、标准签入弹窗与 CodeMirror XML 对比） |
+| [plans/translation-auto-incremental.md](./plans/translation-auto-incremental.md) | ✅ 已实现 | 翻译中心自动触发 AI 增量翻译：全链路自动入队（签入/基线变更/建对/扫描/打开兜底）、`doNotTranslatePaths` 同构匹配、Blob 级防死循环与按语言对开关 |
 | [plans/map-load-performance-optimization.md](./plans/map-load-performance-optimization.md) | ✅ 已实现（P0–P4） | v1.13.x 性能专项：启动编排、会话快路径、Map 闭包批量加载、解析缓存、冷索引/语义上下文 |
 | [plans/release-version-and-desktop-update.md](./plans/release-version-and-desktop-update.md) | ✅ 已实现 | Release 版本号展示、发版自动同步（CI + 脚本）与桌面端更新下载提醒 |
 | [plans/e2e-testing-plan.md](./plans/e2e-testing-plan.md) | ✅ 已实现 | 完整 E2E 测试体系：Web 全栈（含 DITA 1.3 全语法编辑/修改/转换）、真实 DITA-OT 4.2.1、真实 LLM（`.env`）、Site、Electron 桌面端与自动 CI（现状见 [design/e2e-testing.md](./design/e2e-testing.md)） |

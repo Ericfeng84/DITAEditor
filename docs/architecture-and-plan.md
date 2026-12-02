@@ -578,6 +578,14 @@ DITAEditor/
 - **文件主从分屏工作台（`@dita/web`）**：顶部升级为 5 张可点击阶段筛选卡 + 页眉质量告警/源文提交胶囊 + 紧凑下一步行动条；中间升级为 5 列高密度台账（含表头、文档标题/路径、细分状态与变更规模、质量信号、审阅人/更新时间、操作）并支持「按阶段 / 按目录」双分组与质量告警筛选；右侧新增可折叠/可调宽「快速阅览与变更洞察面板」（`≥1280px` 默认展开并预选首条待处理文件，`↑`/`↓` 连续切行、只读快览 + 一键合法流转），配套「源手册近期变更」滑出抽屉联动定位。
 - **队列 / 术语库 / 设置三 Tab 重构（`@dita/web`）**：任务队列补齐任务 KPI 汇总条、明细筛选与右侧错误/质量详情面板；术语库补齐目标语筛选、缺译文筛选与右侧词条详情面板；翻译设置改为双栏结构化配置页（补齐 `maxQaRepairRounds` 与 `doNotTranslatePaths` 配置及右侧语言对血缘/危险操作区）。
 
+### 翻译中心自动触发 AI 增量翻译
+> **状态**：✅ 已实现（完整架构流程、防死循环守卫与接口契约见 [plans/translation-auto-incremental.md](./plans/translation-auto-incremental.md)）。
+>
+> **目标**：当语言对出现待处理文档（`topic` / `map` / `keydef_map`，状态为 `untranslated` 或 `outdated`）时自动入队 AI 增量翻译，消除重复手工点击，同时严守人工审校终点、多级血缘隔离与防死循环护栏。
+- **共享路径规则与纯决策核（`@dita/core` + `@dita/api`）**：在 `@dita/core/src/translation/path-rules.ts` 抽取同构 `matchesDoNotTranslateRule` / `matchesAnyDoNotTranslateRule`，前后端统一生效 `doNotTranslatePaths`；后端 `apps/api/src/modules/translation/auto-trigger.ts` 过滤非文档资产与仅元数据变更，并基于最近一次 `translation_items` 状态与源文件 Git `blobHash` 实施防循环抑制（取消或失败后同内容不重复触发，直至源内容新变更或人工触发）。
+- **全链路触发与并发门控（`@dita/api`）**：`TranslationQueueService.maybeAutoTranslateLink()` 统一承担单链路并发互斥、开关检查（`options.autoTranslateEnabled`，默认开启）、AI API Key 校验（未配置静默跳过）与自动入队（`mode: 'incremental'`、`trigger: 'auto'`，停在「待审校」）；已接入新建语言对、设置页开启开关、源手册签入/批量签入、源手册基线变更（Merge / Revert / External Commit / Restore）、手动扫描（`POST /scan`）及幂等兜底端点 `POST /api/translation/links/:linkId/auto-translate`。
+- **前端兜底与可观测性（`@dita/web`）**：`TranslationFilesTab` 在进入或切换语言对且无运行任务时兜底触发并自动订阅 SSE；「设置」Tab 与「添加目标语言」弹窗提供按语言对开关；任务队列为自动任务渲染「自动 / Auto」微标签。
+
 ---
 
 ## 七、主要工程风险与应对策略

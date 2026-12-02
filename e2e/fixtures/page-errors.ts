@@ -17,6 +17,15 @@ export interface PageErrorOptions {
   allowConsole?: (text: string) => boolean;
 }
 
+/**
+ * The marketing site links Google Fonts from `BaseLayout.astro`, so a blocked or offline font CDN
+ * shows up as a console error on *every* page and used to fail all ten site specs on a restricted
+ * network (`net::ERR_PROXY_CONNECTION_FAILED`). A third-party CDN says nothing about the built
+ * artifact — every local chunk/stylesheet has to answer 2xx regardless — so its failures are
+ * ignored by default while a spec can still narrow things down via `allowConsole`.
+ */
+const THIRD_PARTY_FONT_CDN = /fonts\.(googleapis|gstatic)\.com/;
+
 export interface PageErrorCollector {
   consoleErrors: string[];
   pageErrors: string[];
@@ -33,6 +42,7 @@ export function collectPageErrors(page: Page, options: PageErrorOptions = {}): P
   page.on('console', (message) => {
     if (message.type() !== 'error') return;
     const text = `${message.location().url}: ${message.text()}`;
+    if (THIRD_PARTY_FONT_CDN.test(text)) return;
     if (options.allowConsole?.(text)) return;
     consoleErrors.push(text);
   });

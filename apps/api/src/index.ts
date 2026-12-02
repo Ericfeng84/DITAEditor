@@ -66,6 +66,7 @@ import {
 import { AsyncSemaphore } from './modules/translation/concurrency.js';
 import { ReviewApplyService } from './modules/translation/review-apply-service.js';
 import { registerTranslationRoutes } from './modules/translation/routes.js';
+import type { AutoTranslateTriggerFn } from './modules/translation/types.js';
 import {
   resetDitaRuntimeCache,
   type DitaRuntimeInfo,
@@ -390,6 +391,8 @@ export function createServer(options: CreateServerOptions = {}) {
     translator: translationTranslator,
     ditaOtValidator: translationDitaOtValidator,
     identity,
+    // Phase 21: the automatic trigger refuses to enqueue when no API key is configured.
+    aiSettings,
     concurrency: options.translationConcurrency,
     logger: (message, error) => {
       if (options.logger === false) return;
@@ -620,6 +623,22 @@ export function createServer(options: CreateServerOptions = {}) {
         ids: explicit,
       });
     },
+    // Phase 21: an external commit / restore / revert / merge moves the source baseline without a
+    // check-in. Rescan the manual's outgoing translation links and let each one auto-enqueue.
+    onSourceBaselineMutated: async ({ scope }: { scope: Phase4Scope; paths: string[] }) => {
+      if (!scope.manualId) return;
+      try {
+        await translationReview.onSourceBaselineChanged({
+          manualId: scope.manualId,
+          branch: scope.branch,
+          userId: scope.user.id,
+        });
+      } catch (error) {
+        if (options.logger !== false) {
+          app.log.warn({ err: error }, 'translation source baseline sync failed');
+        }
+      }
+    },
   };
   // Phase 16 Stage 3: bilingual review + the Phase 13 draft bridge. Applying a proposal writes
   // only the caller's `working_drafts` row (never the shared worktree), and batch check-in reuses
@@ -648,6 +667,15 @@ export function createServer(options: CreateServerOptions = {}) {
       }
     },
   });
+  // Phase 21: the automatic incremental pipeline. One function is shared by the link service, the
+  // review/apply service and the routes, so "should we auto-translate now?" has exactly one answer.
+  const triggerAutoTranslate: AutoTranslateTriggerFn = (input) =>
+    translationQueue.maybeAutoTranslateLink(input.linkId, {
+      user: input.user,
+      triggerSource: input.triggerSource,
+    });
+  translationLinks.attachAutoTrigger(triggerAutoTranslate);
+  translationReview.attachAutoTrigger(triggerAutoTranslate);
   registerLockRoutes(app, phase4);
   registerGitRoutes(app, { ...phase4, merge, registry });
   registerStrictValidationRoutes(app, {

@@ -172,6 +172,10 @@ describe('Phase 8 API responses follow x-dita-locale', () => {
   });
 
   it('localizes the AI not-configured guard', async () => {
+    // The guard under test is "no key configured anywhere": pin the ambient environment so a
+    // shell exporting DEEPSEEK_API_KEY cannot mask it.
+    const ambientKey = process.env['DEEPSEEK_API_KEY'];
+    delete process.env['DEEPSEEK_API_KEY'];
     const app = createApp(createFixture());
     await app.ready();
     try {
@@ -202,6 +206,8 @@ describe('Phase 8 API responses follow x-dita-locale', () => {
       });
       expect(zh.json().error).toContain('AI 未配置 API Key');
     } finally {
+      if (ambientKey === undefined) delete process.env['DEEPSEEK_API_KEY'];
+      else process.env['DEEPSEEK_API_KEY'] = ambientKey;
       await app.close();
     }
   });
