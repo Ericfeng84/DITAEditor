@@ -1,7 +1,7 @@
 ---
 title: Feature tour
-description: Manual workbench and task assignment, dual-mode editing, document outline and reordering, lossless round-trip, CALS tables, keyspaces and conref, DITAVAL projection, map trees, check-out locks, paired translation and bilingual review, DITA-OT publishing, and AI review.
-updated: '2026-11-28'
+description: Manual workbench and task assignment, dual-mode editing, document outline and reordering, workspace search and safe refactoring, lossless round-trip, CALS tables, keyspaces and conref, DITAVAL projection, map trees, check-out locks, paired translation and bilingual review, DITA-OT publishing, and AI review.
+updated: '2026-12-03'
 ---
 
 DITAEditor's features follow one chain: **distribute → edit → semantics → organization → collaboration → translation → publish → AI assistance**. Every link operates on the same standard DITA XML, and both the UI and the docs ship in Chinese and English.
@@ -73,6 +73,20 @@ A `.ditaval` file is parsed into rules and evaluated against profiling attribute
 - A `react-arborist` tree supports `topicref`, `mapref`, `topichead`, `topicgroup`, `keydef` and `<reltable>`.
 - Paths use POSIX semantics for cross-platform consistency.
 - The tree shares a multi-tab workbench with topic editing, so state is not lost.
+
+## Workspace search, Where-Used and safe refactoring
+
+The sidebar search panel is organised into four layers — mode, scope, match and filters — so query language, matching strategy and file filtering never share one crowded row:
+
+- **Mode**: text, regex and XPath are an explicit three-way choice. XPath is read-only and queries XML structure directly; element/attribute searches are covered by expressions such as `//note[@type='warning']`, so the web UI no longer exposes a separate `element-attr` mode (the `@dita/core` and API capability remains).
+- **Scope**: whole workspace, active map or current file, always visible; an option is disabled when there is no active file or root map.
+- **Match**: case-sensitive, whole word and text-only; text-only skips tags and attribute values.
+- **Filters**: file kinds, topic types and a path glob are folded into their own panel; every active condition appears as a removable chip and the filter count stays in sync.
+- **Results**: grouped by file with matching lines, and the result header echoes the query and scope actually executed. Editing the form marks the old results as stale; replace previews reuse the last executed query so a new condition can never replace against old results.
+- **Replace**: `Cmd/Ctrl+Shift+H` opens the replace row, which always previews the full diff before applying; XPath results stay read-only.
+- **Where-Used and safe refactoring**: inspect references to files, elements, keys and image assets; safe rename rewrites maps, `xref`, `conref`/`conkeyref`, `keyref` and relative paths, while delete impact analysis lists affected references and requires confirmation.
+
+Shortcuts: `Cmd/Ctrl+Shift+F` focuses search; `Cmd/Ctrl+Shift+H` focuses replace.
 
 ## Collaboration and versioning
 

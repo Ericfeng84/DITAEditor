@@ -7,6 +7,7 @@ export type FeatureIcon =
   | 'outline'
   | 'keys'
   | 'map'
+  | 'search'
   | 'git'
   | 'publish'
   | 'ai'
@@ -23,7 +24,7 @@ export interface Capability {
   docs: DocSlug;
 }
 
-/** Ten capabilities, each anchored in shipped code and covered by the automated suite. */
+/** Eleven capabilities, each anchored in shipped code and covered by the automated suite. */
 export const CAPABILITIES: readonly Capability[] = [
   {
     id: 'hub',
@@ -168,8 +169,39 @@ export const CAPABILITIES: readonly Capability[] = [
     docs: 'features',
   },
   {
-    id: 'git',
+    id: 'search',
     index: '06',
+    title: { zh: '全库搜索：找得到，也改得安全', en: 'Search the manual — and change it safely' },
+    summary: {
+      zh: '在左栏一次搜遍整本手册：文本、正则或 XPath 三种模式，范围可限定整个工作区、当前 Map 或当前文件；匹配项与文件过滤分开组织，生效条件以 chips 回显。结果按文件分组并跳到命中行；批量替换先看 Diff，旧结果与新条件不一致时会明确提示，不会拿新条件去替换旧结果。',
+      en: 'Search the whole manual from the sidebar in text, regex or XPath mode, scoped to the workspace, active map or current file. Match options and file filters stay separate, active filters appear as removable chips, and results group by file. Batch replace always previews a diff; if the query changed after the results came back, the panel says so instead of replacing with a mismatched condition.',
+    },
+    bullets: {
+      zh: [
+        '文本 / 正则 / XPath 三种模式一眼可见，范围与过滤条件分开',
+        '结果按文件折叠、跳到命中行；筛选条件以可移除 chips 回显',
+        '替换先预览 Diff；结果过期时阻止误替换',
+        'Where-Used 与安全重命名 / 删除影响分析覆盖文件、Key、ID 与复用片段',
+      ],
+      en: [
+        'Text, regex and XPath modes are explicit, with scope and file filters kept separate',
+        'Results fold by file and jump to the matching line; active filters stay visible as chips',
+        'Replace previews a diff, and stale results block a mismatched batch replace',
+        'Where-Used plus safe rename/delete impact analysis covers files, keys, IDs and reused fragments',
+      ],
+    },
+    screenshot: {
+      src: { zh: '/images/workspace-search.webp', en: '/images/en/workspace-search.webp' },
+      alt: {
+        zh: 'DITAEditor 全库搜索：模式、范围、匹配选项与按文件分组的结果',
+        en: 'DITAEditor workspace search with mode, scope, match options and results grouped by file',
+      },
+    },
+    docs: 'features',
+  },
+  {
+    id: 'git',
+    index: '07',
     title: { zh: '改稿不冲突：草稿、对比、合并', en: 'Collaborate without collisions' },
     summary: {
       zh: '每个人未提交的改动都留在自己的草稿区，共享版本始终是干净、可发布的基线；要提交时先自动体检，再并排看差异，确认后才并入。合并前就能看到会不会冲突，真冲突也能逐处解决。',
@@ -195,7 +227,7 @@ export const CAPABILITIES: readonly Capability[] = [
   },
   {
     id: 'publish',
-    index: '07',
+    index: '08',
     title: { zh: '一键发布网页与中文 PDF', en: 'Publish HTML and Chinese PDF in one click' },
     summary: {
       zh: '基于官方 DITA 工具链产出网页与 PDF，内置严格校验；四套成品主题，可换 logo 与品牌色，发布完就是能交付的成品。中文 PDF 所需字体已打包，不用另配 Java。',
@@ -221,7 +253,7 @@ export const CAPABILITIES: readonly Capability[] = [
   },
   {
     id: 'ai',
-    index: '08',
+    index: '09',
     title: { zh: 'AI 改写，改动你说了算', en: 'AI edits, you decide' },
     summary: {
       zh: '让 AI 起草或改写一段内容，它只会给出候选片段；写入前你会看到改了什么、影响哪几行，确认后才落到文档，一次撤销即可全部回退。密钥只保存在服务端。',
@@ -247,7 +279,7 @@ export const CAPABILITIES: readonly Capability[] = [
   },
   {
     id: 'translation',
-    index: '09',
+    index: '10',
     title: { zh: '成对翻译：每种语言都是真手册', en: 'Paired translation: every language is a real manual' },
     summary: {
       zh: '给手册加一种目标语言，系统会成对建好（或绑定）目标手册与 Git 仓库。扫描源文变更后只重译改动过的段落，其余译文原样复用；结果先进入双语审校，逐段对照、术语与行内标签实时检查，确认签入后才推进目标基线。',
@@ -276,7 +308,7 @@ export const CAPABILITIES: readonly Capability[] = [
   },
   {
     id: 'i18n',
-    index: '10',
+    index: '11',
     title: { zh: '中英文界面一键切换', en: 'Switch the whole UI between Chinese and English' },
     summary: {
       zh: '界面、对话框、提示与文档站都提供中英两套，切换即时生效并记住偏好；日期、时长与 PDF 字体也随语言调整。',

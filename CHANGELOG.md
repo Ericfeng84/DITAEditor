@@ -3,6 +3,34 @@
 DITAEditor 的重要变更记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.15.0] — 2026-12-03
+
+**工作区搜索面板信息架构重构（Phase 23）**。搜索从一排 9.5px 开关改为「模式 / 范围 / 匹配 / 筛选」四层：显式文本 / 正则 / XPath 三模式、范围常驻、可读的匹配标签、独立筛选面板与可移除 chips；XPath 示例改为单行选择器。搜索表单与最近一次执行条件上提到 `App`，切换 Map / 目录后不再丢条件；结果头回显实际查询并标记 stale，替换预览锁定实际结果，避免旧结果配新条件误替换。Web 端移除不可达的 `element-attr` 模式入口（核心 / API 能力保留，XPath 覆盖元素属性检索）。
+
+### Added
+
+- **搜索面板四层信息结构（`apps/web/src/components/WorkspaceSearchPanel.tsx`）**：模式改用 `radiogroup` 承载文本 / 正则 / XPath；范围常驻整个工作区 / 当前 Map / 当前文件，无活动文件或根 Map 时禁用并回退；匹配项改为「区分大小写 / 全词 / 仅正文」带图标标签；筛选独立为文件类型 / Topic 类型 / 路径，生效后以可移除 chips 回显。主控件 24px 高、10.5px 字，激活态统一蓝色；300px / 400px 宽度下控件按整层换行，不再出现单个按钮折行。
+- **结果条件回显与 stale 守卫**：结果头显示实际执行的 query / 模式 / 范围；表单与上次执行不一致时提示「查询条件已更改」，禁用替换预览。替换始终使用 `lastExecutedQuery`，批量替换继续经 `SafeRefactorDialog` 展示逐文件 Diff、锁冲突与 XML 良构检查。
+- **表单持久化**：`SearchFormState` 与 `lastExecutedQuery` 上提到 `App.tsx`，切到目录 / Keys 再返回搜索时 query、范围与筛选保持；切换手册 / 分支时清空搜索会话。
+- **XPath 示例单行选择器**：示例从多行 chips 改为下拉选择，避免窄栏多行占用结果空间；XPath 仍为只读查询，元素 / 属性检索由 `//note[@type='warning']` 一类表达式覆盖。
+
+### Changed
+
+- **`apps/web/src/App.tsx`**：新增搜索表单与最近执行 query 状态，按 scope 只传递需要的 `currentFilePath` / `rootMapPath`，避免切换活动文件造成假的 stale。
+- **`apps/web/src/i18n/messages/{zh-CN,en}/search-refactor.ts`**：补齐组标签、chips、stale 与 scope 禁用说明；英文匹配标签压缩为 Case / Word / Text，避免窄栏截断；移除不可达的 `elementFilter.*`、`mode.elementAttr` 与旧模式开关文案。
+- **`docs/design/workbench-ux-architecture.md`**：新增 §4.7 搜索面板四层规范、状态归属与视觉尺寸约定。
+- **`README.md` / `README.en.md` 与官网文档**：功能清单新增全库搜索 / Where-Used / 安全重构；同步版本徽章、下载链接与测试计数（2090 通过 / 1 跳过）。
+
+### Removed
+
+- **Web 端 `element-attr` 模式入口**：删除 `SearchFormState.elementFilter`、`lastTextModeRef` 与相关 i18n 键；`@dita/core` / API 的 `element-attr` 能力保留以兼容既有接口，Web 端统一由 XPath 覆盖。
+
+### Verification
+
+- `pnpm -r build` / `pnpm -r typecheck` / `pnpm -r --workspace-concurrency=1 test` 全绿：2090 项通过（1 项跳过；`@dita/core` 454 / `@dita/web` 1092 / `@dita/api` 442 / `@dita/site` 33 / `@dita/desktop` 69）。
+- `apps/web/test/phase23-search-refactor-ui.test.tsx` 更新为 35 项：显式三模式、XPath 只读、范围上下文、筛选 chips、stale 预览拦截、占位文案与受控表单。
+- 手动检查 300px / 400px：模式、范围、匹配与筛选均单行；XPath 示例单行；筛选 chips 单行可横向滚动；切换目录 / Keys 后查询保持；stale 提示与结果条件回显正常。
+
 ## [1.14.0] — 2026-12-02
 
 **翻译中心与双语审校全面重构（Phase 20–22）+ Map 加载性能**。翻译中心从「极简台账」升级为**校样台**：左侧语言血缘 + 中间 5 列高密度文件台账 + 右侧可折叠**快速阅览 / 变更点洞察**面板，四个 Tab（文件 / 队列 / 术语库 / 设置）统一为主从布局；文件级**变更点提前可见**（`S0 → S1` 句段增量、引发变更的源文提交、QA / AI 审校 / DITA-OT 三段质量信号）而不必先进全屏审校页。双语审校按《工作台交互规范》重写为**视口锁定三栏 + 单行顶栏 + 3-Tab 检查器**，「沉浸对照」改为直接复用主编辑器无标签渲染（真实图片、CALS 合并单元格、`<note>` 分色卡片、conref/keyref 展开后的成稿预览）。同时落地 P0–P4 Map 加载性能优化，并修复新建目标语言手册未继承源 Root Map 的问题。

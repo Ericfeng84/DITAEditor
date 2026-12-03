@@ -1,7 +1,7 @@
 ---
 title: 功能导览
-description: 手册工作台与任务委派、双模编辑、文档大纲与结构重排、无损往返、CALS 表格、键空间与 conref、DITAVAL 投影、DITA Map、Check-out 锁、成对翻译与双语审校、DITA-OT 发布与 AI 审阅。
-updated: '2026-11-28'
+description: 手册工作台与任务委派、双模编辑、文档大纲与结构重排、全库搜索与安全重构、无损往返、CALS 表格、键空间与 conref、DITAVAL 投影、DITA Map、Check-out 锁、成对翻译与双语审校、DITA-OT 发布与 AI 审阅。
+updated: '2026-12-03'
 ---
 
 DITAEditor 的功能围绕一条链路组织：**分发 → 编辑 → 语义 → 编排 → 协作 → 翻译 → 发布 → AI 辅助**。每一环都作用于同一份标准 DITA XML，界面与文档站均提供中英双语。
@@ -73,6 +73,20 @@ DITAEditor 的功能围绕一条链路组织：**分发 → 编辑 → 语义 �
 - `react-arborist` 驱动的树形结构，支持 `topicref`、`mapref`、`topichead`、`topicgroup`、`keydef` 与 `<reltable>`。
 - 路径工具为 POSIX 语义，跨平台一致。
 - 与主题编辑共享多标签工作台，状态不丢失。
+
+## 全库搜索、Where-Used 与安全重构
+
+左侧搜索面板按「模式 / 范围 / 匹配 / 筛选」四层组织，避免把查询语言、匹配策略与文件过滤混在同一排：
+
+- **模式**：文本 / 正则 / XPath 显式三选一。XPath 只读，直接检索 XML 结构；元素属性可用 `//note[@type='warning']` 这类表达式覆盖，Web 端不再单独提供 `element-attr` 模式（`@dita/core` 与 API 能力保留）。
+- **范围**：整个工作区 / 当前 Map / 当前文件常驻可见；缺少当前文件或根 Map 时对应选项禁用。
+- **匹配**：区分大小写 / 全词 / 仅正文；仅正文会跳过标签与属性值。
+- **筛选**：文件类型、Topic 类型与路径匹配独立折叠；生效条件以可移除 chips 回显，筛选计数同步。
+- **结果**：按文件分组并显示命中行，结果头回显实际查询与范围；修改条件后旧结果会标记为过期，替换预览改用上一次实际执行的查询，避免「旧结果 + 新条件」误替换。
+- **替换**：`Cmd/Ctrl+Shift+H` 展开替换行，先预览完整 Diff 再应用；XPath 结果只读。
+- **Where-Used 与安全重构**：文件、元素、Key 与图片资产都可查看引用位置；安全重命名自动重写 Map、`xref`、`conref`/`conkeyref`、`keyref` 与相对路径，删除前列出受影响的引用并要求二次确认。
+
+快捷键：`Cmd/Ctrl+Shift+F` 聚焦搜索，`Cmd/Ctrl+Shift+H` 聚焦替换。
 
 ## 协作与版本
 

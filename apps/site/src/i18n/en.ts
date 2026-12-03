@@ -164,9 +164,9 @@ export const en: typeof zh = {
   },
   features: {
     eyebrow: '03 — Capabilities',
-    title: 'Ten capabilities, one real pipeline',
+    title: 'Eleven capabilities, one real pipeline',
     description:
-      'Start from a day in the life of a manual: hand out tasks, write, restructure, reuse, collaborate on versions, translate into target languages, ship — then add AI and a bilingual UI. All of it happens on the same document.',
+      'Start from a day in the life of a manual: hand out tasks, write, restructure, search the whole manual and refactor safely, reuse, collaborate on versions, translate into target languages, ship — then add AI and a bilingual UI. All of it happens on the same document.',
     readDocs: 'Read the feature tour',
     screenshotLabel: 'Real interface',
   },
