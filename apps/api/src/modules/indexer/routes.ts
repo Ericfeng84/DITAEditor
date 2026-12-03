@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import type { WhereUsedTarget } from '@dita/core';
 import { handleWorkspaceError } from '../files/routes.js';
 import { sendMaybeGzipJson } from '../compressed-json.js';
 import type { WorkspaceSemanticIndexer } from './semantic-indexer.js';
@@ -16,6 +17,35 @@ const resolveDocumentSchema = z.object({
    */
   autoRootMap: z.boolean().optional(),
   xml: z.string().optional(),
+  branch: z.string().optional(),
+});
+
+const whereUsedQuerySchema = z
+  .object({
+    kind: z.enum(['file', 'element', 'key', 'asset']),
+    filePath: z.string().min(1).optional(),
+    topicId: z.string().min(1).optional(),
+    elementId: z.string().min(1).optional(),
+    key: z.string().min(1).optional(),
+    keyscope: z.string().optional(),
+    rootMap: z.string().optional(),
+    branch: z.string().optional(),
+    includeIndirect: z.enum(['true', 'false', '1', '0']).optional(),
+  })
+  .superRefine((value, ctx) => {
+    if ((value.kind === 'file' || value.kind === 'asset') && !value.filePath) {
+      ctx.addIssue({ code: 'custom', message: 'filePath is required for kind=file|asset' });
+    }
+    if (value.kind === 'element' && (!value.filePath || !value.topicId)) {
+      ctx.addIssue({ code: 'custom', message: 'filePath and topicId are required for kind=element' });
+    }
+    if (value.kind === 'key' && !value.key) {
+      ctx.addIssue({ code: 'custom', message: 'key is required for kind=key' });
+    }
+  });
+
+const workspaceHealthQuerySchema = z.object({
+  rootMap: z.string().optional(),
   branch: z.string().optional(),
 });
 
@@ -105,6 +135,68 @@ export function registerSemanticIndexerRoutes(
         userIdFor(req),
       );
       return { topics };
+    } catch (err) {
+      return handleWorkspaceError(err, req, reply);
+    }
+  });
+
+  /**
+   * Phase 23 Where-Used (read-only). Reads the caller's `User Overlay`, so another author's
+   * uncommitted drafts are invisible, and never creates a branch/worktree or touches `workDir`.
+   */
+  app.get('/api/semantics/where-used', async (req, reply) => {
+    const parsed = whereUsedQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.message });
+    }
+    const data = parsed.data;
+    const target: WhereUsedTarget =
+      data.kind === 'key'
+        ? {
+            kind: 'key',
+            key: data.key as string,
+            ...(data.keyscope ? { keyscope: data.keyscope } : {}),
+          }
+        : data.kind === 'element'
+          ? {
+              kind: 'element',
+              filePath: data.filePath as string,
+              topicId: data.topicId as string,
+              ...(data.elementId ? { elementId: data.elementId } : {}),
+            }
+          : { kind: data.kind, filePath: data.filePath as string };
+    try {
+      const result = await (await indexerFor(req)).queryWhereUsed({
+        target,
+        rootMapPath: data.rootMap ?? null,
+        ...(data.includeIndirect === undefined
+          ? {}
+          : { includeIndirect: data.includeIndirect === 'true' || data.includeIndirect === '1' }),
+        ...(data.branch ? { branch: data.branch } : {}),
+        userId: userIdFor(req),
+      });
+      // Where-Used can list hundreds of edges on reused snippets; gzip when offered.
+      sendMaybeGzipJson(reply, result);
+      return reply;
+    } catch (err) {
+      return handleWorkspaceError(err, req, reply);
+    }
+  });
+
+  /** Phase 23 workspace health report (read-only, caller's `User Overlay`). */
+  app.get('/api/semantics/health', async (req, reply) => {
+    const parsed = workspaceHealthQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.message });
+    }
+    try {
+      const report = await (await indexerFor(req)).getWorkspaceHealth({
+        rootMapPath: parsed.data.rootMap ?? null,
+        ...(parsed.data.branch ? { branch: parsed.data.branch } : {}),
+        userId: userIdFor(req),
+      });
+      sendMaybeGzipJson(reply, report);
+      return reply;
     } catch (err) {
       return handleWorkspaceError(err, req, reply);
     }

@@ -17,6 +17,7 @@ import { enIngest } from './en/ingest.js';
 import { enDesktop } from './en/desktop.js';
 import { enHelp } from './en/help.js';
 import { enTranslation } from './en/translation.js';
+import { enSearchRefactor } from './en/search-refactor.js';
 
 export const en: Record<MessageKey, string> = {
   ...enCommon,
@@ -31,4 +32,5 @@ export const en: Record<MessageKey, string> = {
   ...enDesktop,
   ...enHelp,
   ...enTranslation,
+  ...enSearchRefactor,
 };

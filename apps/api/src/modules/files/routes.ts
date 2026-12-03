@@ -5,6 +5,8 @@ import type { WorkspaceSemanticIndexer } from '../indexer/semantic-indexer.js';
 import type { IdentityService } from '../identity/identity-service.js';
 import type { GitManager } from '../git/git-manager.js';
 import type { DraftService } from '../locks/draft-service.js';
+import type { RefactorService } from '../refactor/refactor-service.js';
+import type { Phase23Scope } from '../overlay-scope.js';
 import type { LockService } from '../locks/lock-service.js';
 import { HttpError, httpError, isHttpError, localizeErrorMessage } from '../errors.js';
 import { resolveRequestLocale } from '../../i18n/locale.js';
@@ -85,6 +87,13 @@ const forgetWorkspaceSchema = z.object({
 const renameSchema = z.object({
   fromPath: z.string().min(1),
   toPath: z.string().min(1),
+  /**
+   * Phase 23: rewrite every `@href`/`@conref` that points at the moved file. Only honoured in
+   * draft-overlay mode with a wired `RefactorService`; otherwise the rename stays path-only.
+   */
+  updateReferences: z.boolean().optional(),
+  /** Root map used to resolve key-based indirect references during the refactor. */
+  rootMapPath: z.string().nullable().optional(),
 });
 
 export function handleWorkspaceError(err: unknown, req: FastifyRequest, reply: FastifyReply) {
@@ -126,6 +135,8 @@ export interface WorkspaceRouteSecurity {
   drafts?: DraftService;
   /** Phase 13: resolves the base commit stamped on a draft (`HEAD` of the clean worktree). */
   git?: GitManager;
+  /** Phase 23: structural refactors (rename-with-reference-update) over the caller's overlay. */
+  refactor?: RefactorService;
 }
 
 export function registerWorkspaceFileRoutes(
@@ -184,6 +195,23 @@ export function registerWorkspaceFileRoutes(
     const scope = await currentScope(req);
     if (!scope) return null;
     return { projectId: scope.projectId, branch: scope.branch, userId: scope.user.id };
+  };
+
+  /** Phase 23: full overlay scope (workspace + semantic index) for search/refactor services. */
+  const phase23ScopeFor = async (req: FastifyRequest): Promise<Phase23Scope | null> => {
+    const scope = await currentScope(req);
+    if (!scope) return null;
+    const semanticIndexer = scope.session?.indexer ?? indexer;
+    if (!semanticIndexer) return null;
+    return {
+      user: scope.user,
+      projectId: scope.projectId,
+      branch: scope.branch,
+      workDir: scope.workDir,
+      projectRootDir: scope.projectRootDir,
+      workspace: scope.session?.workspace ?? workspace,
+      indexer: semanticIndexer,
+    };
   };
 
   /** Phase 13: the clean `HEAD` a draft was based on (never advances until check-in). */
@@ -497,6 +525,30 @@ export function registerWorkspaceFileRoutes(
         const targetInfo = await fileExistsInOverlay(ws, drafts, overlay, safeTo);
         if (targetInfo.exists) {
           throw new WorkspaceConflictError(`Destination already exists: ${safeTo}`);
+        }
+
+        // Phase 23: rename + reference rewrite in one atomic draft transaction.
+        if (parsed.data.updateReferences === true && security?.refactor) {
+          const refactorScope = await phase23ScopeFor(req);
+          if (refactorScope) {
+            security.identity.requireRole(refactorScope.user, ['admin', 'writer']);
+            const refactorResult = await security.refactor.apply(refactorScope, {
+              request: {
+                kind: 'rename-file',
+                fromPath: safeFrom,
+                toPath: safeTo,
+                rootMapPath: parsed.data.rootMapPath ?? null,
+              },
+            });
+            return {
+              fromPath: safeFrom,
+              toPath: safeTo,
+              isDraft: true,
+              appliedPaths: refactorResult.appliedPaths,
+              autoLockedPaths: refactorResult.autoLockedPaths,
+              referenceUpdates: Math.max(refactorResult.appliedPaths.length - 1, 0),
+            };
+          }
         }
 
         const scope = await currentScope(req);

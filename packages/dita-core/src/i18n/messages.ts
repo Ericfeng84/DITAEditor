@@ -86,6 +86,21 @@ export const coreMessagesZh = {
   'ai.structureInvalid': '回拼后的文档结构不合法。',
   'ai.none': '(无)',
 
+  // Workspace search & refactoring (Phase 23)
+  'search.emptyQuery': '检索表达式不能为空',
+  'search.invalidRegex': '无效的正则表达式：{message}',
+  'search.invalidXpath': '无效的 XPath 表达式：{message}',
+  'search.invalidGlob': '无效的路径通配符：{message}',
+  'search.zeroLengthMatch': '正则表达式匹配到零长度结果，已跳过该匹配',
+  'search.xpathReadOnly': 'XPath 检索结果只读，不能批量替换',
+  'refactor.invalidKeyName': '无效的 Key 名称："{name}"',
+  'refactor.invalidElementId': '无效的 XML ID："{name}"（必须是合法的 NCName）',
+  'refactor.duplicateElementId': 'ID 已存在："{name}"',
+  'refactor.missingTarget': '未找到重构目标："{name}"',
+  'refactor.targetExists': '目标路径已存在：{path}',
+  'refactor.pathEscapesRoot': '目标路径越过工作区根目录：{path}',
+  'refactor.malformedResult': '重构生成的 XML 不良构：{path}',
+
   // AI constraint prompt
   'ai.prompt.role': '你是严格遵循 OASIS DITA 1.3 的结构化 XML 编写助手。只输出 XML 片段本身：不要 Markdown 代码围栏，不要解释文字。',
   'ai.prompt.rootTag': '当前文档根元素：<{rootTag}>。',
@@ -193,6 +208,21 @@ export const coreMessagesEn: Record<CoreMessageKey, string> = {
   'ai.prompt.quoteAttributes': '3) Use double quotes for attribute values and escape &, <, > correctly; ',
   'ai.prompt.noProlog': '4) Do not output an XML declaration or DOCTYPE (the system maintains them); ',
   'ai.prompt.wellFormed': '5) The output must be well-formed XML and must not be wrapped in <dita_patch> or similar wrapper elements.',
+
+  // Workspace search & refactoring (Phase 23)
+  'search.emptyQuery': 'The search expression must not be empty',
+  'search.invalidRegex': 'Invalid regular expression: {message}',
+  'search.invalidXpath': 'Invalid XPath expression: {message}',
+  'search.invalidGlob': 'Invalid path glob: {message}',
+  'search.zeroLengthMatch': 'The regular expression produced a zero-length match; that match was skipped',
+  'search.xpathReadOnly': 'XPath results are read-only and cannot be replaced in bulk',
+  'refactor.invalidKeyName': 'Invalid key name: "{name}"',
+  'refactor.invalidElementId': 'Invalid XML id: "{name}" (must be a valid NCName)',
+  'refactor.duplicateElementId': 'Id already exists: "{name}"',
+  'refactor.missingTarget': 'Refactor target not found: "{name}"',
+  'refactor.targetExists': 'Target path already exists: {path}',
+  'refactor.pathEscapesRoot': 'Target path escapes the workspace root: {path}',
+  'refactor.malformedResult': 'The refactor produced malformed XML: {path}',
 };
 
 const CATALOGUES: Record<UiLocale, Record<CoreMessageKey, string>> = {

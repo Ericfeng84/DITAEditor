@@ -145,6 +145,119 @@ import {
 import { DelegateTopicDialog } from './workbench/DelegateTopicDialog';
 import { UnsavedChangesDialog } from './workbench/UnsavedChangesDialog';
 import { buildSessionLanguageEditions } from './workbench/manual-language-families.js';
+import { WorkspaceSearchPanel } from './components/WorkspaceSearchPanel.js';
+import { WhereUsedDrawer } from './components/WhereUsedDrawer.js';
+import { SafeRefactorDialog, type DirtyTabRef } from './components/SafeRefactorDialog.js';
+import { DeleteImpactDialog } from './components/DeleteImpactDialog.js';
+import {
+  applyMemoryRefactor,
+  applyRefactor,
+  applyWorkspaceReplace,
+  createMemoryWorkspaceIndex,
+  fetchWhereUsed,
+  fetchWorkspaceHealth,
+  lockConflictsOf,
+  previewRefactor,
+  previewWorkspaceReplace,
+  queryWorkspaceSearch,
+  runMemoryHealth,
+  runMemoryRefactorPreview,
+  runMemoryReplacePreview,
+  runMemorySearch,
+  runMemoryWhereUsed,
+  searchRefactorErrorMessage,
+  whereUsedTargetFor,
+  type MemoryFileWrite,
+  type RefactorPreviewResult,
+  type ReplaceApplyFileInput,
+  type ReplacePreviewResponse,
+} from './services/search-refactor-api.js';
+import {
+  makeRefactorPathRemapper,
+  refactorExpectedHashes,
+  refactorReloadPaths,
+  whereUsedSafeRenameRequest,
+} from './services/refactor-sync.js';
+import type {
+  KeyDefinition,
+  RefactorRequest,
+  WhereUsedResult,
+  WhereUsedTarget,
+  WorkspaceHealthReport,
+  WorkspaceSearchMatch,
+  WorkspaceSearchQuery,
+  WorkspaceSearchResult,
+} from '@dita/core';
+
+/** Phase 23 · Where-Used drawer view state (one drawer, many targets). */
+interface WhereUsedViewState {
+  open: boolean;
+  label: string;
+  target: WhereUsedTarget | null;
+  result: WhereUsedResult | null;
+  loading: boolean;
+  error: string | null;
+}
+
+const EMPTY_WHERE_USED_VIEW: WhereUsedViewState = {
+  open: false,
+  label: '',
+  target: null,
+  result: null,
+  loading: false,
+  error: null,
+};
+
+/** Phase 23 · one dialog, two modes: safe refactor preview or batch search replace. */
+type SafeRefactorState =
+  | {
+      mode: 'refactor';
+      kind: RefactorRequest['kind'];
+      label: string;
+      value: string;
+      request: RefactorRequest;
+      preview: RefactorPreviewResult | null;
+      previewing: boolean;
+      previewError: string | null;
+      applying: boolean;
+      applyError: string | null;
+    }
+  | {
+      mode: 'batch-replace';
+      label: string;
+      query: WorkspaceSearchQuery;
+      replacement: string;
+      preview: ReplacePreviewResponse | null;
+      previewing: boolean;
+      previewError: string | null;
+      applying: boolean;
+      applyError: string | null;
+    };
+
+/** Phase 23 · delete guard: file deletions and key deletions share one impact dialog. */
+interface DeleteImpactState {
+  open: boolean;
+  label: string;
+  action: 'delete-file' | 'delete-key';
+  filePath: string;
+  keyDef: KeyDefinition | null;
+  total: number;
+  references: WhereUsedResult['references'];
+  loading: boolean;
+  error: string | null;
+}
+
+/** Re-target a refactor request when the author edits the new path/key/id field. */
+function withRefactorValue(request: RefactorRequest, value: string): RefactorRequest {
+  switch (request.kind) {
+    case 'rename-file':
+      return { ...request, toPath: value };
+    case 'rename-key':
+      return { ...request, newKey: value };
+    case 'rename-id':
+      return { ...request, newId: value };
+  }
+}
 
 export interface AppProps {
   /** Phase 10: the manual this session is bound to (identical to the scope header value). */
@@ -462,6 +575,655 @@ export function App({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [leftSidebarOpen, setLeftSidebarOpen]);
+
+  // ---------------------------------------------------------------------------
+  // Phase 23 · global search, Where-Used, safe refactor & batch replace
+  // ---------------------------------------------------------------------------
+  const [searchIntent, setSearchIntent] = useState<{ focus: number; replace: boolean }>({
+    focus: 0,
+    replace: false,
+  });
+  /**
+   * Phase 23: search and the care report are tools *of the Map panel* — this is the map panel's
+   * tool view, so the sidebar keeps its four content tabs.
+   */
+  const [mapToolView, setMapToolView] = useState<'search' | 'health' | null>(null);
+  const [searchResult, setSearchResult] = useState<WorkspaceSearchResult | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [health, setHealth] = useState<WorkspaceHealthReport | null>(null);
+  const [healthLoading, setHealthLoading] = useState(false);
+  const [healthError, setHealthError] = useState<string | null>(null);
+  const [whereUsedView, setWhereUsedView] = useState<WhereUsedViewState>(EMPTY_WHERE_USED_VIEW);
+  const [safeRefactor, setSafeRefactor] = useState<SafeRefactorState | null>(null);
+  const [deleteImpact, setDeleteImpact] = useState<DeleteImpactState | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [savingDirtyTabs, setSavingDirtyTabs] = useState(false);
+
+  const canWriteWorkspace =
+    workspaceMode === 'memory' || currentUser?.role === 'writer' || currentUser?.role === 'admin';
+
+  /** Fresh semantic index over the offline demo workspace (memory mode only). */
+  const memorySearchIndex = useCallback(
+    () => createMemoryWorkspaceIndex(useEditorStore.getState().memoryFiles),
+    [],
+  );
+
+  const runWorkspaceSearch = useCallback(
+    async (query: WorkspaceSearchQuery) => {
+      setSearching(true);
+      setSearchError(null);
+      try {
+        const result =
+          useEditorStore.getState().workspaceMode === 'memory'
+            ? runMemorySearch(memorySearchIndex(), query)
+            : await queryWorkspaceSearch(query);
+        setSearchResult(result);
+      } catch (err) {
+        setSearchResult(null);
+        setSearchError(searchRefactorErrorMessage(err, t('sr.status.searchFailed')));
+      } finally {
+        setSearching(false);
+      }
+    },
+    [memorySearchIndex, t],
+  );
+
+  const requestWorkspaceHealth = useCallback(async () => {
+    setHealthLoading(true);
+    setHealthError(null);
+    try {
+      const report =
+        useEditorStore.getState().workspaceMode === 'memory'
+          ? runMemoryHealth(
+              memorySearchIndex(),
+              useEditorStore.getState().activeRootMapPath ?? null,
+              Object.keys(useEditorStore.getState().memoryAssets),
+            )
+          : await fetchWorkspaceHealth(useEditorStore.getState().activeRootMapPath ?? null);
+      setHealth(report);
+    } catch (err) {
+      setHealthError(searchRefactorErrorMessage(err, t('sr.health.error', { message: '' })));
+    } finally {
+      setHealthLoading(false);
+    }
+  }, [memorySearchIndex, t]);
+
+  const loadWhereUsed = useCallback(
+    async (target: WhereUsedTarget, label: string) => {
+      setWhereUsedView({ open: true, label, target, result: null, loading: true, error: null });
+      try {
+        const result =
+          useEditorStore.getState().workspaceMode === 'memory'
+            ? runMemoryWhereUsed(
+                memorySearchIndex(),
+                target,
+                useEditorStore.getState().activeRootMapPath ?? null,
+                { includeIndirect: true },
+              )
+            : await fetchWhereUsed(target, {
+                rootMapPath: useEditorStore.getState().activeRootMapPath ?? null,
+                includeIndirect: true,
+              });
+        setWhereUsedView((prev) =>
+          prev.open && prev.target === target ? { ...prev, result, loading: false } : prev,
+        );
+      } catch (err) {
+        setWhereUsedView((prev) =>
+          prev.open && prev.target === target
+            ? {
+                ...prev,
+                loading: false,
+                error: searchRefactorErrorMessage(err, t('sr.status.whereUsedFailed')),
+              }
+            : prev,
+        );
+      }
+    },
+    [memorySearchIndex, t],
+  );
+
+  const openFileWhereUsed = useCallback(
+    (filePath: string) => void loadWhereUsed({ kind: 'file', filePath }, filePath),
+    [loadWhereUsed],
+  );
+
+  const openAssetWhereUsed = useCallback(
+    (filePath: string) => void loadWhereUsed({ kind: 'asset', filePath }, filePath),
+    [loadWhereUsed],
+  );
+
+  const openKeyWhereUsed = useCallback(
+    (def: KeyDefinition) =>
+      void loadWhereUsed(
+        { kind: 'key', key: def.key, ...(def.keyscope ? { keyscope: def.keyscope } : {}) },
+        `${def.qualifiedKey ?? def.key}`,
+      ),
+    [loadWhereUsed],
+  );
+
+  const openElementWhereUsed = useCallback(
+    (target: { filePath: string; topicId: string; elementId: string }) =>
+      void loadWhereUsed(
+        {
+          kind: 'element',
+          filePath: target.filePath,
+          topicId: target.topicId,
+          elementId: target.elementId,
+        },
+        `${target.filePath}#${target.elementId}`,
+      ),
+    [loadWhereUsed],
+  );
+
+  const runRefactorPreview = useCallback(
+    async (request: RefactorRequest) => {
+      setSafeRefactor((prev) =>
+        prev && prev.mode === 'refactor'
+          ? { ...prev, request, previewing: true, previewError: null }
+          : prev,
+      );
+      try {
+        const preview =
+          useEditorStore.getState().workspaceMode === 'memory'
+            ? runMemoryRefactorPreview(memorySearchIndex(), request)
+            : await previewRefactor(request);
+        setSafeRefactor((prev) =>
+          prev && prev.mode === 'refactor' ? { ...prev, request, preview, previewing: false } : prev,
+        );
+      } catch (err) {
+        setSafeRefactor((prev) =>
+          prev && prev.mode === 'refactor'
+            ? {
+                ...prev,
+                request,
+                preview: null,
+                previewing: false,
+                previewError: searchRefactorErrorMessage(err, t('sr.status.previewFailed')),
+              }
+            : prev,
+        );
+      }
+    },
+    [memorySearchIndex, t],
+  );
+
+  const openSafeRefactor = useCallback(
+    (request: RefactorRequest, label: string) => {
+      const value =
+        request.kind === 'rename-file'
+          ? request.toPath
+          : request.kind === 'rename-key'
+            ? request.newKey
+            : request.newId;
+      setSafeRefactor({
+        mode: 'refactor',
+        kind: request.kind,
+        label,
+        value,
+        request,
+        preview: null,
+        // No preview until the author edits the target and asks for one: previewing the unchanged
+        // path would only ever report "Source and target paths are identical".
+        previewing: false,
+        previewError: null,
+        applying: false,
+        applyError: null,
+      });
+    },
+    [],
+  );
+
+  const openFileSafeRename = useCallback(
+    (filePath: string) => {
+      const rootMapPath = useEditorStore.getState().activeRootMapPath ?? null;
+      openSafeRefactor(
+        { kind: 'rename-file', fromPath: filePath, toPath: filePath, rootMapPath },
+        filePath,
+      );
+    },
+    [openSafeRefactor],
+  );
+
+  const openKeySafeRename = useCallback(
+    (def: KeyDefinition) => {
+      const rootMapPath = useEditorStore.getState().activeRootMapPath ?? null;
+      openSafeRefactor(
+        {
+          kind: 'rename-key',
+          oldKey: def.key,
+          newKey: def.key,
+          ...(def.keyscope ? { keyscope: def.keyscope } : {}),
+          rootMapPath,
+        },
+        def.qualifiedKey ?? def.key,
+      );
+    },
+    [openSafeRefactor],
+  );
+
+  const openIdSafeRename = useCallback(
+    (id: string) => {
+      const store = useEditorStore.getState();
+      const filePath = store.activeTabPath;
+      if (!filePath) return;
+      const rootTopicId =
+        store.topicIndices.find((entry) => entry.filePath === filePath)?.rootTopicId ?? null;
+      const isTopicRoot = rootTopicId === id;
+      openSafeRefactor(
+        {
+          kind: 'rename-id',
+          filePath,
+          oldId: id,
+          newId: id,
+          targetKind: isTopicRoot ? 'topic' : 'element',
+          ...(isTopicRoot ? {} : { topicId: rootTopicId ?? id }),
+          rootMapPath: store.activeRootMapPath ?? null,
+        },
+        `${filePath}#${id}`,
+      );
+    },
+    [openSafeRefactor],
+  );
+
+  /** Jump from any reference row (search match, Where-Used edge, health entry) to its source. */
+  const jumpToSearchMatch = useCallback(
+    (match: WorkspaceSearchMatch) => {
+      void jumpToSemanticLocation(match.filePath, { line: match.line });
+    },
+    [jumpToSemanticLocation],
+  );
+
+  /**
+   * Phase 23 post-mutation sync. Renames change paths, so tabs, buffers and the root map pointer are
+   * remapped *before* reloading contents; everything else is a plain content refresh.
+   */
+  const syncAfterBatchMutation = useCallback(
+    async (input: {
+      appliedPaths: string[];
+      renamed?: { fromPath: string; toPath: string; isBinary: boolean } | undefined;
+      writes?: MemoryFileWrite[] | undefined;
+    }) => {
+      const store = useEditorStore.getState();
+      const renamed = input.renamed;
+      const renamePath = makeRefactorPathRemapper(renamed);
+
+      // Path-level remap is shared by both modes so an open tab never points at a dead path.
+      useEditorStore.setState((s) => {
+        const buffers: typeof s.mapBuffers = {};
+        for (const [path, buffer] of Object.entries(s.mapBuffers)) {
+          buffers[renamePath(path)] = path === renamePath(path) ? buffer : { ...buffer };
+        }
+        return {
+          openTabs: s.openTabs.map((tab) =>
+            tab.path === renamePath(tab.path)
+              ? tab
+              : {
+                  ...tab,
+                  path: renamePath(tab.path),
+                  fileName: renamePath(tab.path).split('/').pop() ?? tab.fileName,
+                },
+          ),
+          mapBuffers: buffers,
+          activeTabPath:
+            s.activeTabPath && s.activeTabPath !== renamePath(s.activeTabPath)
+              ? renamePath(s.activeTabPath)
+              : s.activeTabPath,
+          activeRootMapPath:
+            s.activeRootMapPath && s.activeRootMapPath !== renamePath(s.activeRootMapPath)
+              ? renamePath(s.activeRootMapPath)
+              : s.activeRootMapPath,
+        };
+      });
+
+      if (store.workspaceMode === 'memory') {
+        const writes = input.writes ?? [];
+        const files = { ...useEditorStore.getState().memoryFiles };
+        for (const write of writes) files[write.filePath] = write.content;
+        if (renamed) {
+          delete files[renamed.fromPath];
+          if (!writes.some((write) => write.filePath === renamed.toPath) && store.memoryFiles[renamed.fromPath]) {
+            files[renamed.toPath] = store.memoryFiles[renamed.fromPath] as string;
+          }
+        }
+        useEditorStore.setState((s) => ({
+          memoryFiles: files,
+          openTabs: s.openTabs.map((tab) => {
+            const content = files[tab.path];
+            if (content === undefined || content === tab.xml) return tab;
+            return {
+              ...tab,
+              xml: content,
+              baselineXml: content,
+              visualReloadToken: tab.visualReloadToken + 1,
+            };
+          }),
+        }));
+        await useEditorStore.getState().refreshSemantics();
+        await useEditorStore.getState().refreshDiagnostics();
+        return;
+      }
+
+      if (renamed) await store.refreshWorkspaceTree().catch(() => undefined);
+      // `openTabs`/`mapBuffers` were already remapped above, so a stale `renamed.fromPath` would
+      // 404 and the renamed file (whose relative `<image>`/`<xref>` hrefs were just rewritten)
+      // would never be reloaded. See `refactorReloadPaths`.
+      const reloadPaths = refactorReloadPaths(input);
+      await useEditorStore.getState().reloadFilesFromDisk(reloadPaths).catch(() => undefined);
+      await useEditorStore.getState().refreshWorkspaceTree().catch(() => undefined);
+      await useEditorStore.getState().refreshSemantics().catch(() => undefined);
+      await useEditorStore.getState().refreshDiagnostics().catch(() => undefined);
+      void refreshAllGit();
+    },
+    [refreshAllGit],
+  );
+
+  const handleApplyRefactor = useCallback(async () => {
+    const state = safeRefactor;
+    if (!state || state.mode !== 'refactor' || !state.preview) return;
+    setSafeRefactor({ ...state, applying: true, applyError: null });
+    try {
+      if (useEditorStore.getState().workspaceMode === 'memory') {
+        const result = applyMemoryRefactor(memorySearchIndex(), state.request);
+        if (!result.canApply) {
+          setSafeRefactor({
+            ...state,
+            applying: false,
+            applyError: result.warnings[0] ?? t('sr.status.applyFailed'),
+          });
+          return;
+        }
+        await syncAfterBatchMutation({
+          appliedPaths: result.appliedPaths,
+          ...(result.renamed ? { renamed: result.renamed } : {}),
+          writes: result.writes,
+        });
+      } else {
+        // Binary files never carry a text `baseHash`; see `refactorExpectedHashes`.
+        const expectedHashes = refactorExpectedHashes(state.preview.affectedFiles);
+        const result = await applyRefactor({ ...state.request, expectedHashes });
+        await syncAfterBatchMutation({
+          appliedPaths: result.appliedPaths,
+          ...(result.renamed ? { renamed: result.renamed } : {}),
+        });
+      }
+      setSafeRefactor(null);
+      setWhereUsedView((prev) => ({ ...prev, open: false }));
+      announce(t('sr.status.applied', { count: state.preview.affectedFiles.length }));
+    } catch (err) {
+      const conflicts = lockConflictsOf(err);
+      setSafeRefactor((prev) =>
+        prev && prev.mode === 'refactor'
+          ? {
+              ...prev,
+              applying: false,
+              applyError: searchRefactorErrorMessage(err, t('sr.status.applyFailed')),
+              ...(conflicts.length > 0 && prev.preview
+                ? { preview: { ...prev.preview, lockConflicts: conflicts, canApply: false } }
+                : {}),
+            }
+          : prev,
+      );
+    }
+  }, [announce, memorySearchIndex, safeRefactor, syncAfterBatchMutation, t]);
+
+  const handlePreviewReplace = useCallback(
+    async (query: WorkspaceSearchQuery, replacement: string) => {
+      setSafeRefactor({
+        mode: 'batch-replace',
+        label: query.query,
+        query,
+        replacement,
+        preview: null,
+        previewing: true,
+        previewError: null,
+        applying: false,
+        applyError: null,
+      });
+      try {
+        const preview =
+          useEditorStore.getState().workspaceMode === 'memory'
+            ? runMemoryReplacePreview(memorySearchIndex(), query, replacement)
+            : await previewWorkspaceReplace(query, replacement);
+        setSafeRefactor((prev) =>
+          prev && prev.mode === 'batch-replace' ? { ...prev, preview, previewing: false } : prev,
+        );
+      } catch (err) {
+        setSafeRefactor((prev) =>
+          prev && prev.mode === 'batch-replace'
+            ? {
+                ...prev,
+                previewing: false,
+                preview: null,
+                previewError: searchRefactorErrorMessage(err, t('sr.status.previewFailed')),
+              }
+            : prev,
+        );
+      }
+    },
+    [memorySearchIndex, t],
+  );
+
+  const handleApplyReplace = useCallback(
+    async (files: ReplaceApplyFileInput[], options: { skipLockedByOthers: boolean }) => {
+      const state = safeRefactor;
+      if (!state || state.mode !== 'batch-replace') return;
+      setSafeRefactor({ ...state, applying: true, applyError: null });
+      try {
+        if (useEditorStore.getState().workspaceMode === 'memory') {
+          await syncAfterBatchMutation({
+            appliedPaths: files.map((file) => file.filePath),
+            writes: files.map((file) => ({ filePath: file.filePath, content: file.afterXml })),
+          });
+        } else {
+          const result = await applyWorkspaceReplace({
+            files,
+            skipLockedByOthers: options.skipLockedByOthers,
+            rootMapPath: useEditorStore.getState().activeRootMapPath ?? null,
+          });
+          await syncAfterBatchMutation({ appliedPaths: result.appliedPaths });
+        }
+        setSafeRefactor(null);
+        announce(t('sr.status.applied', { count: files.length }));
+      } catch (err) {
+        const conflicts = lockConflictsOf(err);
+        setSafeRefactor((prev) =>
+          prev && prev.mode === 'batch-replace'
+            ? {
+                ...prev,
+                applying: false,
+                applyError: searchRefactorErrorMessage(err, t('sr.status.applyFailed')),
+                ...(conflicts.length > 0 && prev.preview
+                  ? {
+                      preview: {
+                        ...prev.preview,
+                        lockConflicts: conflicts,
+                        canApply: false,
+                      },
+                    }
+                  : {}),
+              }
+            : prev,
+        );
+      }
+    },
+    [announce, safeRefactor, syncAfterBatchMutation, t],
+  );
+
+  /** Where-Used → Safe Rename. The drawer hands back the target and the dialog takes over. */
+  const handleSafeRenameFromWhereUsed = useCallback(
+    (target: WhereUsedTarget) => {
+      const rootMapPath = useEditorStore.getState().activeRootMapPath ?? null;
+      const { request, label } = whereUsedSafeRenameRequest(target, rootMapPath);
+      openSafeRefactor(request, label);
+    },
+    [openSafeRefactor],
+  );
+
+  /**
+   * Phase 23 delete guard. The Where-Used check runs *before* anything is shown: an unreferenced
+   * target keeps the pre-Phase-23 one-click delete (no modal at all), and only a target that is
+   * still referenced opens the impact dialog. A failed check also opens the dialog, so the author
+   * can still inspect the error and choose Cancel or Delete anyway.
+   */
+  const requestDeleteFile = useCallback(
+    async (filePath: string) => {
+      const rootMapPath = useEditorStore.getState().activeRootMapPath ?? null;
+      let result: WhereUsedResult | null = null;
+      let error: string | null = null;
+      try {
+        result =
+          useEditorStore.getState().workspaceMode === 'memory'
+            ? runMemoryWhereUsed(
+                memorySearchIndex(),
+                { kind: 'file', filePath },
+                rootMapPath,
+                { includeIndirect: true },
+              )
+            : await fetchWhereUsed(
+                { kind: 'file', filePath },
+                { rootMapPath, includeIndirect: true },
+              );
+      } catch (err) {
+        error = searchRefactorErrorMessage(err, t('sr.status.whereUsedFailed'));
+      }
+      if (result && result.totalCount === 0) {
+        await deleteWorkspaceFile(filePath);
+        return;
+      }
+      setDeleteImpact({
+        open: true,
+        label: filePath,
+        action: 'delete-file',
+        filePath,
+        keyDef: null,
+        total: result?.totalCount ?? 0,
+        references: result?.references ?? [],
+        loading: false,
+        error,
+      });
+    },
+    [deleteWorkspaceFile, memorySearchIndex, t],
+  );
+
+  const requestDeleteKey = useCallback(
+    async (def: KeyDefinition) => {
+      const rootMapPath = useEditorStore.getState().activeRootMapPath ?? null;
+      const label = def.qualifiedKey ?? def.key;
+      let result: WhereUsedResult | null = null;
+      let error: string | null = null;
+      try {
+        result =
+          useEditorStore.getState().workspaceMode === 'memory'
+            ? runMemoryWhereUsed(
+                memorySearchIndex(),
+                { kind: 'key', key: def.key, ...(def.keyscope ? { keyscope: def.keyscope } : {}) },
+                rootMapPath,
+                { includeIndirect: true },
+              )
+            : await fetchWhereUsed(
+                { kind: 'key', key: def.key, ...(def.keyscope ? { keyscope: def.keyscope } : {}) },
+                { rootMapPath, includeIndirect: true },
+              );
+      } catch (err) {
+        error = searchRefactorErrorMessage(err, t('sr.status.whereUsedFailed'));
+      }
+      if (result && result.totalCount === 0) {
+        await deleteMapKey(def);
+        return;
+      }
+      setDeleteImpact({
+        open: true,
+        label,
+        action: 'delete-key',
+        filePath: def.sourceMapPath,
+        keyDef: def,
+        total: result?.totalCount ?? 0,
+        references: result?.references ?? [],
+        loading: false,
+        error,
+      });
+    },
+    [deleteMapKey, memorySearchIndex, t],
+  );
+
+  const confirmDeleteImpact = useCallback(async () => {
+    const state = deleteImpact;
+    if (!state) return;
+    setDeleteBusy(true);
+    try {
+      if (state.action === 'delete-file') await deleteWorkspaceFile(state.filePath);
+      else if (state.keyDef) await deleteMapKey(state.keyDef);
+      setDeleteImpact(null);
+    } catch (err) {
+      setDeleteImpact((prev) =>
+        prev
+          ? { ...prev, error: searchRefactorErrorMessage(err, t('sr.status.deleteFailed')) }
+          : prev,
+      );
+    } finally {
+      setDeleteBusy(false);
+    }
+  }, [deleteImpact, deleteMapKey, deleteWorkspaceFile, t]);
+
+  /** Phase 23 shortcuts: Cmd/Ctrl+Shift+F opens Search, Cmd/Ctrl+Shift+H opens Replace. */
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (!(ev.metaKey || ev.ctrlKey) || !ev.shiftKey || ev.altKey) return;
+      const key = ev.key.toLowerCase();
+      if (key !== 'f' && key !== 'h') return;
+      ev.preventDefault();
+      setLeftSidebarOpen(true);
+      setLeftSidebarTab('map');
+      setMapToolView('search');
+      setSearchIntent((prev) => ({ focus: prev.focus + 1, replace: key === 'h' || prev.replace }));
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [setLeftSidebarOpen, setLeftSidebarTab]);
+
+  /** Open tabs (and map buffers) that the current preview would overwrite while still dirty. */
+  const safeRefactorDirtyTabs = useMemo<DirtyTabRef[]>(() => {
+    if (!safeRefactor) return [];
+    const affected = new Set<string>();
+    if (safeRefactor.mode === 'refactor') {
+      for (const file of safeRefactor.preview?.affectedFiles ?? []) {
+        affected.add(file.filePath);
+        if (file.newFilePath) affected.add(file.newFilePath);
+      }
+    } else {
+      for (const file of safeRefactor.preview?.files ?? []) affected.add(file.filePath);
+    }
+    const dirty: DirtyTabRef[] = [];
+    for (const tab of openTabs) {
+      if (affected.has(tab.path) && tab.xml !== tab.baselineXml) {
+        dirty.push({ path: tab.path, fileName: tab.fileName });
+      }
+    }
+    for (const [path, buffer] of Object.entries(mapBuffers)) {
+      if (affected.has(path) && buffer.xml !== buffer.baselineXml) {
+        dirty.push({ path, fileName: path.split('/').pop() ?? path });
+      }
+    }
+    return dirty;
+  }, [safeRefactor, openTabs, mapBuffers]);
+
+  const handleSaveDirtyTabsForRefactor = useCallback(async () => {
+    setSavingDirtyTabs(true);
+    try {
+      const failed = await useEditorStore.getState().saveAllDirtyFiles({
+        refresh: true,
+        ensureLocks: true,
+      });
+      if (failed.length > 0) return;
+      if (safeRefactor?.mode === 'refactor') void runRefactorPreview(safeRefactor.request);
+      else if (safeRefactor?.mode === 'batch-replace') {
+        void handlePreviewReplace(safeRefactor.query, safeRefactor.replacement);
+      }
+    } finally {
+      setSavingDirtyTabs(false);
+    }
+  }, [handlePreviewReplace, runRefactorPreview, safeRefactor]);
 
   const activeTab = useMemo(
     () => selectActiveTab({ openTabs, activeTabPath }),
@@ -1987,6 +2749,10 @@ export function App({
                     }
                     onDeleteNode={deleteMapTreeNode}
                     onCreateMissingTarget={handleCreateMissingTarget}
+                    onShowWhereUsed={(filePath) => openFileWhereUsed(filePath)}
+                    onSafeRenameFile={
+                      canWriteWorkspace ? (filePath) => openFileSafeRename(filePath) : undefined
+                    }
                     onUndoMap={undoMap}
                     onRedoMap={redoMap}
                     onOpenPublish={() => setPublishOpen(true)}
@@ -2005,6 +2771,36 @@ export function App({
                       : {})}
                     viewMode={mapPanelView}
                     onChangeViewMode={setMapPanelView}
+                    activeToolView={mapToolView}
+                    onChangeToolView={setMapToolView}
+                    toolPanelSlot={
+                      <WorkspaceSearchPanel
+                        canWrite={canWriteWorkspace}
+                        activeView={mapToolView ?? 'search'}
+                        hideViewTabs
+                        initialReplaceOpen={searchIntent.replace}
+                        focusToken={searchIntent.focus}
+                        currentFilePath={activeTabPath ?? null}
+                        rootMapPath={activeRootMapPath ?? null}
+                        result={searchResult}
+                        resultError={searchError}
+                        searching={searching}
+                        health={health}
+                        healthError={healthError}
+                        healthLoading={healthLoading}
+                        onSearch={(query) => void runWorkspaceSearch(query)}
+                        onOpenMatch={(match) => jumpToSearchMatch(match)}
+                        onRequestHealth={() => void requestWorkspaceHealth()}
+                        onPreviewReplace={(query, replacement) =>
+                          void handlePreviewReplace(query, replacement)
+                        }
+                        onShowTargetReferences={(summary) => {
+                          const target = whereUsedTargetFor(summary);
+                          if (target) void loadWhereUsed(target, summary.label);
+                        }}
+                        onOpenHealthFile={(filePath) => void openFileTab(filePath)}
+                      />
+                    }
                     keyCount={keyCount}
                     keyspaceSlot={
                       <KeyspacePanel
@@ -2034,7 +2830,11 @@ export function App({
                           );
                           setInspectorOpen(true);
                         }}
-                        onDeleteKey={(def) => deleteMapKey(def)}
+                        onRequestDeleteKey={(def) => void requestDeleteKey(def)}
+                        onShowWhereUsed={(def) => openKeyWhereUsed(def)}
+                        onSafeRenameKey={
+                          canWriteWorkspace ? (def) => openKeySafeRename(def) : undefined
+                        }
                         onOpenNewKey={() =>
                           openNewKey({
                             mapPath: activeRootMapPath ?? '',
@@ -2065,7 +2865,11 @@ export function App({
                     {...(canIngestDocument ? { onImportFromDocument: () => handleOpenIngest(null) } : {})}
                     onCreateFolder={(dir) => void createWorkspaceFolder(dir)}
                     onRenameFile={(from, to) => void renameWorkspaceFile(from, to)}
-                    onDeleteFile={(path) => void deleteWorkspaceFile(path)}
+                    onDeleteFile={(path) => void requestDeleteFile(path)}
+                    onShowWhereUsed={(path) => openFileWhereUsed(path)}
+                    onSafeRenameFile={
+                      canWriteWorkspace ? (path) => openFileSafeRename(path) : undefined
+                    }
                     assignmentBadges={assignmentBadges}
                     {...(workspaceMode === 'api'
                       ? { locks, currentUserId: currentUser?.id ?? null }
@@ -2591,6 +3395,20 @@ export function App({
                                 );
                                 setInspectorOpen(true);
                               },
+                              onShowIdWhereUsed: (id) => {
+                                if (!activeTab) return;
+                                const rootTopicId =
+                                  topicIndices.find((e) => e.filePath === activeTab.path)?.rootTopicId ??
+                                  id;
+                                void openElementWhereUsed({
+                                  filePath: activeTab.path,
+                                  topicId: rootTopicId,
+                                  elementId: id,
+                                });
+                              },
+                              onSafeRenameId: canWriteWorkspace
+                                ? (id) => openIdSafeRename(id)
+                                : undefined,
                             }}
                             reuse={{
                               activeDocPath: activeTab?.path ?? null,
@@ -2603,6 +3421,7 @@ export function App({
                               onConfirm: handleConfirmConref,
                               onConfirmed: () => setInspectorTab('attributes'),
                               onCreateSnippet: handleOpenCreateSnippet,
+                              onShowElementWhereUsed: (target) => openElementWhereUsed(target),
                               onDropAtPoint: (clientX, clientY, payload) =>
                                 visualRef.current?.insertReuseAtPoint(clientX, clientY, payload) ??
                                 false,
@@ -2931,6 +3750,98 @@ export function App({
           void delegate({ topicPath: delegateTarget.path, assigneeId, note, dueDate });
           setDelegateTarget(null);
         }}
+      />
+
+      <WhereUsedDrawer
+        open={whereUsedView.open}
+        targetLabel={whereUsedView.label}
+        target={whereUsedView.target}
+        result={whereUsedView.result}
+        loading={whereUsedView.loading}
+        error={whereUsedView.error}
+        canRename={canWriteWorkspace}
+        onClose={() => setWhereUsedView((prev) => ({ ...prev, open: false }))}
+        onJump={(edge) => void jumpToSemanticLocation(edge.sourceFilePath, { line: edge.line })}
+        onSafeRename={(target) => handleSafeRenameFromWhereUsed(target)}
+      />
+
+      <SafeRefactorDialog
+        open={safeRefactor !== null}
+        mode={safeRefactor?.mode ?? 'refactor'}
+        {...(safeRefactor && safeRefactor.mode === 'refactor'
+          ? {
+              kind: safeRefactor.kind,
+              value: safeRefactor.value,
+            }
+          : {})}
+        preview={safeRefactor && safeRefactor.mode === 'refactor' ? safeRefactor.preview : null}
+        replacePreview={
+          safeRefactor && safeRefactor.mode === 'batch-replace' ? safeRefactor.preview : null
+        }
+        previewing={safeRefactor?.previewing ?? false}
+        previewError={safeRefactor?.previewError ?? null}
+        applying={safeRefactor?.applying ?? false}
+        applyError={safeRefactor?.applyError ?? null}
+        canWrite={canWriteWorkspace}
+        dirtyTabs={safeRefactorDirtyTabs}
+        savingDirtyTabs={savingDirtyTabs}
+        onSaveDirtyTabs={() => void handleSaveDirtyTabsForRefactor()}
+        onChangeValue={(value) =>
+          setSafeRefactor((prev) =>
+            prev && prev.mode === 'refactor'
+              ? {
+                  ...prev,
+                  value,
+                  request: withRefactorValue(prev.request, value),
+                  // The diff on screen belongs to the previous value.
+                  preview: null,
+                  previewError: null,
+                  previewing: false,
+                }
+              : prev,
+          )
+        }
+        onRefreshPreview={() => {
+          if (safeRefactor?.mode === 'refactor') void runRefactorPreview(safeRefactor.request);
+          else if (safeRefactor?.mode === 'batch-replace')
+            void handlePreviewReplace(safeRefactor.query, safeRefactor.replacement);
+        }}
+        onApplyRefactor={() => void handleApplyRefactor()}
+        onApplyReplace={(files, options) => void handleApplyReplace(files, options)}
+        onClose={() => setSafeRefactor(null)}
+        onJumpToFile={(filePath) => void openFileTab(filePath)}
+      />
+
+      <DeleteImpactDialog
+        open={deleteImpact !== null}
+        targetLabel={deleteImpact?.label ?? ''}
+        references={deleteImpact?.references ?? []}
+        totalCount={deleteImpact?.total ?? 0}
+        loading={deleteImpact?.loading ?? false}
+        error={deleteImpact?.error ?? null}
+        deleting={deleteBusy}
+        onConfirm={() => void confirmDeleteImpact()}
+        onCancel={() => setDeleteImpact(null)}
+        onViewAll={() => {
+          if (!deleteImpact) return;
+          const target: WhereUsedTarget =
+            deleteImpact.action === 'delete-file'
+              ? { kind: 'file', filePath: deleteImpact.filePath }
+              : deleteImpact.keyDef
+                ? {
+                    kind: 'key',
+                    key: deleteImpact.keyDef.key,
+                    ...(deleteImpact.keyDef.keyscope
+                      ? { keyscope: deleteImpact.keyDef.keyscope }
+                      : {}),
+                  }
+                : { kind: 'file', filePath: deleteImpact.filePath };
+          setDeleteImpact(null);
+          void loadWhereUsed(target, deleteImpact.label);
+        }}
+        onJumpToReference={(edge) =>
+          void jumpToSemanticLocation(edge.sourceFilePath, { line: edge.line })
+        }
       />
 
       <UnsavedChangesDialog

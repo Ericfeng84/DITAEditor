@@ -183,6 +183,9 @@ export const versionAuditLogs = sqliteTable(
         'restore',
         'revert',
         'publish',
+        // Phase 23: workspace-wide search replacement and structural refactors.
+        'batch_replace',
+        'refactor',
       ],
     }).notNull(),
     targetPath: text('target_path'),

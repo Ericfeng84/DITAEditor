@@ -1,5 +1,6 @@
 import type { RefObject } from 'react';
 import type { Command, EditorState } from 'prosemirror-state';
+import type { Node as PMNode } from 'prosemirror-model';
 import { undo, redo } from 'prosemirror-history';
 import type { EditorView } from 'prosemirror-view';
 import { xmlToPmDoc, getPmNodeTagName, type RawAttrs } from '@dita/core';
@@ -22,6 +23,7 @@ import {
   type ReuseAttrName,
 } from './commands';
 import { DITA_DECORATIONS_KEY } from './decorations';
+import { closeVisualFind, openVisualFind } from './find-plugin.js';
 import type { ConrefDragPayload } from './conref-drag.js';
 import { findLegalAncestorDepthForBlock, isInlineTagAllowedAtSelection } from './selection-info';
 import {
@@ -88,6 +90,19 @@ export interface VisualEditorHandle {
   moveNode: (nodePos: number, direction: 'up' | 'down') => void;
   /** Select + scroll a node into view (document outline click), with a short highlight flash. */
   locateNode: (nodePos: number) => void;
+  /**
+   * Open the in-document find bar (`Mod-f` / `Mod-h`). `replace` also reveals the replace row and
+   * `query` pre-fills the field (the visual editor pre-fills the current single-line selection).
+   */
+  openFind: (options?: { replace?: boolean; query?: string }) => void;
+  /** Close the find bar and hand the keyboard back to the document. */
+  closeFind: () => void;
+  /**
+   * Select + scroll the element addressed by `elementPath` (indices of *element* children starting
+   * at the document root, so `[0, 1]` is the second element child of the topic). Returns false when
+   * the path no longer resolves — the Search / Where-Used jump contract of Phase 23 Stage 3B.
+   */
+  locateByElementPath: (elementPath: number[]) => boolean;
   /** Move a node from the document outline. Returns false when DITA 1.3 forbids the drop. */
   moveOutlineNode: (
     sourcePos: number,
@@ -139,6 +154,33 @@ function announce(
   deps.onAnnounceRef.current?.(translate(getCurrentLocale(), key, vars));
 }
 
+/** Resolve an element-index path (from the document root) to a ProseMirror position. */
+function resolveElementPath(doc: PMNode, elementPath: number[]): number | null {
+  if (elementPath.length === 0) return null;
+  let basePos = -1;
+  let node: PMNode = doc;
+  for (const wanted of elementPath) {
+    if (!Number.isInteger(wanted) || wanted < 0) return null;
+    let elementIndex = 0;
+    let offset = 0;
+    let found = false;
+    for (let index = 0; index < node.childCount; index += 1) {
+      const child = node.child(index);
+      if (elementIndex === wanted) {
+        basePos += 1 + offset;
+        node = child;
+        found = true;
+        break;
+      }
+      // Text nodes (block-level whitespace wrappers) are not addressable DITA elements.
+      if (!child.isText) elementIndex += 1;
+      offset += child.nodeSize;
+    }
+    if (!found) return null;
+  }
+  return basePos;
+}
+
 /** Build the imperative handle exposed through `ref` by `<VisualEditor>`. */
 export function createVisualEditorHandle(deps: VisualEditorHandleDeps): VisualEditorHandle {
   const { viewRef, pinnedPosRef, slashPosRef, emitSnapshot } = deps;
@@ -152,6 +194,28 @@ export function createVisualEditorHandle(deps: VisualEditorHandleDeps): VisualEd
       if (announceKey) announce(deps, announceKey, vars);
     }
     return ok;
+  };
+
+  /** Select a node, pin the inspector breadcrumb and flash-scroll it (`locateNode` contract). */
+  const selectAndFlash = (nodePos: number) => {
+    const view = viewRef.current;
+    if (!view) return;
+    pinnedPosRef.current = nodePos;
+    selectNodeAtPos(nodePos)(view.state, (tr) => {
+      tr.setMeta('keepPinnedCrumb', true);
+      tr.setMeta(DITA_DECORATIONS_KEY, { activeNodePos: nodePos });
+      view.dispatch(tr);
+    });
+    view.focus();
+    emitSnapshot(view.state);
+
+    const dom = view.nodeDOM(nodePos);
+    if (!(dom instanceof HTMLElement)) return;
+    dom.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    dom.classList.add('dita-outline-locate-flash');
+    window.setTimeout(() => {
+      dom.classList.remove('dita-outline-locate-flash');
+    }, 900);
   };
 
   return {
@@ -302,23 +366,26 @@ export function createVisualEditorHandle(deps: VisualEditorHandleDeps): VisualEd
       const view = viewRef.current;
       if (!view) return;
       if (!view.state.doc.nodeAt(nodePos)) return;
-
-      pinnedPosRef.current = nodePos;
-      selectNodeAtPos(nodePos)(view.state, (tr) => {
-        tr.setMeta('keepPinnedCrumb', true);
-        tr.setMeta(DITA_DECORATIONS_KEY, { activeNodePos: nodePos });
-        view.dispatch(tr);
-      });
+      selectAndFlash(nodePos);
+    },
+    openFind(options = {}) {
+      const view = viewRef.current;
+      if (!view) return;
+      openVisualFind(view, options);
+    },
+    closeFind() {
+      const view = viewRef.current;
+      if (!view) return;
+      closeVisualFind(view);
       view.focus();
-      emitSnapshot(view.state);
-
-      const dom = view.nodeDOM(nodePos);
-      if (!(dom instanceof HTMLElement)) return;
-      dom.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      dom.classList.add('dita-outline-locate-flash');
-      window.setTimeout(() => {
-        dom.classList.remove('dita-outline-locate-flash');
-      }, 900);
+    },
+    locateByElementPath(elementPath) {
+      const view = viewRef.current;
+      if (!view) return false;
+      const nodePos = resolveElementPath(view.state.doc, elementPath);
+      if (nodePos === null || !view.state.doc.nodeAt(nodePos)) return false;
+      selectAndFlash(nodePos);
+      return true;
     },
     moveOutlineNode(sourcePos, targetPos, placement) {
       const view = viewRef.current;

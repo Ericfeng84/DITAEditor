@@ -10,6 +10,7 @@ import {
   Lock,
   LockKeyhole,
   LockOpen,
+  ShieldCheck,
   SlidersHorizontal,
   Trash2,
   Undo2,
@@ -40,6 +41,10 @@ export interface MapNodeContextMenuProps {
   onInsertStructure: (node: CompositeMapTreeNode, tagName: string) => void;
   onInspectNode: (node: CompositeMapTreeNode) => void;
   onRemoveNode: (node: CompositeMapTreeNode) => void;
+  /** Phase 23: Where-Used for the node's resolved local file (omitted for read-only hosts). */
+  onShowWhereUsed?: (filePath: string) => void;
+  /** Phase 23: safe file rename with preview + reference updates (admin/writer only). */
+  onSafeRenameFile?: (filePath: string) => void;
   /**
    * Phase 17 — a `mapref` is a file of its own, so a sub-map can be checked out / checked in from
    * the tree without first making it the root map. Omitted (offline demo, read-only hosts) leaves
@@ -77,6 +82,8 @@ export function MapNodeContextMenu({
   onInsertStructure,
   onInspectNode,
   onRemoveNode,
+  onShowWhereUsed,
+  onSafeRenameFile,
   locks,
   currentUserId = null,
   currentUserRole = null,
@@ -336,6 +343,35 @@ export function MapNodeContextMenu({
             <Code2 className="dita-ctx-icon text-sky-600" aria-hidden="true" />
             <span>{t('mapMenu.locate')}</span>
           </button>
+          {onShowWhereUsed || onSafeRenameFile ? (
+            <>
+              <hr />
+              {onShowWhereUsed ? (
+                <button
+                  type="button"
+                  disabled={!node?.resolvedTargetPath}
+                  data-testid="map-menu-where-used"
+                  onPointerMove={handlePointerMoveItem}
+                  onClick={(ev) => runAction(ev, submapTarget(onShowWhereUsed))}
+                >
+                  <Link2 className="dita-ctx-icon text-indigo-600" aria-hidden="true" />
+                  <span>{t('sr.mapMenu.viewReferences')}</span>
+                </button>
+              ) : null}
+              {onSafeRenameFile ? (
+                <button
+                  type="button"
+                  disabled={!node?.resolvedTargetPath}
+                  data-testid="map-menu-safe-rename"
+                  onPointerMove={handlePointerMoveItem}
+                  onClick={(ev) => runAction(ev, submapTarget(onSafeRenameFile))}
+                >
+                  <ShieldCheck className="dita-ctx-icon text-emerald-600" aria-hidden="true" />
+                  <span>{t('sr.mapMenu.safeRename')}</span>
+                </button>
+              ) : null}
+            </>
+          ) : null}
 
           <hr />
 

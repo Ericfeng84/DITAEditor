@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Filter } from 'lucide-react';
+import { Filter, Search } from 'lucide-react';
 import type { ParsedDitaval } from '@dita/core';
 import { useI18n } from '../../i18n/index.js';
 import type { DitavalTopicSummary } from './ditaval-summary';
@@ -28,6 +28,10 @@ export interface VisualEditorSubHeaderProps {
    * bar always stays exactly one row tall.
    */
   toolbarSlot?: ReactNode;
+  /** In-document find bar visibility (the button reads as pressed while it is open). */
+  findOpen?: boolean;
+  /** Toggles the in-document find & replace bar for the open topic. */
+  onToggleFind?: () => void;
 }
 
 /**
@@ -47,6 +51,8 @@ export function VisualEditorSubHeader({
   contextSlot,
   merged = false,
   toolbarSlot,
+  findOpen = false,
+  onToggleFind,
 }: VisualEditorSubHeaderProps) {
   const { t } = useI18n();
 
@@ -69,6 +75,29 @@ export function VisualEditorSubHeader({
         }
       >
         {tagModeSlot}
+        {/* In-document find sits with the display options, on the left of the row: it acts on the
+            open document (like the tag disclosure), not on the topic's lock/save state, so it must
+            be found where an author starts reading the chrome instead of among the far-right
+            actions. The label is always visible — an icon-only button this far from the actions
+            read as a third-party affordance in user testing. */}
+        {onToggleFind ? (
+          <button
+            type="button"
+            data-testid="visual-find-toggle"
+            aria-label={t('visualFind.openFind')}
+            aria-pressed={findOpen}
+            title={t('visualFind.openFind')}
+            onClick={onToggleFind}
+            className={`inline-flex h-6 shrink-0 items-center gap-1 rounded border px-1.5 text-[11px] font-medium transition-colors ${
+              findOpen
+                ? 'border-amber-400 bg-amber-100 text-amber-900'
+                : 'border-slate-300 bg-white text-slate-700 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-800'
+            }`}
+          >
+            <Search className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{t('visualFind.buttonLabel')}</span>
+          </button>
+        ) : null}
       </div>
 
       {merged ? (

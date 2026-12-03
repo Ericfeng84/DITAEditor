@@ -29,6 +29,11 @@ import { registerGitRoutes } from './modules/git/routes.js';
 import { IdentityService } from './modules/identity/identity-service.js';
 import { registerIdentityRoutes } from './modules/identity/routes.js';
 import { registerSemanticIndexerRoutes } from './modules/indexer/routes.js';
+import { registerSearchRoutes } from './modules/search/routes.js';
+import { SearchService } from './modules/search/search-service.js';
+import { registerRefactorRoutes } from './modules/refactor/routes.js';
+import { RefactorService } from './modules/refactor/refactor-service.js';
+import { createScopeResolver } from './modules/overlay-scope.js';
 import { WorkspaceSemanticIndexer } from './modules/indexer/semantic-indexer.js';
 import { DraftService } from './modules/locks/draft-service.js';
 import { LockService } from './modules/locks/lock-service.js';
@@ -528,6 +533,12 @@ export function createServer(options: CreateServerOptions = {}) {
     });
     registerAssignmentRoutes(scope, { assignments, identity, context });
   });
+  // Phase 23: workspace search + structural refactors operate on the caller's draft overlay.
+  // They never write to the shared branch worktree, so `workDir` stays clean at HEAD.
+  const searchService = new SearchService({ db: database.db, drafts, locks, audit, git });
+  const refactorService = new RefactorService({ db: database.db, drafts, locks, audit, git });
+  const phase23ScopeFor = createScopeResolver({ workspace, indexer, identity, locks, context });
+
   registerWorkspaceFileRoutes(app, workspace, indexer, {
     identity,
     locks,
@@ -535,9 +546,12 @@ export function createServer(options: CreateServerOptions = {}) {
     registry,
     drafts,
     git,
+    refactor: refactorService,
   });
   registerAssetRoutes(app, workspace, identity, context, { drafts, locks, git });
   registerSemanticIndexerRoutes(app, indexer, context, identity);
+  registerSearchRoutes(app, searchService, phase23ScopeFor);
+  registerRefactorRoutes(app, refactorService, phase23ScopeFor);
   const phase4 = {
     workspace,
     git,

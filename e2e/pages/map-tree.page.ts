@@ -7,7 +7,7 @@
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
-export type SidebarTab = 'Files' | 'Map Tree' | 'Git' | 'Assignments';
+export type SidebarTab = 'Files' | 'Map' | 'Git' | 'Tasks';
 export type DitavalMode = 'Show All' | 'Dim' | 'Hide';
 
 export class SidebarPage {
@@ -45,8 +45,8 @@ export class MapTreePage extends SidebarPage {
   }
 
   async open(): Promise<void> {
-    await this.openTab('Map Tree');
-    await expect(this.lockBar.or(this.page.getByRole('tab', { name: 'Structure' })).first()).toBeVisible();
+    await this.openTab('Map');
+    await expect(this.lockBar.or(this.treeTab).first()).toBeVisible();
   }
 
   /** `data-lock-state` on the map check-out bar: viewer | unlocked | owned | locked-by-other. */
@@ -71,13 +71,51 @@ export class MapTreePage extends SidebarPage {
   get viewTabs(): Locator {
     return this.page.getByRole('tablist', { name: 'Switch the Map panel view' });
   }
+  /**
+   * Search and the care report are tools of the Map panel (Phase 23 revision), so they are opened
+   * from inside it instead of through a dedicated sidebar tab.
+   */
+  get toolSearchButton(): Locator {
+    return this.page.getByTestId('map-tool-search');
+  }
+
+  get toolHealthButton(): Locator {
+    return this.page.getByTestId('map-tool-health');
+  }
+
+  get toolView(): Locator {
+    return this.page.getByTestId('map-tool-view');
+  }
+
+  /** Tree and Keys sit in the same segmented row as the Search / Health tools. */
+  get treeTab(): Locator {
+    return this.page.getByTestId('map-tab-tree');
+  }
+
+  get keysTab(): Locator {
+    return this.page.getByTestId('map-tab-keys');
+  }
+
+  async openToolView(view: 'search' | 'health'): Promise<void> {
+    await expect(this.panel.or(this.toolSearchButton).first()).toBeVisible();
+    await (view === 'search' ? this.toolSearchButton : this.toolHealthButton).click();
+    await expect(this.toolView).toHaveAttribute('data-tool', view);
+  }
+
+  /** Returning to the map is the Tree segment of the same switch row, not a separate back button. */
+  async backToMapView(): Promise<void> {
+    await this.treeTab.click();
+    await expect(this.toolView).toHaveCount(0);
+    await expect(this.treeTab).toHaveAttribute('aria-selected', 'true');
+    await expect(this.toolSearchButton).toBeVisible();
+  }
 
   async openKeysView(): Promise<void> {
-    await this.viewTabs.getByRole('tab', { name: /^Keys/ }).click();
+    await this.keysTab.click();
   }
 
   async openStructureView(): Promise<void> {
-    await this.viewTabs.getByRole('tab', { name: 'Structure' }).click();
+    await this.treeTab.click();
   }
 
   /** Tree rows carry `data-map-row` / `data-map-tag` / `data-map-path`; text is the navtitle. */

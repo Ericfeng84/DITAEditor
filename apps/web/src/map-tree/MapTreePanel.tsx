@@ -39,6 +39,9 @@ import { RootMapSwitcher } from './RootMapSwitcher';
 import { ToolbarMenu } from './ToolbarMenu';
 import { createMapTreeNodeRenderer } from './MapTreeNodeRenderer';
 
+/** Phase 23: workspace tools hosted *inside* the Map panel instead of their own sidebar tab. */
+export type MapToolView = 'search' | 'health';
+
 export interface MapTreePanelProps {
   rootMapPath: string | null;
   mapBuffers: Record<string, MapBufferState>;
@@ -85,6 +88,10 @@ export interface MapTreePanelProps {
   onDeleteNode: (mapPath: string, elementPath: number[]) => void;
   /** Creates the topic a dangling `topicref` points at, keeping the node and its `href` intact. */
   onCreateMissingTarget: (node: CompositeMapTreeNode) => void;
+  /** Phase 23: Where-Used for a node's local file (omitted for read-only hosts). */
+  onShowWhereUsed?: (filePath: string) => void;
+  /** Phase 23: safe file rename with preview + reference updates (admin/writer only). */
+  onSafeRenameFile?: (filePath: string) => void;
   onUndoMap: (mapPath: string) => void;
   onRedoMap: (mapPath: string) => void;
   /** Kept optional for backward compatibility — publishing now lives in the WorkbenchHeader. */
@@ -110,6 +117,15 @@ export interface MapTreePanelProps {
   onCancelMapCheckout?: (mapPath: string) => void;
   onReleaseMapLock?: (mapPath: string) => void;
   onForceUnlockMap?: (mapPath: string) => void;
+  /**
+   * Phase 23: workspace search / health are *features of the Map panel*, not extra sidebar tabs.
+   * When the host supplies `onChangeToolView`, the panel grows a compact tool row and swaps the
+   * whole map surface for the hosted tool panel while `activeToolView` is set.
+   */
+  activeToolView?: MapToolView | null;
+  onChangeToolView?: (view: MapToolView | null) => void;
+  /** The search / health panel, filling the body while a tool view is active. */
+  toolPanelSlot?: ReactNode;
 }
 
 function useContainerDimensions(ref: React.RefObject<HTMLDivElement | null>) {
@@ -411,6 +427,8 @@ export function MapTreePanel({
   onInsertStructure,
   onDeleteNode,
   onCreateMissingTarget,
+  onShowWhereUsed,
+  onSafeRenameFile,
   onUndoMap,
   onRedoMap,
   viewMode,
@@ -426,6 +444,9 @@ export function MapTreePanel({
   onCancelMapCheckout,
   onReleaseMapLock,
   onForceUnlockMap,
+  activeToolView = null,
+  onChangeToolView,
+  toolPanelSlot,
 }: MapTreePanelProps) {
   const { t } = useI18n();
   const treeHostRef = useRef<HTMLDivElement | null>(null);
@@ -545,12 +566,113 @@ export function MapTreePanel({
     [activeDitaval, ditavalDisplayMode, onOpenTopicOrMap, onOpenCreateAndMount, getMountParentForNode],
   );
 
+  /**
+   * Phase 23 tool affordances. Workspace search and the on-demand care report are tools *of the map*
+   * (they answer “where is this topic referenced?”), so they are peers of Structure / Keys in one
+   * segmented switch: a single pinned 1-row strip, no second toolbar row and no separate tool header.
+   */
+  const toolWired = Boolean(onChangeToolView);
+  const switchTabClass = (active: boolean) =>
+    `min-w-0 flex-1 truncate rounded px-1 py-0.5 text-[10.5px] font-medium transition-colors ${
+      active ? 'bg-white text-blue-800 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+    }`;
+
+  /**
+   * The one switch row shared by every Map-panel state. `includeKeys` is false for the empty-map
+   * branch, which has no keyspace yet but must still offer both workspace tools.
+   */
+  const renderViewSwitch = (options: { includeKeys: boolean }) => (
+    <div className="shrink-0 border-b border-slate-100 px-2.5 py-1.5">
+      <div
+        role="tablist"
+        aria-label={t('mapPanel.switchAria')}
+        className="flex items-center gap-0.5 rounded-md border border-slate-200 bg-slate-100/90 p-0.5"
+      >
+        <button
+          type="button"
+          role="tab"
+          data-testid="map-tab-tree"
+          aria-selected={!activeToolView && viewMode === 'tree'}
+          title={t('mapPanel.tree')}
+          onClick={() => {
+            // Leaving a tool view and picking the tree are one gesture: the map comes back first.
+            onChangeToolView?.(null);
+            onChangeViewMode('tree');
+          }}
+          className={switchTabClass(!activeToolView && viewMode === 'tree')}
+        >
+          {toolWired ? t('mapPanel.treeCompact') : t('mapPanel.tree')}
+        </button>
+        {options.includeKeys ? (
+          <button
+            type="button"
+            role="tab"
+            data-testid="map-tab-keys"
+            aria-selected={!activeToolView && viewMode === 'keys'}
+            onClick={() => {
+              onChangeToolView?.(null);
+              onChangeViewMode('keys');
+            }}
+            className={switchTabClass(!activeToolView && viewMode === 'keys')}
+          >
+            {t('mapPanel.keys', { count: keyCount })}
+          </button>
+        ) : null}
+        {onChangeToolView ? (
+          <>
+            <button
+              type="button"
+              role="tab"
+              data-testid="map-tool-search"
+              aria-selected={activeToolView === 'search'}
+              title={t('sr.mapTool.searchTitle')}
+              onClick={() => onChangeToolView('search')}
+              className={switchTabClass(activeToolView === 'search')}
+            >
+              {t('sr.mapTool.search')}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              data-testid="map-tool-health"
+              aria-selected={activeToolView === 'health'}
+              title={t('sr.mapTool.healthTitle')}
+              onClick={() => onChangeToolView('health')}
+              className={switchTabClass(activeToolView === 'health')}
+            >
+              {t('sr.mapTool.healthCompact')}
+            </button>
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+
+  /**
+   * A tool view fills the surface below the switch row (it must still open when no root map is set
+   * yet, because workspace search is not scoped to a single map).
+   */
+  const toolSurface = activeToolView ? (
+    <div
+      className="min-h-0 flex-1 overflow-hidden"
+      data-testid="map-tool-view"
+      data-tool={activeToolView}
+    >
+      {toolPanelSlot}
+    </div>
+  ) : null;
+
   if (!rootMapPath) {
     return (
-      <div className="flex h-full flex-col items-center justify-center p-6 text-center text-xs text-slate-400">
-        <Network className="mb-2 h-7 w-7 text-slate-300" aria-hidden="true" />
-        <p>{t('mapTree.noMaps')}</p>
-        <p className="mt-1 text-[11px]">{t('mapTree.noMapsHint')}</p>
+      <div className="flex h-full flex-col bg-white">
+        {toolWired ? renderViewSwitch({ includeKeys: false }) : null}
+        {toolSurface ?? (
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center p-6 text-center text-xs text-slate-400">
+            <Network className="mb-2 h-7 w-7 text-slate-300" aria-hidden="true" />
+            <p>{t('mapTree.noMaps')}</p>
+            <p className="mt-1 text-[11px]">{t('mapTree.noMapsHint')}</p>
+          </div>
+        )}
       </div>
     );
   }
@@ -615,45 +737,13 @@ export function MapTreePanel({
         ) : null}
       </div>
 
-      {/* 2. Structure / Keyspace switch — Keys live with the map that defines them */}
-      <div className="border-b border-slate-100 px-2.5 py-1.5">
-        <div
-          role="tablist"
-          aria-label={t('mapPanel.switchAria')}
-          className="flex items-center rounded-md border border-slate-200 bg-slate-100/90 p-0.5"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === 'tree'}
-            onClick={() => onChangeViewMode('tree')}
-            className={`flex-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium transition-colors ${
-              viewMode === 'tree'
-                ? 'bg-white text-blue-800 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            {t('mapPanel.tree')}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === 'keys'}
-            onClick={() => onChangeViewMode('keys')}
-            className={`flex-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium transition-colors ${
-              viewMode === 'keys'
-                ? 'bg-white text-blue-800 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            {t('mapPanel.keys', { count: keyCount })}
-          </button>
-        </div>
-      </div>
+      {/* 2. One pinned segmented switch: Structure / Keyspace (/ workspace tools) — Keys live
+              with the map that defines them, and the tools are peers of the map views. */}
+      {renderViewSwitch({ includeKeys: true })}
 
       {/* 3. Action strip is tree-mode only: the Keys view is driven by the keyspace panel.
           Publishing now lives in the WorkbenchHeader, so this row stays map-structure work. */}
-      {viewMode === 'tree' ? (
+      {!activeToolView && viewMode === 'tree' ? (
         /* `relative` lets the group dropdown anchor to the whole strip instead of the narrow
            button: a `right-0` menu inside a 70px button wrapper overflowed the panel and was
            clipped by the sidebar's `overflow-hidden`. */
@@ -764,7 +854,9 @@ export function MapTreePanel({
           </div>
         ) : null}
 
-      {viewMode === 'keys' ? (
+      {activeToolView ? (
+        toolSurface
+      ) : viewMode === 'keys' ? (
         <div className="min-h-0 flex-1 overflow-hidden">{keyspaceSlot}</div>
       ) : (
         <>
@@ -1020,6 +1112,8 @@ export function MapTreePanel({
           onSelectMapNode({ mapPath: node.ownerMapPath, elementPath: node.elementPath })
         }
         onRemoveNode={(node) => onDeleteNode(node.ownerMapPath, node.elementPath)}
+        {...(onShowWhereUsed ? { onShowWhereUsed } : {})}
+        {...(onSafeRenameFile ? { onSafeRenameFile } : {})}
       />
 
       {/* “Target not created yet” quick fix */}

@@ -31,7 +31,11 @@ export type EditorViewMode = 'visual' | 'split' | 'source';
 export type { TagDisplayMode };
 /** `auto` follows each document's DOCTYPE, otherwise the task content model is forced. */
 export type { TaskContentModelSetting };
-export type LeftSidebarTab = 'map' | 'files' | 'git' | 'assignments';
+export type LeftSidebarTab =
+  | 'map'
+  | 'files'
+  | 'git'
+  | 'assignments';
 /**
  * The `Map 管理` sidebar hosts both the structure tree and the Keyspace.
  * A segmented toggle switches between them so keys no longer need their own tab.

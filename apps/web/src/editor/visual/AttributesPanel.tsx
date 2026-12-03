@@ -34,6 +34,7 @@ import {
   ExternalLink,
   Image as ImageIcon,
   KeyRound,
+  Link2,
   Pencil,
   Plus,
   ShieldCheck,
@@ -90,6 +91,10 @@ export interface AttributesPanelProps {
   }) => void;
   onUpdateKeyValue?: (def: KeyDefinition, nextValue: string) => Promise<boolean>;
   onInspectKeyDef?: (def: KeyDefinition) => void;
+  /** Phase 23: Where-Used for the selected element's `@id` (only rendered when the id is set). */
+  onShowIdWhereUsed?: (id: string) => void;
+  /** Phase 23: workspace-wide safe ID rename with preview + reference updates. */
+  onSafeRenameId?: (id: string) => void;
 }
 
 const GROUP_ORDER: readonly DitaAttributeGroup[] = [
@@ -141,6 +146,8 @@ export function AttributesPanel({
   onOpenNewKey,
   onUpdateKeyValue,
   onInspectKeyDef,
+  onShowIdWhereUsed,
+  onSafeRenameId,
 }: AttributesPanelProps) {
   const { t, locale } = useI18n();
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
@@ -706,6 +713,38 @@ export function AttributesPanel({
                       onToggleHelp={() => toggleHelp(attr.name)}
                       onClear={() => onUpdateAttr(activeItem.pos, attr.name, null)}
                       onChange={(nextVal) => onUpdateAttr(activeItem.pos, attr.name, nextVal)}
+                      trailing={
+                        attr.name === 'id' && hasValue && currentVal.trim()
+                          ? (onShowIdWhereUsed || onSafeRenameId) && (
+                              <>
+                                {onShowIdWhereUsed ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onShowIdWhereUsed(currentVal.trim())}
+                                    title={t('sr.entry.whereUsed')}
+                                    aria-label={t('sr.entry.whereUsedAria', { name: currentVal.trim() })}
+                                    data-testid="attr-id-where-used"
+                                    className="rounded p-0.5 text-slate-400 hover:bg-indigo-100 hover:text-indigo-700"
+                                  >
+                                    <Link2 className="h-3 w-3" aria-hidden="true" />
+                                  </button>
+                                ) : null}
+                                {onSafeRenameId ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onSafeRenameId(currentVal.trim())}
+                                    title={t('sr.entry.safeRenameId')}
+                                    aria-label={t('sr.entry.safeRenameId')}
+                                    data-testid="attr-id-safe-rename"
+                                    className="rounded p-0.5 text-slate-400 hover:bg-emerald-100 hover:text-emerald-700"
+                                  >
+                                    <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                                  </button>
+                                ) : null}
+                              </>
+                            )
+                          : undefined
+                      }
                       renderControl={
                         attr.name === 'keyref'
                           ? (ctx) => (

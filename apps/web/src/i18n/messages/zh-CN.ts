@@ -18,6 +18,7 @@ import { zhCNIngest } from './zh-CN/ingest.js';
 import { zhCNDesktop } from './zh-CN/desktop.js';
 import { zhCNHelp } from './zh-CN/help.js';
 import { zhCNTranslation } from './zh-CN/translation.js';
+import { zhCNSearchRefactor } from './zh-CN/search-refactor.js';
 
 export const zhCN = {
   ...zhCNCommon,
@@ -32,6 +33,7 @@ export const zhCN = {
   ...zhCNDesktop,
   ...zhCNHelp,
   ...zhCNTranslation,
+  ...zhCNSearchRefactor,
 } as const;
 
 export type MessageKey = keyof typeof zhCN;

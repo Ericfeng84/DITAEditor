@@ -45,6 +45,9 @@ export * from './semantics/types.js';
 export * from './semantics/keyspace.js';
 export * from './semantics/conref.js';
 export * from './semantics/semantic-engine.js';
+export * from './semantics/reference-graph.js';
+export * from './semantics/workspace-search.js';
+export * from './semantics/refactor-engine.js';
 
 export * from './semantics/warehouse.js';
 

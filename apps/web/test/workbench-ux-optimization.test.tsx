@@ -484,6 +484,63 @@ describe('MapTreePanel: left sidebar chrome', () => {
     expect(actions).toBeGreaterThan(tabs);
   });
 
+  it('offers the workspace tools as peers of Structure / Keys in one segmented row', () => {
+    const html = renderToStaticMarkup(<MapTreePanel {...mapTreeProps({ onChangeToolView: () => {} })} />);
+    const tabs = html.indexOf('role="tablist"');
+    const search = html.indexOf('data-testid="map-tool-search"');
+    const health = html.indexOf('data-testid="map-tool-health"');
+    const actions = html.indexOf(t('mapTree.mountMenuTooltip'));
+    expect(search).toBeGreaterThan(tabs);
+    expect(health).toBeGreaterThan(search);
+    expect(actions).toBeGreaterThan(health);
+    // One switch row, not a switch plus a second tool toolbar.
+    expect(html.match(/role="tablist"/g)).toHaveLength(1);
+    expect(html).not.toContain('map-tool-row');
+    expect(html).toContain('data-testid="map-tab-tree"');
+    expect(html).toContain('data-testid="map-tab-keys"');
+    expect(html).toContain(t('mapPanel.treeCompact'));
+    expect(html).toContain(t('sr.mapTool.search'));
+    expect(html).toContain(t('sr.mapTool.healthCompact'));
+    // Four segments have to survive a 256px sidebar in both locales.
+    expect(html.match(/min-w-0 flex-1 truncate rounded px-1 py-0\.5 text-\[10\.5px\]/g)).toHaveLength(4);
+  });
+
+  it('swaps the tree for the tool panel while keeping the switch row pinned', () => {
+    const html = renderToStaticMarkup(
+      <MapTreePanel
+        {...mapTreeProps({
+          activeToolView: 'health',
+          onChangeToolView: () => {},
+          toolPanelSlot: <p id="tool-panel">tool panel</p>,
+        })}
+      />,
+    );
+    expect(html).toContain('data-testid="map-tool-view"');
+    expect(html).toContain('data-tool="health"');
+    expect(html).toContain('id="tool-panel"');
+    // Going back is a tab, not a header button: the same row stays pinned above the tool.
+    expect(html).toContain('data-testid="map-tab-tree"');
+    expect(html).not.toContain('map-tool-back');
+    expect(html.match(/role="tablist"/g)).toHaveLength(1);
+    // The tree action strip (mount menu, structure inserts) is gone until the author picks Tree again.
+    // The root-map header stays pinned on purpose, so it is still there.
+    expect(html).not.toContain(t('mapTree.mountMenuTooltip'));
+    expect(html).not.toContain(t('mapTree.groupMenuTooltip'));
+  });
+
+  it('keeps the tool tabs reachable when no root map is selected', () => {
+    const html = renderToStaticMarkup(
+      <MapTreePanel {...mapTreeProps({ rootMapPath: null, onChangeToolView: () => {} })} />,
+    );
+    expect(html).toContain(t('mapTree.noMaps'));
+    expect(html).toContain('data-testid="map-tab-tree"');
+    // No keyspace exists without a root map, so the empty-map switch keeps three segments.
+    expect(html).not.toContain('data-testid="map-tab-keys"');
+    expect(html).toContain('data-testid="map-tool-search"');
+    expect(html).toContain('data-testid="map-tool-health"');
+    expect(html.match(/role="tablist"/g)).toHaveLength(1);
+  });
+
   it('keeps publishing out of the tree action row', () => {
     const html = renderToStaticMarkup(<MapTreePanel {...mapTreeProps()} />);
     expect(html).not.toContain(t('mapTree.publish'));
@@ -676,8 +733,10 @@ describe('LeftSidebar: tab rail at the bottom', () => {
     // Divider flipped to point up into the panel it labels.
     expect(html).toContain('border-t border-slate-200 bg-slate-50');
     expect(html).not.toContain('border-b border-slate-200 bg-slate-50');
-    // Panel stack keeps its shape (guards the key-management grid contract).
+    // The rail is a four-column grid (Files / Map / Git / Tasks) sized so every label fits at 256px.
     expect(html).toContain('grid-cols-[0.9fr_1.2fr_0.75fr_1.15fr]');
+    // Search and the care report moved into the Map panel, so the rail no longer carries them.
+    expect(html).not.toContain('sidebar-tab-search');
   });
 });
 

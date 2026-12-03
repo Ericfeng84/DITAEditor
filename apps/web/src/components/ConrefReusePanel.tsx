@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   CopyPlus,
   GripVertical,
+  Link2,
   Plus,
   RotateCcw,
   Search,
@@ -51,6 +52,8 @@ export interface ConrefReusePanelProps {
   onDropAtPoint?: (clientX: number, clientY: number, payload: ConrefDragPayload) => boolean;
   /** Open the reusable-snippet dialog (create a warehouse topic + snippet in one step). */
   onCreateSnippet?: () => void;
+  /** Phase 23: Where-Used for a reusable snippet row (who `conref`s/`conkeyref`s this element). */
+  onShowElementWhereUsed?: (target: { filePath: string; topicId: string; elementId: string }) => void;
 }
 
 const MODES = [
@@ -75,6 +78,7 @@ export function ConrefReusePanel({
   onConfirmed,
   onDropAtPoint,
   onCreateSnippet,
+  onShowElementWhereUsed,
 }: ConrefReusePanelProps) {
   const { t } = useI18n();
   const [mode, setMode] = useState<'conkeyref' | 'conref'>('conkeyref');
@@ -442,8 +446,8 @@ export function ConrefReusePanel({
                 const payload = buildPayload(el);
 
                 return (
+                  <div key={`${el.filePath}#${el.fragment}`} className="flex items-stretch gap-0.5">
                   <div
-                    key={`${el.filePath}#${el.fragment}`}
                     role="button"
                     tabIndex={0}
                     draggable={payload !== null}
@@ -495,6 +499,26 @@ export function ConrefReusePanel({
                       ) : null}
                     </div>
                     <span className="shrink-0 font-mono text-[9.5px] text-slate-400">L{el.line}</span>
+                  </div>
+                  {onShowElementWhereUsed ? (
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onShowElementWhereUsed({
+                          filePath: el.filePath,
+                          topicId: el.topicId,
+                          elementId: el.elementId,
+                        });
+                      }}
+                      title={t('sr.entry.viewReferencesAria')}
+                      aria-label={t('sr.entry.viewReferencesAria')}
+                      data-testid="conref-row-where-used"
+                      className="shrink-0 self-start rounded p-0.5 text-slate-300 hover:bg-indigo-100 hover:text-indigo-700"
+                    >
+                      <Link2 className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  ) : null}
                   </div>
                 );
               })

@@ -14,6 +14,10 @@ import {
   type ResolvedConrefResult,
   type SemanticDiagnostic,
   type TopicIdIndexEntry,
+  type WhereUsedQueryOptions,
+  type WhereUsedResult,
+  type WhereUsedTarget,
+  type WorkspaceHealthReport,
   type XmlParseError,
 } from '@dita/core';
 import type {
@@ -63,6 +67,17 @@ export interface BaselineRefreshInfo {
   writtenPaths?: string[];
   deletedPaths?: string[];
   renames?: { from: string; to: string }[];
+}
+
+/**
+ * Phase 23: a read-only view of the exact `DitaSemanticIndex` a caller is allowed to see
+ * (clean baseline, or `Baseline ⊎ caller drafts`). `SearchService` and `RefactorService`
+ * receive this snapshot instead of building a second index.
+ */
+export interface EffectiveIndexSnapshot {
+  index: DitaSemanticIndex;
+  assetPaths: ReadonlySet<string>;
+  indexedAt: number;
 }
 
 export interface SemanticContextResponse {
@@ -575,6 +590,64 @@ export class WorkspaceSemanticIndexer {
     }
     this.dropOverlayCache(realRoot, this.defaultBranch);
     void this.getLoadedBranchesForActiveRoot();
+  }
+
+  /**
+   * Phase 23: the effective index (User Overlay when an identity is wired) plus the asset set
+   * of that same state, so search/refactor never mix a baseline index with overlay assets.
+   * Strictly read-only: no branch/worktree creation, no disk write.
+   */
+  async getEffectiveIndexSnapshot(
+    branch = this.defaultBranch,
+    userId?: string,
+  ): Promise<EffectiveIndexSnapshot> {
+    const state = await this.getEffectiveState(branch, userId);
+    return {
+      index: state.index,
+      assetPaths: state.assetPaths,
+      indexedAt: state.indexedAt,
+    };
+  }
+
+  /**
+   * Phase 23 Where-Used: reverse references to a file, element, key or asset, enriched with
+   * key-based indirect references resolved through the active Root Map keyspace.
+   */
+  async queryWhereUsed(params: {
+    target: WhereUsedTarget;
+    rootMapPath: string | null;
+    includeIndirect?: boolean;
+    branch?: string;
+    userId?: string;
+  }): Promise<WhereUsedResult> {
+    const state = await this.getEffectiveState(
+      params.branch ?? this.defaultBranch,
+      params.userId,
+    );
+    const normRoot = params.rootMapPath ? normalizePosixPath(params.rootMapPath) : null;
+    const rootMapPath = normRoot && state.index.hasFile(normRoot) ? normRoot : null;
+    const options: WhereUsedQueryOptions = {
+      ...(params.includeIndirect === undefined ? {} : { includeIndirect: params.includeIndirect }),
+    };
+    return state.index.queryWhereUsed(params.target, rootMapPath, options);
+  }
+
+  /**
+   * Phase 23 workspace health: orphans, unmounted warehouse topics, unused images and the most
+   * reused targets, always evaluated against the caller's effective (overlay) index.
+   */
+  async getWorkspaceHealth(params: {
+    rootMapPath: string | null;
+    branch?: string;
+    userId?: string;
+  }): Promise<WorkspaceHealthReport> {
+    const state = await this.getEffectiveState(
+      params.branch ?? this.defaultBranch,
+      params.userId,
+    );
+    const normRoot = params.rootMapPath ? normalizePosixPath(params.rootMapPath) : null;
+    const rootMapPath = normRoot && state.index.hasFile(normRoot) ? normRoot : null;
+    return state.index.computeWorkspaceHealth(rootMapPath, state.assetPaths);
   }
 
   async getSemanticContext(

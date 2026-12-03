@@ -22,6 +22,7 @@ import { buildDitaKeymapPlugins } from './keymap';
 import { createDitaDecorationsPlugin, type BlockGapOpenMenuPayload } from './decorations';
 import { createDitaStructurePlugin } from './structure-decorations';
 import { createPrologCollapsePlugin } from './prolog-collapse.js';
+import { createVisualFindPlugin, openVisualFind } from './find-plugin.js';
 import { createDitaNodeViews, type SemanticViewRegistry } from './node-views';
 import { hydrateEmptyContainerAtPos, insertReuseElementAtPos } from './commands';
 import { cdataSafeTextInputTransaction } from './cdata-input-guard.js';
@@ -87,6 +88,8 @@ export interface VisualEditorViewDeps {
   onDocChangeRef: RefObject<((doc: PMNode) => void) | undefined>;
   syncInlineBubble: (view: EditorView) => void;
   syncBlockHandle: (view: EditorView) => void;
+  /** Mirrors the in-document find plugin state into React so `VisualFindBar` can render it. */
+  syncFind: (view: EditorView) => void;
 }
 
 /**
@@ -136,6 +139,7 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
     onDocChangeRef,
     syncInlineBubble,
     syncBlockHandle,
+    syncFind,
   } = deps;
 
   useEffect(() => {
@@ -204,12 +208,19 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
         doc: initialDoc,
         plugins: [
           history(),
+          // In-document find & replace. Mounted before the keymap so `Mod-f` / `Mod-h` can
+          // dispatch into its state, and kept mounted in read-only mode (finding stays usable).
+          createVisualFindPlugin(),
           ...buildDitaKeymapPlugins({
             onOpenInsertMenu: () => {
               slashPosRef.current = null;
               openInsertMenuAtCaret(false);
             },
             onOpenXrefDialog: () => onXrefRef.current(),
+            onOpenFind: (replace) => {
+              const current = viewRef.current;
+              if (current) openVisualFind(current, { replace });
+            },
           }),
           createDitaDecorationsPlugin(
             tagModeRef.current,
@@ -363,6 +374,7 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
           emitSnapshot(nextState);
           syncInlineBubble(view);
           syncBlockHandle(view);
+          syncFind(view);
         },
       });
 
@@ -371,6 +383,7 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
       onDocChangeRef.current?.(state.doc);
       syncInlineBubble(view);
       syncBlockHandle(view);
+      syncFind(view);
 
       // Keep the bubble and gutter handle glued to the content while scrolling / resizing
       const handleViewportChange = () => {
@@ -395,9 +408,33 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
       container.addEventListener('dragover', onContainerDragOver);
       container.addEventListener('drop', onContainerDrop);
 
+      // ProseMirror only routes keydown into its keymap when `editable` is true
+      // (`runCustomHandler(view, event) && (view.editable || !(event.type in editHandlers))` in
+      // prosemirror-view), so a read-only topic would swallow `Cmd/Ctrl+F`. A capture-phase
+      // listener on the document keeps the shortcut working in *both* modes, and bails out when
+      // CodeMirror (which owns its own `searchKeymap` panel) or another control has the focus.
+      const canvasRoot = container.closest('.dita-paper') ?? container;
+      const onFindShortcut = (event: KeyboardEvent) => {
+        if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+        const key = event.key.toLowerCase();
+        if (key !== 'f' && key !== 'h') return;
+        const target = event.target as Node | null;
+        if (target instanceof Element && target.closest('.cm-editor')) return;
+        const active = document.activeElement;
+        const nothingFocused =
+          !active || active === document.body || active === document.documentElement;
+        const inCanvas = target !== null && canvasRoot.contains(target);
+        if (!inCanvas && !nothingFocused) return;
+        event.preventDefault();
+        event.stopPropagation();
+        openVisualFind(view, { replace: key === 'h' && !readOnlyRef.current });
+      };
+      document.addEventListener('keydown', onFindShortcut, true);
+
       return () => {
         container.removeEventListener('dragover', onContainerDragOver);
         container.removeEventListener('drop', onContainerDrop);
+        document.removeEventListener('keydown', onFindShortcut, true);
         window.removeEventListener('scroll', handleViewportChange, true);
         window.removeEventListener('resize', handleViewportChange);
         view.destroy();

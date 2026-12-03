@@ -13,6 +13,8 @@ import { navigateTableCell } from './table-commands';
 export interface DitaKeymapCallbacks {
   onOpenInsertMenu: () => void;
   onOpenXrefDialog: () => void;
+  /** `Mod-f` / `Mod-h` in-document find. `replace` selects the replace row. */
+  onOpenFind: (replace: boolean) => void;
 }
 
 /**
@@ -30,6 +32,16 @@ export function buildDitaKeymapPlugins(callbacks: DitaKeymapCallbacks): Plugin[]
     return true;
   };
 
+  const openFind: Command = () => {
+    callbacks.onOpenFind(false);
+    return true;
+  };
+
+  const openFindReplace: Command = () => {
+    callbacks.onOpenFind(true);
+    return true;
+  };
+
   const ditaKeys = keymap({
     'Mod-z': undo,
     'Mod-y': redo,
@@ -40,6 +52,8 @@ export function buildDitaKeymapPlugins(callbacks: DitaKeymapCallbacks): Plugin[]
     'Mod-e': toggleInlineDitaElement('codeph'),
     'Mod-k': openXref,
     'Mod-/': openInsert,
+    'Mod-f': openFind,
+    'Mod-h': openFindReplace,
     Enter: handleDitaEnter,
     'Shift-Enter': exitCodeblockToParagraph,
     'Mod-Enter': exitCodeblockToParagraph,

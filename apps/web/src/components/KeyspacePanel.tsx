@@ -7,10 +7,12 @@ import {
   Crosshair,
   ExternalLink,
   KeyRound,
+  Link2,
   Pencil,
   Plus,
   PlusCircle,
   Search,
+  ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react';
@@ -35,6 +37,12 @@ export interface KeyspacePanelProps {
   onOpenNewKey?: () => void;
   onDeleteKey?: (def: KeyDefinition) => Promise<boolean>;
   onInspectKeyDef?: (def: KeyDefinition) => void;
+  /** Phase 23: Where-Used drawer for this key (all direct + indirect references). */
+  onShowWhereUsed?: (def: KeyDefinition) => void;
+  /** Phase 23: workspace-wide safe key rename with preview + reference updates. */
+  onSafeRenameKey?: (def: KeyDefinition) => void;
+  /** Phase 23: delete guarded by the reference-impact dialog instead of the inline confirm. */
+  onRequestDeleteKey?: (def: KeyDefinition) => void;
 }
 
 function samePath(a: readonly number[] | null | undefined, b: readonly number[] | null | undefined): boolean {
@@ -56,6 +64,9 @@ export function KeyspacePanel({
   onOpenNewKey,
   onDeleteKey,
   onInspectKeyDef,
+  onShowWhereUsed,
+  onSafeRenameKey,
+  onRequestDeleteKey,
 }: KeyspacePanelProps) {
   const { t } = useI18n();
   const [search, setSearch] = useState('');
@@ -546,6 +557,37 @@ export function KeyspacePanel({
                             <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
                           </button>
                         ) : null}
+                        {onShowWhereUsed ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onShowWhereUsed(def);
+                            }}
+                            title={t('sr.entry.whereUsed')}
+                            aria-label={t('sr.entry.whereUsedAria', { name: def.qualifiedKey })}
+                            data-testid="keyspace-where-used"
+                            className="inline-flex items-center gap-0.5 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-600 hover:bg-slate-100 hover:text-indigo-700"
+                          >
+                            <Link2 className="h-2.5 w-2.5" aria-hidden="true" />
+                            {t('sr.entry.whereUsed')}
+                          </button>
+                        ) : null}
+                        {canEditKeys && onSafeRenameKey ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSafeRenameKey(def);
+                            }}
+                            title={t('sr.entry.safeRenameKey')}
+                            aria-label={t('sr.entry.safeRenameKey')}
+                            data-testid="keyspace-safe-rename"
+                            className="inline-flex items-center rounded border border-slate-200 bg-white p-0.5 text-slate-500 hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700"
+                          >
+                            <ShieldCheck className="h-2.5 w-2.5" aria-hidden="true" />
+                          </button>
+                        ) : null}
                         {canInsertInTopic ? (
                           <button
                             type="button"
@@ -585,12 +627,17 @@ export function KeyspacePanel({
                         >
                           <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
                         </button>
-                        {canEditKeys && onDeleteKey ? (
+                        {canEditKeys && (onDeleteKey || onRequestDeleteKey) ? (
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               setDeleteError(null);
+                              if (onRequestDeleteKey) {
+                                setConfirmingDelete(null);
+                                onRequestDeleteKey(def);
+                                return;
+                              }
                               setConfirmingDelete(def.qualifiedKey);
                             }}
                             title={t('keyspace.deleteTooltip')}

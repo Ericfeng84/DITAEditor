@@ -237,11 +237,13 @@ export function LeftSidebar({
         ref={tablistRef}
         {...({ focusgroup: 'tablist nomemory' } as Record<string, string>)}
         aria-label={t('sidebar.viewGroup')}
-        className="dita-sidebar-tablist grid h-9 shrink-0 grid-cols-[0.9fr_1.2fr_0.75fr_1.15fr] border-t border-slate-200 bg-slate-50 text-[10.5px]"
+        className="dita-sidebar-tablist grid h-9 shrink-0 grid-cols-[0.9fr_1.2fr_0.75fr_1.15fr] border-t border-slate-200 bg-slate-50 text-[10px]"
       >
         {/* The rail sits at the bottom edge: the panel content owns the top of the column, and the
-            active tab's indicator points up into the panel it describes. Four tabs in a 256px rail: text-only labels plus a wider last column so
-            "Assignments" also fits in English without truncating. */}
+            active tab's indicator points up into the panel it describes. Four proportional columns
+            so labels stay crisp at the default 256px sidebar width in both locales; the full label
+            is always available through `title`/`aria-label`. Workspace search and the health check
+            are feature buttons inside the Map panel (Phase 23), not a fifth tab. */}
         <button
           type="button"
           id={filesTabId}

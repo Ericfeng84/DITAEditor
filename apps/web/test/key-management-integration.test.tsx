@@ -256,7 +256,7 @@ function makeOverlay(keyref: string, keyspace: KeyspaceResult): DocumentSemantic
   };
 }
 
-describe('left sidebar keeps four tabs', () => {
+describe('left sidebar keeps five tabs', () => {
   const render = () =>
     renderToStaticMarkup(
       <LeftSidebar
@@ -282,6 +282,8 @@ describe('left sidebar keeps four tabs', () => {
 
   it('uses the rebalanced four-column tablist', () => {
     expect(render()).toContain('grid-cols-[0.9fr_1.2fr_0.75fr_1.15fr]');
+    // Search and the care report live inside the Map panel now, not in the rail.
+    expect(render()).not.toContain('sidebar-tab-search');
   });
 
   it('renders one tabpanel per slot', () => {

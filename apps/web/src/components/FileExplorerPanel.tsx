@@ -11,10 +11,12 @@ import {
   FolderOpen,
   FolderPlus,
   Image as ImageIcon,
+  Link2,
   Lock,
   Network,
   Pencil,
   Search,
+  ShieldCheck,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -45,6 +47,10 @@ export interface FileExplorerPanelProps {
   assignmentBadges?: Record<string, AssignmentBadge>;
   /** Phase 10: opens the delegate dialog for this topic (admin/writer, api mode only). */
   onDelegateTopic?: (path: string) => void;
+  /** Phase 23: Where-Used drawer for this file (omitted in read-only embeds). */
+  onShowWhereUsed?: (path: string) => void;
+  /** Phase 23: safe file rename with preview + reference updates (admin/writer only). */
+  onSafeRenameFile?: (path: string) => void;
   /**
    * Phase 17 — who holds a check-out, so the Files tab can flag `.ditamap` / `.dita` entries that
    * are held by somebody else before the author clicks them. Omitted in the offline demo.
@@ -122,6 +128,8 @@ export function FileExplorerPanel({
   onDeleteFile,
   assignmentBadges,
   onDelegateTopic,
+  onShowWhereUsed,
+  onSafeRenameFile,
   locks,
   currentUserId = null,
 }: FileExplorerPanelProps) {
@@ -303,6 +311,30 @@ export function FileExplorerPanel({
               className="rounded p-0.5 text-slate-400 hover:bg-blue-100 hover:text-blue-700"
             >
               <Users className="h-3 w-3" aria-hidden="true" />
+            </button>
+          ) : null}
+          {onShowWhereUsed ? (
+            <button
+              type="button"
+              onClick={() => onShowWhereUsed(node.path)}
+              aria-label={t('sr.entry.whereUsedAria', { name: node.name })}
+              title={t('sr.entry.whereUsed')}
+              data-testid="file-row-where-used"
+              className="rounded p-0.5 text-slate-400 hover:bg-blue-100 hover:text-blue-700"
+            >
+              <Link2 className="h-3 w-3" aria-hidden="true" />
+            </button>
+          ) : null}
+          {onSafeRenameFile ? (
+            <button
+              type="button"
+              onClick={() => onSafeRenameFile(node.path)}
+              aria-label={t('sr.entry.safeRenameFile')}
+              title={t('sr.entry.safeRenameFile')}
+              data-testid="file-row-safe-rename"
+              className="rounded p-0.5 text-slate-400 hover:bg-emerald-100 hover:text-emerald-700"
+            >
+              <ShieldCheck className="h-3 w-3" aria-hidden="true" />
             </button>
           ) : null}
           <button

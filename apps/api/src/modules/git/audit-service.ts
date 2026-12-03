@@ -24,6 +24,10 @@ export type VersionAuditAction =
   | 'merge'
   | 'restore'
   | 'revert'
+  /** Phase 23: a batch replace across several drafts (all-or-nothing). */
+  | 'batch_replace'
+  /** Phase 23: a reference refactor (file/key/element-id rename) applied to drafts. */
+  | 'refactor'
   | 'publish';
 
 export interface VersionAuditLogView {

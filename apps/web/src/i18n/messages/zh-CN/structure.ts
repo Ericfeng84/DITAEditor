@@ -217,6 +217,7 @@ export const zhCNStructure = {
 
   // --- Map 管理：Keys 视图 / 新建 Key / Key 定义检查器 -------------------
   'mapPanel.tree': '目录结构',
+  'mapPanel.treeCompact': '目录',
   'mapPanel.keys': 'Keys（{count}）',
   'mapPanel.switchAria': '切换 Map 管理视图',
   'keyspace.title': '根 Map Keyspace',

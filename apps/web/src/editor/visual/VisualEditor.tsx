@@ -48,6 +48,18 @@ import { InlineBubbleToolbar } from './InlineBubbleToolbar';
 import { BlockHandle } from './BlockHandle';
 import { buildBlockInsertGroups, readGapContainerChildTags } from './insert-context';
 import { createVisualEditorHandle, type VisualEditorHandle } from './editor-handle';
+import { VisualFindBar } from './VisualFindBar';
+import {
+  closeVisualFind,
+  getVisualFindState,
+  navigateVisualFind,
+  openVisualFind,
+  replaceActiveVisualMatch,
+  replaceAllVisualMatches,
+  setVisualFindState,
+  type VisualFindPatch,
+  type VisualFindState,
+} from './find-plugin';
 import { useVisualEditorView } from './use-visual-editor-view';
 import { summarizeDitavalTopics } from './ditaval-summary';
 import { VisualEditorSubHeader, type VisualEditorSubHeaderProps } from './VisualEditorSubHeader';
@@ -239,6 +251,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
     } | null>(null);
     const [dismissedBubbleKey, setDismissedBubbleKey] = useState<string | null>(null);
     const [insertMenuInlineOnly, setInsertMenuInlineOnly] = useState(false);
+    /** Mirrors `DITA_FIND_KEY` so the find bar re-renders on match / navigation changes. */
+    const [findState, setFindState] = useState<VisualFindState | null>(null);
+    /**
+     * How many replace operations the find bar has stacked on the history stack. `Undo Replace`
+     * reads it to stay disabled when there is nothing replace-specific to take back.
+     */
+    const [replaceUndoDepth, setReplaceUndoDepth] = useState(0);
+    /** Mirror of `undo(state)` so the replace-undo affordance reacts to history draining. */
+    const [historyCanUndo, setHistoryCanUndo] = useState(false);
 
     /** Recompute the floating inline-element bubble against the current viewport geometry. */
     const syncInlineBubble = useCallback((view: EditorView) => {
@@ -272,6 +293,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
       setLatestSnapshot(snap);
       const canUndoNow = undo(state);
       const canRedoNow = redo(state);
+      setHistoryCanUndo(canUndoNow);
       onSnapshotRef.current(
         snap,
         { canUndo: canUndoNow, canRedo: canRedoNow },
@@ -462,6 +484,85 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
       },
       [resolveHandleAnchor],
     );
+
+    /** Mirror the in-document find plugin state (matches, active index) into React. */
+    const syncFind = useCallback((view: EditorView) => {
+      setFindState(getVisualFindState(view.state));
+    }, []);
+
+    const patchFind = useCallback((patch: VisualFindPatch) => {
+      const view = viewRef.current;
+      if (!view) return;
+      setVisualFindState(view, patch);
+    }, []);
+
+    const closeFindBar = useCallback(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      closeVisualFind(view);
+      // Escape / Close hands the keyboard back to the document, not to the tool chrome.
+      view.focus();
+    }, []);
+
+    const toggleFindBar = useCallback(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      const current = getVisualFindState(view.state);
+      if (current?.open) {
+        closeVisualFind(view);
+        view.focus();
+        return;
+      }
+      openVisualFind(view, { replace: false });
+    }, []);
+
+    const navigateFindMatch = useCallback((direction: 1 | -1) => {
+      const view = viewRef.current;
+      if (view) navigateVisualFind(view, direction);
+    }, []);
+
+    const replaceFindMatch = useCallback(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      if (replaceActiveVisualMatch(view)) setReplaceUndoDepth((depth) => depth + 1);
+    }, []);
+
+    const replaceAllFindMatches = useCallback(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      const replaced = replaceAllVisualMatches(view);
+      if (replaced > 0) {
+        setReplaceUndoDepth((depth) => depth + 1);
+        onAnnounceRef.current?.(
+          translate(getCurrentLocale(), 'visualFind.replacedAll', { count: replaced }),
+        );
+      }
+      view.focus();
+    }, []);
+
+    /**
+     * `Undo Replace` is a plain history step — the find plugin already closes each replace with
+     * `closeHistory`, so one undo takes back exactly one replacement instead of the whole burst.
+     */
+    const handleFindUndoReplace = useCallback(() => {
+      const view = viewRef.current;
+      if (!view || readOnlyRef.current) return;
+      if (!undo(view.state, view.dispatch)) return;
+      setReplaceUndoDepth((depth) => (depth > 0 ? depth - 1 : 0));
+      view.focus();
+      onAnnounceRef.current?.(
+        translate(getCurrentLocale(), 'visualFind.undoReplaceAnnounce'),
+      );
+    }, []);
+
+    /** A freshly loaded document or a closed bar retires the replace-undo affordance. */
+    useEffect(() => {
+      setReplaceUndoDepth(0);
+    }, [reloadToken]);
+
+    useEffect(() => {
+      if (!findState?.open) setReplaceUndoDepth(0);
+    }, [findState?.open]);
 
     /** Nearest legal gap inside the block's container, with the indicator geometry. */
     const computeDropGap = useCallback((target: BlockHandleTarget, clientY: number) => {
@@ -735,6 +836,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
       emitSnapshot,
       syncInlineBubble,
       syncBlockHandle,
+      syncFind,
     });
 
     // Toggle editability in place when the check-out state or identity changes.
@@ -1031,6 +1133,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
       ),
       saveSlot,
       contextSlot,
+      findOpen: findState?.open ?? false,
+      onToggleFind: toggleFindBar,
     } satisfies VisualEditorSubHeaderProps;
 
     return (
@@ -1055,6 +1159,22 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
             `subHeaderProps`), and the outline toggle lives on the stage's left edge, so nothing overlays
             the paper. */}
         <div className="relative flex min-h-0 flex-1 flex-col">
+          {/* In-document find & replace. Docked inside the document pane (below the chrome row,
+              above the paper) so it never spans across `EditorTabBar` / `TopicInspector`. */}
+          {findState?.open ? (
+            <VisualFindBar
+              state={findState}
+              readOnly={readOnly}
+              onPatch={patchFind}
+              onNext={() => navigateFindMatch(1)}
+              onPrev={() => navigateFindMatch(-1)}
+              onReplace={replaceFindMatch}
+              onReplaceAll={replaceAllFindMatches}
+              canUndoReplace={replaceUndoDepth > 0 && historyCanUndo}
+              onUndoReplace={handleFindUndoReplace}
+              onClose={closeFindBar}
+            />
+          ) : null}
           <div
             className="dita-scroller relative min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-8"
             onKeyDown={

@@ -103,6 +103,15 @@ export interface MarkRenamedInput {
   content: string | null;
   baseCommit: string | null;
   existsInBaseline: boolean;
+  /**
+   * Phase 23: bytes of a **binary** baseline asset that is being renamed (image, PDF, …).
+   * They are written as an out-of-repo draft blob so `readBinaryAssetWithOverlay()` renders the
+   * image at its new path immediately and `LockService.checkin()` takes the `binary: true`
+   * branch (no XML validation, atomic blob → worktree write).
+   */
+  binaryBuffer?: Buffer;
+  /** Extension of the binary asset (defaults to the extension of `toPath`/`fromPath`). */
+  binaryExt?: string;
 }
 
 export interface MarkRenamedResult {
@@ -455,6 +464,14 @@ export class DraftService {
       const blobPath = `${projectId}/${row.id}${ext}`;
       this.moveBlob(carriedBlob, blobPath);
       row.assetBlobPath = blobPath;
+    } else if (input.binaryBuffer) {
+      // Phase 23: a baseline binary asset (image) renamed into a draft keeps its bytes in the
+      // out-of-repo draft asset root, so previews keep working and check-in writes the blob.
+      const ext = normalizeExtension(
+        input.binaryExt ?? extensionOf(toPath) ?? extensionOf(fromPath),
+      );
+      row.assetBlobPath = this.writeBlob(projectId, row.id, ext, input.binaryBuffer);
+      row.contentHash = hashBuffer(input.binaryBuffer);
     } else if (content !== null) {
       row.contentHash = computeContentHash(content);
     }
@@ -828,6 +845,15 @@ export class DraftService {
     if (row.assetBlobPath) this.removeBlob(row.assetBlobPath);
     this.db.delete(workingDrafts).where(eq(workingDrafts.id, row.id)).run();
     this.bumpDraftRev(row.projectId, row.branch, row.userId);
+  }
+
+  /** Writes a draft blob outside the repository and returns its asset-root-relative path. */
+  private writeBlob(projectId: string, draftId: string, ext: string, buffer: Buffer): string {
+    const blobPath = `${projectId}/${draftId}${normalizeExtension(ext)}`;
+    const absolute = join(this.draftAssetsRootDir, blobPath);
+    mkdirSync(dirname(absolute), { recursive: true });
+    writeFileSync(absolute, buffer);
+    return blobPath;
   }
 
   private removeBlob(blobPath: string): void {

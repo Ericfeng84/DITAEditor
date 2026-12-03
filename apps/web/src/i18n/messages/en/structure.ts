@@ -217,6 +217,7 @@ export const enStructure = {
 
   // --- Map panel: Keys view / new key / key definition inspector ---------
   'mapPanel.tree': 'Structure',
+  'mapPanel.treeCompact': 'Tree',
   'mapPanel.keys': 'Keys ({count})',
   'mapPanel.switchAria': 'Switch the Map panel view',
   'keyspace.title': 'Root Map Keyspace',

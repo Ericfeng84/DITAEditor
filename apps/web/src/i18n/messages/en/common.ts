@@ -112,10 +112,10 @@ export const enCommon = {
   'sidebar.collapseAria': 'Collapse the project and Map navigator',
   'sidebar.viewGroup': 'Navigation views',
   'sidebar.tab.files': 'Files',
-  'sidebar.tab.map': 'Map Tree',
+  'sidebar.tab.map': 'Map',
   'sidebar.tab.keys': 'Keys',
   'sidebar.tab.git': 'Git',
-  'sidebar.tab.assignments': 'Assignments',
+  'sidebar.tab.assignments': 'Tasks',
 
 
   // --- editor tab bar -----------------------------------------------------

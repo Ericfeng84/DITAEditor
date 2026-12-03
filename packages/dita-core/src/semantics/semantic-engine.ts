@@ -19,6 +19,13 @@ import { findConrefUsages, findKeyrefUsages } from '../xml/xpath.js';
 import { indexTopicElements, resolveConrefReference } from './conref.js';
 import { buildKeyspace, resolveKeyrefInKeyspace } from './keyspace.js';
 import {
+  ReferenceGraph,
+  type WhereUsedQueryOptions,
+  type WhereUsedResult,
+  type WhereUsedTarget,
+  type WorkspaceHealthReport,
+} from './reference-graph.js';
+import {
   makeConrefOverlayKey,
   type DocumentSemanticOverlay,
   type KeyspaceResult,
@@ -67,6 +74,8 @@ export class DitaSemanticIndex {
     { ok: true; parsed: ParsedDitaval } | { ok: false; error: XmlParseError }
   >();
   private readonly keyspaceCache = new Map<string, KeyspaceResult>();
+  /** Reverse reference graph (Phase 23) — built incrementally alongside the parsed documents. */
+  private referenceGraph = new ReferenceGraph();
   private profilingCatalogCache: Record<DitaProfilingAttrName, string[]> | null = null;
   /** UI locale used for every diagnostic message this index emits. */
   private uiLocale: UiLocale = 'zh-CN';
@@ -90,6 +99,7 @@ export class DitaSemanticIndex {
     this.topicIndices.clear();
     this.parsedDitavals.clear();
     this.keyspaceCache.clear();
+    this.referenceGraph = new ReferenceGraph();
     this.profilingCatalogCache = null;
 
     for (const [rawPath, content] of Object.entries(files)) {
@@ -140,6 +150,7 @@ export class DitaSemanticIndex {
     this.xmlErrors.delete(norm);
     this.topicIndices.delete(norm);
     this.parsedDitavals.delete(norm);
+    this.referenceGraph.removeFile(norm);
     this.keyspaceCache.clear();
     this.profilingCatalogCache = null;
   }
@@ -193,6 +204,7 @@ export class DitaSemanticIndex {
       clone.keyspaceCache.set(rootMapPath, keyspace);
     }
     clone.profilingCatalogCache = this.profilingCatalogCache;
+    clone.referenceGraph = this.referenceGraph.clone();
 
     for (const op of ops) {
       switch (op.op) {
@@ -246,6 +258,7 @@ export class DitaSemanticIndex {
   private indexSingleFile(filePath: string, content: string): void {
     const kind = classifyDitaFileKind(filePath);
     if (kind !== 'ditamap' && kind !== 'topic' && kind !== 'ditaval') {
+      this.referenceGraph.removeFile(filePath);
       return;
     }
 
@@ -253,6 +266,7 @@ export class DitaSemanticIndex {
     if (!check.ok) {
       this.parsedDocs.set(filePath, null);
       this.xmlErrors.set(filePath, check.error);
+      this.referenceGraph.removeFile(filePath);
       if (kind === 'topic') {
         this.topicIndices.set(filePath, {
           filePath,
@@ -277,6 +291,7 @@ export class DitaSemanticIndex {
 
     this.xmlErrors.delete(filePath);
     this.parsedDocs.set(filePath, check.parsed);
+    this.referenceGraph.updateFromParsedDoc(filePath, check.parsed);
 
     if (kind === 'topic') {
       this.topicIndices.set(filePath, indexTopicElements(filePath, check.parsed));
@@ -296,6 +311,45 @@ export class DitaSemanticIndex {
         });
       }
     }
+  }
+
+  /** Raw XML text of a workspace file (undefined when the path is not indexed). */
+  getFileContent(filePath: string): string | undefined {
+    return this.fileContents.get(normalizePosixPath(filePath));
+  }
+
+  /** Shared reverse reference graph (mutated incrementally by this index). */
+  getReferenceGraph(): ReferenceGraph {
+    return this.referenceGraph;
+  }
+
+  /**
+   * Where-Used for files, elements, keys and image assets, optionally enriched with indirect
+   * references resolved through the active Root Map's keyspace.
+   */
+  queryWhereUsed(
+    target: WhereUsedTarget,
+    rootMapPath: string | null,
+    options: WhereUsedQueryOptions = {},
+  ): WhereUsedResult {
+    const normRoot = rootMapPath ? normalizePosixPath(rootMapPath) : null;
+    const keyspace = normRoot && this.hasFile(normRoot) ? this.getKeyspace(normRoot) : null;
+    return this.referenceGraph.queryWhereUsed(target, keyspace, options);
+  }
+
+  /**
+   * Workspace health (orphans, unmounted warehouse topics, unused images, most reused targets)
+   * for the given Root Map; pass `null` to evaluate every map in the workspace.
+   */
+  computeWorkspaceHealth(
+    rootMapPath: string | null,
+    assetPaths: ReadonlySet<string> = new Set<string>(),
+  ): WorkspaceHealthReport {
+    const normRoot = rootMapPath ? normalizePosixPath(rootMapPath) : null;
+    return this.referenceGraph.computeWorkspaceHealth(
+      normRoot && this.hasFile(normRoot) ? normRoot : null,
+      assetPaths,
+    );
   }
 
   getParsedDoc(filePath: string): ParsedXmlDocument | null {

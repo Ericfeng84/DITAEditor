@@ -32,6 +32,8 @@ export interface AttributeFieldProps {
   onChange: (next: string | null) => void;
   /** Custom control slot: `KeyrefAttrField`, `ProfilingAttrEditor` or the Map `href` quick picker. */
   renderControl?: (ctx: AttributeFieldControlContext) => ReactNode;
+  /** Extra row-level affordances (e.g. Phase 23 Where-Used / safe rename next to `@id`). */
+  trailing?: ReactNode;
 }
 
 /**
@@ -50,6 +52,7 @@ export function AttributeField({
   onClear,
   onChange,
   renderControl,
+  trailing,
 }: AttributeFieldProps) {
   const { t } = useI18n();
   const helpId = `${inputId}-help`;
@@ -97,6 +100,7 @@ export function AttributeField({
           ) : null}
         </label>
         <span className="flex shrink-0 items-center gap-0.5">
+          {trailing}
           <button
             type="button"
             ref={toggleRef}
