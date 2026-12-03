@@ -145,7 +145,11 @@ import {
 import { DelegateTopicDialog } from './workbench/DelegateTopicDialog';
 import { UnsavedChangesDialog } from './workbench/UnsavedChangesDialog';
 import { buildSessionLanguageEditions } from './workbench/manual-language-families.js';
-import { WorkspaceSearchPanel } from './components/WorkspaceSearchPanel.js';
+import {
+  INITIAL_SEARCH_FORM,
+  WorkspaceSearchPanel,
+  type SearchFormState,
+} from './components/WorkspaceSearchPanel.js';
 import { WhereUsedDrawer } from './components/WhereUsedDrawer.js';
 import { SafeRefactorDialog, type DirtyTabRef } from './components/SafeRefactorDialog.js';
 import { DeleteImpactDialog } from './components/DeleteImpactDialog.js';
@@ -588,6 +592,14 @@ export function App({
    * tool view, so the sidebar keeps its four content tabs.
    */
   const [mapToolView, setMapToolView] = useState<'search' | 'health' | null>(null);
+  /**
+   * Search intent (mode/scope/filters) lives one level above the panel: switching to the tree or
+   * the Keys view unmounts the tool surface, and a panel-local form would silently reset while the
+   * old results remain visible.
+   */
+  const [searchForm, setSearchForm] = useState<SearchFormState>(INITIAL_SEARCH_FORM);
+  const [lastExecutedSearchQuery, setLastExecutedSearchQuery] =
+    useState<WorkspaceSearchQuery | null>(null);
   const [searchResult, setSearchResult] = useState<WorkspaceSearchResult | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
@@ -600,6 +612,14 @@ export function App({
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [savingDirtyTabs, setSavingDirtyTabs] = useState(false);
 
+  // A search form belongs to one manual/branch session; never carry it across a session switch.
+  useEffect(() => {
+    setSearchForm(INITIAL_SEARCH_FORM);
+    setLastExecutedSearchQuery(null);
+    setSearchResult(null);
+    setSearchError(null);
+  }, [manualId, branch]);
+
   const canWriteWorkspace =
     workspaceMode === 'memory' || currentUser?.role === 'writer' || currentUser?.role === 'admin';
 
@@ -611,6 +631,7 @@ export function App({
 
   const runWorkspaceSearch = useCallback(
     async (query: WorkspaceSearchQuery) => {
+      setLastExecutedSearchQuery(query);
       setSearching(true);
       setSearchError(null);
       try {
@@ -2782,6 +2803,9 @@ export function App({
                         focusToken={searchIntent.focus}
                         currentFilePath={activeTabPath ?? null}
                         rootMapPath={activeRootMapPath ?? null}
+                        form={searchForm}
+                        onFormChange={setSearchForm}
+                        lastExecutedQuery={lastExecutedSearchQuery}
                         result={searchResult}
                         resultError={searchError}
                         searching={searching}

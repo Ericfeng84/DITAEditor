@@ -1,6 +1,6 @@
 # 工作台信息结构与交互设计规范
 
-> 状态：已实现（v1.7.x）
+> 状态：已实现（v1.15.x）
 > 范围：`@dita/web` 主编辑工作台壳层、Map 导航栏、可视化画布工具栏、标签装饰渲染、AI 检查器与底栏状态条
 > 相关代码：`apps/web/src/App.tsx`、`apps/web/src/components/`、`apps/web/src/map-tree/`、`apps/web/src/editor/visual/`、`apps/web/src/ai/`、`apps/web/src/store/editor-store/`、`apps/web/src/styles/`
 
@@ -126,6 +126,24 @@ flowchart TB
 
 1. **所有页面统一入口**：`SessionSettingsMenu` 在「界面语言」与分隔线之间新增常驻 `AI 设置` 菜单项（`session-settings-ai`，`Sparkles` 图标）。编辑器、手册中心（`HubHeader`）、翻译中心、双语审校与术语库共用这一个齿轮菜单；未配置模型时（`config.configured === false`）右侧显示琥珀色未配置圆点。`VITE_STATIC_DEMO === 'true'` 的离线演示不渲染该项。
 2. **单实例弹窗**：`AiSettingsDialog` 不再由 `App.tsx` / `WorkbenchHubPage` 按路由各自挂载，而是由 `main.tsx` 中唯一挂载的 `AiSettingsHost`（与 `HelpCenterHost` 并列）通过 `useAiStore` 的 `settingsOpen` / `settingsTab` 驱动。`openSettings('llm' | 'parsers')` 是唯一打开方式；AI 助手面板的模型胶囊与导入向导的「AI 设置」按钮都调用它，导入向导在配置成功后仍保留该入口。弹窗自身在缺少配置时兜底调用 `loadConfig()`，store 不发请求。
+
+### 4.7 Phase 23 搜索面板：四层信息结构
+
+搜索面板不再把所有开关塞进一排胶囊，而是按“模式 / 范围 / 匹配 / 筛选”四层组织，保证每一层只回答一个问题：
+
+| 层 | 回答的问题 | 控件 | 呈现 |
+| --- | --- | --- | --- |
+| 模式 | 用什么语言搜 | 文本 / 正则 / XPath | 常驻三选一（`radiogroup`） |
+| 范围 | 搜哪里 | 整个工作区 / 当前 Map / 当前文件 | 常驻下拉；缺少当前文件或根 Map 时禁用并说明 |
+| 匹配 | 怎么算命中 | 区分大小写 / 全词 / 仅正文 | 仅文本、正则模式显示；XPath 模式替换为示例行 |
+| 筛选 | 哪些文件 | 文件类型 / Topic 类型 / 路径匹配 | 折叠面板；生效后以可移除 chips 回显 |
+
+1. **模式显式化**：`文本 / 正则 / XPath` 使用 `radiogroup` + 箭头键漫游，XPath 只读；不再用 `.*` + `XPath` 两个独立 toggle 拼三态。Web 端只暴露这三种模式，`element-attr` 仍保留在 `@dita/core` 与 API 中，由 XPath 覆盖元素/属性检索场景。
+2. **范围常驻**：`当前文件` 没有活动页签、`当前 Map` 没有根 Map 时禁用；`composeWorkspaceSearchQuery()` 只在对应 scope 下携带 `currentFilePath` / `rootMapPath`，避免切换活动文件造成假的 stale。
+3. **筛选 chips**：文件类型、Topic 类型、路径分别显示为可移除 chip；筛选按钮的计数等于生效维度数；“重置/清除”只清筛选，不动 query、模式与范围。
+4. **状态归属**：`SearchFormState` 与 `lastExecutedQuery` 由 `App` 持有；面板卸载（切到目录 / Keys）后返回仍保留 query、范围与筛选。结果头回显实际执行的 query、模式与范围；表单与 `lastExecutedQuery` 不一致时显示 stale 提示，并禁用替换预览。替换预览始终使用 `lastExecutedQuery`，避免“旧结果 + 新条件”误替换。
+5. **视觉与尺寸**：所有激活态统一使用蓝色强调；主控件 24px 高、10.5px 字，组标签 9.5px。400px 宽度下用两列网格组织“模式 + 范围”“匹配/示例 + 筛选”，避免孤立右对齐按钮；窄于 240px 时降为单列。
+6. **替换入口**：查询框右侧的替换图标展开独立替换行；XPath 模式显示只读原因，预览按钮使用文字“预览替换”。
 
 ---
 

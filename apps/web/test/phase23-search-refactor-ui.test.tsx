@@ -219,7 +219,7 @@ function replacePreview(overrides: Partial<ReplacePreviewResponse> = {}): Replac
 }
 
 describe('WorkspaceSearchPanel', () => {
-  it('renders the 4 search modes, toggles and query controls', () => {
+  it('renders explicit modes and grouped controls instead of the old toolbar', () => {
     render(
       <WorkspaceSearchPanel
         canWrite
@@ -234,17 +234,41 @@ describe('WorkspaceSearchPanel', () => {
       />,
     );
     expect(screen.getByTestId('workspace-search-panel').getAttribute('data-view')).toBe('search');
-    expect(screen.getByTestId('sr-mode-plain')).toBeTruthy();
-    expect(screen.getByTestId('sr-mode-regex')).toBeTruthy();
-    expect(screen.getByTestId('sr-mode-xpath')).toBeTruthy();
-    expect(screen.getByTestId('sr-mode-element-attr')).toBeTruthy();
-    expect(screen.getByTestId('sr-toggle-case-sensitive')).toBeTruthy();
-    expect(screen.getByTestId('sr-toggle-whole-word')).toBeTruthy();
-    expect(screen.getByTestId('sr-toggle-text-only')).toBeTruthy();
-    expect(screen.getByTestId('sr-query-input')).toBeTruthy();
+    const modeGroup = screen.getByRole('radiogroup', { name: t('sr.modeAria') });
+    expect(within(modeGroup).getAllByRole('radio')).toHaveLength(3);
+    expect(screen.getByTestId('sr-mode-plain').getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByTestId('sr-mode-regex').getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByTestId('sr-mode-xpath').getAttribute('aria-checked')).toBe('false');
+    // Element/attribute search remains an API capability, not a fourth UI mode.
+    expect(screen.queryByTestId('sr-mode-element-attr')).toBeNull();
+    expect(screen.queryByTestId('sr-mode-select')).toBeNull();
+    expect(screen.queryByTestId('sr-element-filter')).toBeNull();
+    expect(screen.getByTestId('sr-scope-select')).toBeTruthy();
+    expect(screen.getByText(t('sr.group.mode'))).toBeTruthy();
+    expect(screen.getByText(t('sr.group.scope'))).toBeTruthy();
+    expect(screen.getByText(t('sr.group.match'))).toBeTruthy();
+    for (const testId of [
+      'sr-toggle-case-sensitive',
+      'sr-toggle-whole-word',
+      'sr-toggle-text-only',
+      'sr-filters-toggle',
+      'sr-scope-select',
+      'sr-mode-plain',
+      'sr-mode-regex',
+      'sr-mode-xpath',
+    ]) {
+      expect(screen.getByTestId(testId)).toBeTruthy();
+    }
+    expect(screen.getByTestId('sr-toggle-case-sensitive').textContent).toContain(
+      t('sr.toggle.caseSensitive'),
+    );
+    expect(screen.getByTestId('sr-toggle-case-sensitive').getAttribute('aria-pressed')).toBe(
+      'false',
+    );
+    expect(screen.queryByTestId('sr-xpath-examples')).toBeNull();
   });
 
-  it('switches to element-attr mode and emits the composed query', () => {
+  it('switches modes explicitly and makes XPath a read-only query language', () => {
     const onSearch = vi.fn();
     render(
       <WorkspaceSearchPanel
@@ -259,14 +283,89 @@ describe('WorkspaceSearchPanel', () => {
         onPreviewReplace={() => {}}
       />,
     );
-    fireEvent.click(screen.getByTestId('sr-mode-element-attr'));
-    expect(screen.getByTestId('sr-element-filter')).toBeTruthy();
+    fireEvent.change(screen.getByTestId('sr-query-input'), { target: { value: 'hello.*' } });
+    fireEvent.click(screen.getByTestId('sr-mode-regex'));
+    expect(screen.getByTestId('sr-mode-regex').getAttribute('aria-checked')).toBe('true');
     fireEvent.click(screen.getByTestId('sr-run'));
     expect(onSearch).toHaveBeenCalledTimes(1);
-    expect(onSearch.mock.calls[0]?.[0].mode).toBe('element-attr');
+    expect(onSearch.mock.calls[0]?.[0].mode).toBe('regex');
+
+    fireEvent.click(screen.getByTestId('sr-mode-xpath'));
+    expect(screen.getByTestId('sr-mode-xpath').getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByTestId('sr-xpath-examples')).toBeTruthy();
+    expect(screen.getByTestId('sr-xpath-example-0')).toBeTruthy();
+    expect(screen.getByText(t('sr.group.examples'))).toBeTruthy();
+    for (const testId of [
+      'sr-toggle-case-sensitive',
+      'sr-toggle-whole-word',
+      'sr-toggle-text-only',
+    ]) {
+      expect(screen.queryByTestId(testId)).toBeNull();
+    }
+    // Scope and filters stay put while the match row becomes the example row.
+    expect(screen.getByTestId('sr-scope-select')).toBeTruthy();
+    expect(screen.getByTestId('sr-filters-toggle')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('sr-run'));
+    expect(onSearch).toHaveBeenCalledTimes(2);
+    expect(onSearch.mock.calls[1]?.[0].mode).toBe('xpath');
+
+    // A quick example fills the query and keeps focus in the box for immediate editing.
+    fireEvent.change(screen.getByTestId('sr-xpath-examples'), {
+      target: { value: "//note[@type='warning']" },
+    });
+    const queryInput = screen.getByTestId('sr-query-input') as HTMLInputElement;
+    expect(queryInput.value).toBe("//note[@type='warning']");
+    expect(document.activeElement).toBe(queryInput);
+
+    fireEvent.click(screen.getByTestId('sr-mode-plain'));
+    expect(screen.getByTestId('sr-mode-plain').getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByTestId('sr-toggle-case-sensitive')).toBeTruthy();
+    expect(screen.queryByTestId('sr-xpath-examples')).toBeNull();
   });
 
-  it('shows the xpath quick examples only in xpath mode', () => {
+  it('keeps scope visible and sends only the context that scope needs', () => {
+    const onSearch = vi.fn();
+    render(
+      <WorkspaceSearchPanel
+        canWrite
+        currentFilePath="topics/t1.dita"
+        rootMapPath="maps/root.ditamap"
+        result={null}
+        searching={false}
+        health={null}
+        healthLoading={false}
+        onSearch={onSearch}
+        onOpenMatch={() => {}}
+        onRequestHealth={() => {}}
+        onPreviewReplace={() => {}}
+      />,
+    );
+    const scope = screen.getByTestId('sr-scope-select') as HTMLSelectElement;
+    fireEvent.change(screen.getByTestId('sr-query-input'), { target: { value: 'hello' } });
+    expect(scope.value).toBe('workspace');
+    fireEvent.click(screen.getByTestId('sr-run'));
+    expect(onSearch.mock.calls[0]?.[0]).toMatchObject({ scope: 'workspace' });
+    expect('currentFilePath' in onSearch.mock.calls[0]![0]).toBe(false);
+    expect('rootMapPath' in onSearch.mock.calls[0]![0]).toBe(false);
+
+    fireEvent.change(scope, { target: { value: 'current-file' } });
+    fireEvent.click(screen.getByTestId('sr-run'));
+    expect(onSearch.mock.calls[1]?.[0]).toMatchObject({
+      scope: 'current-file',
+      currentFilePath: 'topics/t1.dita',
+    });
+    expect('rootMapPath' in onSearch.mock.calls[1]![0]).toBe(false);
+
+    fireEvent.change(scope, { target: { value: 'active-map-closure' } });
+    fireEvent.click(screen.getByTestId('sr-run'));
+    expect(onSearch.mock.calls[2]?.[0]).toMatchObject({
+      scope: 'active-map-closure',
+      rootMapPath: 'maps/root.ditamap',
+    });
+    expect('currentFilePath' in onSearch.mock.calls[2]![0]).toBe(false);
+  });
+
+  it('disables scopes that have no current file or root map', () => {
     render(
       <WorkspaceSearchPanel
         canWrite
@@ -280,10 +379,162 @@ describe('WorkspaceSearchPanel', () => {
         onPreviewReplace={() => {}}
       />,
     );
-    expect(screen.queryByTestId('sr-xpath-examples')).toBeNull();
+    expect(
+      (screen.getByRole('option', { name: t('sr.scope.currentFile') }) as HTMLOptionElement).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole('option', { name: t('sr.scope.activeMapClosure') }) as HTMLOptionElement)
+        .disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole('option', { name: t('sr.scope.workspace') }) as HTMLOptionElement).disabled,
+    ).toBe(false);
+  });
+
+  it('shows active filters as removable chips and keeps the count in sync', () => {
+    render(
+      <WorkspaceSearchPanel
+        canWrite
+        result={null}
+        searching={false}
+        health={null}
+        healthLoading={false}
+        onSearch={() => {}}
+        onOpenMatch={() => {}}
+        onRequestHealth={() => {}}
+        onPreviewReplace={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('sr-filters-toggle'));
+    const panel = screen.getByTestId('sr-filters-panel');
+    fireEvent.click(within(panel).getByRole('button', { name: t('sr.fileKind.topic') }));
+    fireEvent.click(within(panel).getByRole('button', { name: t('sr.topicType.task') }));
+    fireEvent.change(screen.getByTestId('sr-filter-path-glob'), {
+      target: { value: 'topics/**' },
+    });
+    expect(screen.getByTestId('sr-filter-chip-file-kinds')).toBeTruthy();
+    expect(screen.getByTestId('sr-filter-chip-topic-types')).toBeTruthy();
+    expect(screen.getByTestId('sr-filter-chip-path')).toBeTruthy();
+    expect(screen.getByTestId('sr-filters-toggle').textContent).toContain('3');
+
+    fireEvent.click(
+      within(screen.getByTestId('sr-filter-chip-file-kinds')).getByRole('button'),
+    );
+    expect(screen.queryByTestId('sr-filter-chip-file-kinds')).toBeNull();
+    expect(screen.getByTestId('sr-filters-toggle').textContent).toContain('2');
+
+    fireEvent.click(screen.getByTestId('sr-filters-reset'));
+    expect(screen.queryByTestId('sr-active-filters')).toBeNull();
+  });
+
+  it('marks results stale and blocks replace preview until the query is re-run', () => {
+    const onPreviewReplace = vi.fn();
+    render(
+      <WorkspaceSearchPanel
+        canWrite
+        initialReplaceOpen
+        result={searchResult()}
+        lastExecutedQuery={{ mode: 'plain', query: 'hello', scope: 'workspace' }}
+        searching={false}
+        health={null}
+        healthLoading={false}
+        onSearch={() => {}}
+        onOpenMatch={() => {}}
+        onRequestHealth={() => {}}
+        onPreviewReplace={onPreviewReplace}
+      />,
+    );
+    expect(screen.getByTestId('sr-results-stale')).toBeTruthy();
+    expect(screen.getByTestId('sr-replace-preview').hasAttribute('disabled')).toBe(true);
+
+    fireEvent.change(screen.getByTestId('sr-query-input'), { target: { value: 'hello' } });
+    expect(screen.queryByTestId('sr-results-stale')).toBeNull();
+    expect(screen.getByTestId('sr-replace-preview').hasAttribute('disabled')).toBe(false);
+
+    fireEvent.change(screen.getByTestId('sr-replace-input'), { target: { value: 'hi' } });
+    fireEvent.click(screen.getByTestId('sr-replace-preview'));
+    expect(onPreviewReplace).toHaveBeenCalledTimes(1);
+    // The preview must describe the results on screen, not a half-edited form.
+    expect(onPreviewReplace.mock.calls[0]?.[0].query).toBe('hello');
+  });
+
+  it('adapts the query placeholder to scope and mode', () => {
+    render(
+      <WorkspaceSearchPanel
+        canWrite
+        currentFilePath="topics/t1.dita"
+        rootMapPath="maps/root.ditamap"
+        result={null}
+        searching={false}
+        health={null}
+        healthLoading={false}
+        onSearch={() => {}}
+        onOpenMatch={() => {}}
+        onRequestHealth={() => {}}
+        onPreviewReplace={() => {}}
+      />,
+    );
+    const input = screen.getByTestId('sr-query-input') as HTMLInputElement;
+    const scope = screen.getByTestId('sr-scope-select') as HTMLSelectElement;
+    expect(input.placeholder).toBe(t('sr.queryPlaceholder.workspace'));
+    fireEvent.change(scope, { target: { value: 'current-file' } });
+    expect(input.placeholder).toBe(t('sr.queryPlaceholder.currentFile'));
+    fireEvent.change(scope, { target: { value: 'active-map-closure' } });
+    expect(input.placeholder).toBe(t('sr.queryPlaceholder.activeMap'));
     fireEvent.click(screen.getByTestId('sr-mode-xpath'));
-    expect(screen.getByTestId('sr-xpath-examples')).toBeTruthy();
-    expect(screen.getByTestId('sr-xpath-example-0')).toBeTruthy();
+    expect(input.placeholder).toBe(t('sr.queryPlaceholderXpath'));
+  });
+
+  it('can be driven by a controlled form so the host can preserve it across tool switches', () => {
+    const onFormChange = vi.fn();
+    const form = { ...INITIAL_SEARCH_FORM, mode: 'regex' as const };
+    render(
+      <WorkspaceSearchPanel
+        canWrite
+        form={form}
+        onFormChange={onFormChange}
+        result={null}
+        searching={false}
+        health={null}
+        healthLoading={false}
+        onSearch={() => {}}
+        onOpenMatch={() => {}}
+        onRequestHealth={() => {}}
+        onPreviewReplace={() => {}}
+      />,
+    );
+    expect(screen.getByTestId('sr-mode-regex').getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByTestId('sr-mode-plain'));
+    expect(onFormChange).toHaveBeenCalledTimes(1);
+    const updater = onFormChange.mock.calls[0]?.[0] as (prev: typeof form) => typeof form;
+    expect(updater(form).mode).toBe('plain');
+  });
+
+  it('previews a replace only after IME composition has settled', () => {
+    const onPreviewReplace = vi.fn();
+    render(
+      <WorkspaceSearchPanel
+        canWrite
+        initialReplaceOpen
+        result={searchResult()}
+        searching={false}
+        health={null}
+        healthLoading={false}
+        onSearch={() => {}}
+        onOpenMatch={() => {}}
+        onRequestHealth={() => {}}
+        onPreviewReplace={onPreviewReplace}
+      />,
+    );
+    const replaceInput = screen.getByTestId('sr-replace-input');
+    fireEvent.change(replaceInput, { target: { value: 'hi' } });
+    // Confirming an IME candidate fires Enter while the composition is still open.
+    fireEvent.keyDown(replaceInput, { key: 'Enter', keyCode: 229, isComposing: true });
+    expect(onPreviewReplace).not.toHaveBeenCalled();
+    fireEvent.keyDown(replaceInput, { key: 'Enter' });
+    expect(onPreviewReplace).toHaveBeenCalledTimes(1);
+    expect(onPreviewReplace.mock.calls[0]?.[1]).toBe('hi');
+    expect(onPreviewReplace.mock.calls[0]?.[0].mode).toBe('plain');
   });
 
   it('groups matches per file and jumps to the clicked match', () => {
@@ -706,7 +957,8 @@ describe('WorkspaceSearchPanel embedded in the Map panel', () => {
     expect(html.match(/role="tablist"/g)).toHaveLength(1);
     expect(html).toContain('data-testid="map-tab-tree"');
     expect(html).toContain('data-testid="map-tab-keys"');
-    // The panel keeps only its own title inside the slot; the Search/Health switch lives above it.
+    // The host switch already names the tool, so the panel must not repeat a "Search" / "Health"
+    // header label above its body.
     expect(html).not.toContain('data-testid="sr-tab-search"');
     expect(html).not.toContain('data-testid="sr-tab-health"');
   });
@@ -716,6 +968,8 @@ describe('WorkspaceSearchPanel embedded in the Map panel', () => {
     // The Map panel owns the Search / Health toggle, so the panel must not render a second one.
     expect(screen.queryByTestId('sr-tab-search')).toBeNull();
     expect(screen.queryByTestId('sr-tab-health')).toBeNull();
+    // Nor a second visible label for the active view.
+    expect(screen.queryByRole('heading', { name: t('sr.title') })).toBeNull();
     expect(screen.getByTestId('workspace-search-panel').getAttribute('data-view')).toBe('search');
   });
 

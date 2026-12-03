@@ -1,22 +1,36 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import {
   AlertTriangle,
+  CaseSensitive,
   ChevronDown,
   ChevronRight,
   FileSearch,
+  FileText,
   Filter,
   Loader2,
   RefreshCw,
+  Replace,
   Search,
   Wand2,
+  WholeWord,
+  X,
 } from 'lucide-react';
 import type {
-  ElementAttrFilter,
   WorkspaceHealthReport,
   WorkspaceHealthTargetSummary,
   WorkspaceSearchFileGroup,
   WorkspaceSearchMatch,
-  WorkspaceSearchMode,
   WorkspaceSearchQuery,
   WorkspaceSearchResult,
   WorkspaceSearchScope,
@@ -25,29 +39,42 @@ import { useI18n } from '../i18n/index.js';
 import type { MessageKey } from '../i18n/index.js';
 
 export type WorkspaceSearchPanelView = 'search' | 'health';
+/** The three engines the panel exposes. `element-attr` stays an API capability, not a UI mode. */
+export type SearchUiMode = 'plain' | 'regex' | 'xpath';
 type FileKind = 'topic' | 'ditamap' | 'ditaval';
 type TopicType = 'concept' | 'task' | 'reference' | 'topic';
 
-const MODES: readonly { mode: WorkspaceSearchMode; labelKey: MessageKey }[] = [
-  { mode: 'plain', labelKey: 'sr.mode.plain' },
-  { mode: 'regex', labelKey: 'sr.mode.regex' },
-  { mode: 'xpath', labelKey: 'sr.mode.xpath' },
-  { mode: 'element-attr', labelKey: 'sr.mode.elementAttr' },
+const MODES: readonly { mode: SearchUiMode; labelKey: MessageKey; hintKey: MessageKey }[] = [
+  { mode: 'plain', labelKey: 'sr.mode.plain', hintKey: 'sr.mode.plainHint' },
+  { mode: 'regex', labelKey: 'sr.mode.regex', hintKey: 'sr.mode.regexHint' },
+  { mode: 'xpath', labelKey: 'sr.mode.xpath', hintKey: 'sr.mode.xpathHint' },
 ];
 
-const XPATH_EXAMPLES = ['//note[@type=\'warning\']', '//*[@conref or @conkeyref]', '//image[not(alt)]'] as const;
+const SCOPES: readonly {
+  scope: WorkspaceSearchScope;
+  labelKey: MessageKey;
+  unavailableHintKey?: MessageKey;
+}[] = [
+  { scope: 'workspace', labelKey: 'sr.scope.workspace' },
+  {
+    scope: 'active-map-closure',
+    labelKey: 'sr.scope.activeMapClosure',
+    unavailableHintKey: 'sr.scope.activeMapUnavailable',
+  },
+  {
+    scope: 'current-file',
+    labelKey: 'sr.scope.currentFile',
+    unavailableHintKey: 'sr.scope.currentFileUnavailable',
+  },
+];
+
+const XPATH_EXAMPLES = ["//note[@type='warning']", '//*[@conref or @conkeyref]', '//image[not(alt)]'] as const;
 
 const FILE_KINDS: readonly FileKind[] = ['topic', 'ditamap', 'ditaval'];
 const TOPIC_TYPES: readonly TopicType[] = ['concept', 'task', 'reference', 'topic'];
 
-const SCOPES: readonly { scope: WorkspaceSearchScope; labelKey: MessageKey }[] = [
-  { scope: 'workspace', labelKey: 'sr.scope.workspace' },
-  { scope: 'active-map-closure', labelKey: 'sr.scope.activeMapClosure' },
-  { scope: 'current-file', labelKey: 'sr.scope.currentFile' },
-];
-
 export interface SearchFormState {
-  mode: WorkspaceSearchMode;
+  mode: SearchUiMode;
   query: string;
   caseSensitive: boolean;
   wholeWord: boolean;
@@ -56,7 +83,6 @@ export interface SearchFormState {
   fileKinds: FileKind[];
   topicTypes: TopicType[];
   pathGlob: string;
-  elementFilter: ElementAttrFilter;
 }
 
 export const INITIAL_SEARCH_FORM: SearchFormState = {
@@ -69,12 +95,14 @@ export const INITIAL_SEARCH_FORM: SearchFormState = {
   fileKinds: [],
   topicTypes: [],
   pathGlob: '',
-  elementFilter: {},
 };
 
 /**
  * Compose the wire query from the panel form. Pure so the shell can recompose the same query when
  * it re-runs a replace preview without re-reading the panel's internal state.
+ *
+ * Only the context a scope actually uses is attached: otherwise every active-file switch would
+ * look like a query change and falsely mark fresh results as stale.
  */
 export function composeWorkspaceSearchQuery(
   form: SearchFormState,
@@ -88,13 +116,54 @@ export function composeWorkspaceSearchQuery(
     textOnly: form.textOnly,
     scope: form.scope,
   };
-  if (form.mode === 'element-attr') query.elementFilter = { ...form.elementFilter };
-  if (form.fileKinds.length > 0) query.fileKinds = [...form.fileKinds];
-  if (form.topicTypes.length > 0) query.topicTypes = [...form.topicTypes];
+  if (form.fileKinds.length > 0) query.fileKinds = [...form.fileKinds].sort();
+  if (form.topicTypes.length > 0) query.topicTypes = [...form.topicTypes].sort();
   if (form.pathGlob.trim()) query.pathGlob = form.pathGlob.trim();
-  if (context.currentFilePath) query.currentFilePath = context.currentFilePath;
-  if (context.rootMapPath) query.rootMapPath = context.rootMapPath;
+  if (form.scope === 'current-file' && context.currentFilePath) {
+    query.currentFilePath = context.currentFilePath;
+  }
+  if (form.scope === 'active-map-closure' && context.rootMapPath) {
+    query.rootMapPath = context.rootMapPath;
+  }
   return query;
+}
+
+function normalizedSearchQuery(query: WorkspaceSearchQuery) {
+  const scope = query.scope ?? 'workspace';
+  return {
+    mode: query.mode,
+    query: query.query ?? '',
+    caseSensitive: query.caseSensitive ?? false,
+    wholeWord: query.wholeWord ?? false,
+    textOnly: query.textOnly ?? false,
+    scope,
+    fileKinds: [...(query.fileKinds ?? [])].sort().join('\u0000'),
+    topicTypes: [...(query.topicTypes ?? [])].sort().join('\u0000'),
+    pathGlob: query.pathGlob?.trim() ?? '',
+    currentFilePath: scope === 'current-file' ? (query.currentFilePath ?? '') : '',
+    rootMapPath: scope === 'active-map-closure' ? (query.rootMapPath ?? '') : '',
+  };
+}
+
+/** Compare two wire queries the way the panel composes them (sets, not array order). */
+export function areWorkspaceSearchQueriesEqual(
+  left: WorkspaceSearchQuery,
+  right: WorkspaceSearchQuery,
+): boolean {
+  return JSON.stringify(normalizedSearchQuery(left)) === JSON.stringify(normalizedSearchQuery(right));
+}
+
+/** True when the form no longer describes the query behind the visible results. */
+export function isWorkspaceSearchStale(
+  form: SearchFormState,
+  context: { currentFilePath?: string | null; rootMapPath?: string | null },
+  lastExecutedQuery: WorkspaceSearchQuery | null,
+): boolean {
+  if (!lastExecutedQuery) return false;
+  return !areWorkspaceSearchQueriesEqual(
+    composeWorkspaceSearchQuery(form, context),
+    lastExecutedQuery,
+  );
 }
 
 export interface WorkspaceSearchPanelProps {
@@ -115,6 +184,11 @@ export interface WorkspaceSearchPanelProps {
   focusToken?: number;
   currentFilePath?: string | null;
   rootMapPath?: string | null;
+  /** Controlled form; omit to let the panel own it (tests and standalone previews). */
+  form?: SearchFormState;
+  onFormChange?: Dispatch<SetStateAction<SearchFormState>>;
+  /** The query that produced `result`; enables the stale-results guard when supplied. */
+  lastExecutedQuery?: WorkspaceSearchQuery | null;
   result: WorkspaceSearchResult | null;
   resultError: string | null;
   searching: boolean;
@@ -130,8 +204,11 @@ export interface WorkspaceSearchPanelProps {
 }
 
 /**
- * Left-sidebar Phase 23 search panel: workspace search (text / regex / XPath / element-attribute)
- * plus an on-demand workspace health report. The health tab is never fetched on first paint.
+ * Left-sidebar Phase 23 search panel: workspace search (text / regex / XPath) plus an on-demand
+ * workspace health report. The health tab is never fetched on first paint.
+ *
+ * The query surface is deliberately layered: mode (which engine), scope (which files), match
+ * (which hits) and filters (which file kinds). They must not share one toolbar row again.
  */
 export function WorkspaceSearchPanel({
   canWrite,
@@ -142,6 +219,9 @@ export function WorkspaceSearchPanel({
   focusToken = 0,
   currentFilePath = null,
   rootMapPath = null,
+  form: formProp,
+  onFormChange,
+  lastExecutedQuery = null,
   result,
   resultError,
   searching,
@@ -163,12 +243,20 @@ export function WorkspaceSearchPanel({
    */
   const view = activeView ?? internalView;
   const setView = setInternalView;
-  const [form, setForm] = useState<SearchFormState>(INITIAL_SEARCH_FORM);
+  /**
+   * The form may live in the host so switching back to the map tree does not wipe the query while
+   * the old results are still on screen. The internal copy keeps isolated tests/previews working.
+   */
+  const [internalForm, setInternalForm] = useState<SearchFormState>(INITIAL_SEARCH_FORM);
+  const form = formProp ?? internalForm;
+  const setForm = onFormChange ?? setInternalForm;
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [replaceOpen, setReplaceOpen] = useState(initialReplaceOpen);
   const [replacement, setReplacement] = useState('');
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set<string>());
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const replacePanelId = useId();
+  const filtersPanelId = useId();
 
   useEffect(() => {
     setInternalView(initialView);
@@ -214,14 +302,39 @@ export function WorkspaceSearchPanel({
     };
   }, [focusToken]);
 
+  /**
+   * A file/map can disappear while its scope is selected (closing a tab, switching a root map).
+   * Falling back to the workspace is the only scope that is always searchable.
+   */
+  useEffect(() => {
+    if (form.scope === 'current-file' && !currentFilePath) {
+      setForm((prev) => (prev.scope === 'current-file' ? { ...prev, scope: 'workspace' } : prev));
+    } else if (form.scope === 'active-map-closure' && !rootMapPath) {
+      setForm((prev) =>
+        prev.scope === 'active-map-closure' ? { ...prev, scope: 'workspace' } : prev,
+      );
+    }
+  }, [form.scope, currentFilePath, rootMapPath, setForm]);
+
   const activeFilterCount = useMemo(() => {
     let count = 0;
-    if (form.scope !== 'workspace') count += 1;
     if (form.fileKinds.length > 0) count += 1;
     if (form.topicTypes.length > 0) count += 1;
     if (form.pathGlob.trim()) count += 1;
     return count;
-  }, [form.scope, form.fileKinds, form.topicTypes, form.pathGlob]);
+  }, [form.fileKinds, form.topicTypes, form.pathGlob]);
+
+  const isStale = useMemo(
+    () => isWorkspaceSearchStale(form, { currentFilePath, rootMapPath }, lastExecutedQuery),
+    [form, currentFilePath, rootMapPath, lastExecutedQuery],
+  );
+
+  const patchForm = useCallback(
+    (patch: Partial<SearchFormState>) => {
+      setForm((prev) => ({ ...prev, ...patch }));
+    },
+    [setForm],
+  );
 
   const runSearch = useCallback(() => {
     setView('search');
@@ -231,9 +344,109 @@ export function WorkspaceSearchPanel({
   const toggleValue = <T extends string>(list: T[], value: T): T[] =>
     list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
 
-  const xpathDisabled = form.mode !== 'xpath';
   const xpathReadOnly = form.mode === 'xpath';
-  const canPreviewReplace = canWrite && !xpathReadOnly && result !== null && result.totalMatches > 0;
+  const canPreviewReplace =
+    canWrite && !xpathReadOnly && result !== null && result.totalMatches > 0 && !isStale;
+  const previewQuery = useMemo(
+    () => lastExecutedQuery ?? composeWorkspaceSearchQuery(form, { currentFilePath, rootMapPath }),
+    [lastExecutedQuery, form, currentFilePath, rootMapPath],
+  );
+
+  const requestPreviewReplace = useCallback(() => {
+    if (!canPreviewReplace) return;
+    onPreviewReplace(previewQuery, replacement);
+  }, [canPreviewReplace, onPreviewReplace, previewQuery, replacement]);
+
+  const clearFilters = useCallback(() => {
+    setForm((prev) => ({ ...prev, fileKinds: [], topicTypes: [], pathGlob: '' }));
+  }, [setForm]);
+
+  const isScopeUnavailable = useCallback(
+    (scope: WorkspaceSearchScope): boolean =>
+      (scope === 'current-file' && !currentFilePath) ||
+      (scope === 'active-map-closure' && !rootMapPath),
+    [currentFilePath, rootMapPath],
+  );
+
+  const scopeLabelKey: MessageKey =
+    form.scope === 'current-file'
+      ? 'sr.scope.currentFile'
+      : form.scope === 'active-map-closure'
+        ? 'sr.scope.activeMapClosure'
+        : 'sr.scope.workspace';
+
+  const placeholderKey: MessageKey = xpathReadOnly
+    ? 'sr.queryPlaceholderXpath'
+    : form.scope === 'current-file'
+      ? 'sr.queryPlaceholder.currentFile'
+      : form.scope === 'active-map-closure'
+        ? 'sr.queryPlaceholder.activeMap'
+        : 'sr.queryPlaceholder.workspace';
+
+  const executedCriteria = useMemo(() => {
+    if (!lastExecutedQuery) return null;
+    const mode = MODES.find((option) => option.mode === lastExecutedQuery.mode);
+    const scope = SCOPES.find(
+      (option) => option.scope === (lastExecutedQuery.scope ?? 'workspace'),
+    );
+    return {
+      query: lastExecutedQuery.query.trim(),
+      mode: t(mode?.labelKey ?? 'sr.mode.plain'),
+      scope: t(scope?.labelKey ?? 'sr.scope.workspace'),
+    };
+  }, [lastExecutedQuery, t]);
+
+  const criteriaText = executedCriteria
+    ? executedCriteria.query
+      ? t('sr.results.criteria', executedCriteria)
+      : t('sr.results.criteriaNoQuery', {
+          mode: executedCriteria.mode,
+          scope: executedCriteria.scope,
+        })
+    : null;
+
+  const onModeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const index = MODES.findIndex((option) => option.mode === form.mode);
+    let next = index < 0 ? 0 : index;
+    if (event.key === 'ArrowLeft') next = (index - 1 + MODES.length) % MODES.length;
+    else if (event.key === 'ArrowRight') next = (index + 1) % MODES.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = MODES.length - 1;
+    const mode = MODES[next]?.mode;
+    if (!mode) return;
+    patchForm({ mode });
+    event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+  };
+
+  const filterButton = (
+    <button
+      type="button"
+      onClick={() => setFiltersOpen((prev) => !prev)}
+      aria-expanded={filtersOpen}
+      aria-controls={filtersPanelId}
+      data-testid="sr-filters-toggle"
+      title={
+        activeFilterCount > 0
+          ? t('sr.filters.activeCount', { count: activeFilterCount })
+          : t('sr.filters.toggle')
+      }
+      className={`inline-flex h-6 shrink-0 items-center gap-0.5 rounded border px-1.5 text-[10.5px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 ${
+        filtersOpen || activeFilterCount > 0
+          ? 'border-blue-300 bg-blue-50 text-blue-700'
+          : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+      }`}
+    >
+      <Filter className="h-3 w-3" aria-hidden="true" />
+      <span>{t('sr.filters.toggle')}</span>
+      {activeFilterCount > 0 ? (
+        <span className="rounded-full bg-blue-600 px-1 font-mono text-[8.5px] leading-3 text-white">
+          {activeFilterCount}
+        </span>
+      ) : null}
+    </button>
+  );
 
   return (
     <section
@@ -242,16 +455,16 @@ export function WorkspaceSearchPanel({
       data-testid="workspace-search-panel"
       data-view={view}
     >
-      <div className="shrink-0 border-b border-slate-200 px-2 pt-2">
-        <div className="flex items-center gap-1">
-          <Search className="h-3.5 w-3.5 shrink-0 text-blue-600" aria-hidden="true" />
-          <h2 className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-800">
-            {t('sr.title')}
-          </h2>
-        </div>
-        {hideViewTabs ? null : (
+      {/*
+        The panel never repeats a view label that the surrounding sidebar already shows. Embedded in
+        the Map panel (`hideViewTabs`) the host's own switch names the active tool, and a local
+        "Search" header would also be wrong while the health view is active. Standalone, the tab
+        strip alone names the two views — no second title above it.
+      */}
+      {hideViewTabs ? null : (
+        <div className="shrink-0 border-b border-slate-200 px-2.5 py-2">
           <div
-            className="mt-1.5 grid grid-cols-2 gap-0.5 rounded-md bg-slate-100 p-0.5"
+            className="grid grid-cols-2 gap-0.5 rounded-md bg-slate-100 p-0.5"
             role="tablist"
             aria-label={t('sr.tabAria')}
           >
@@ -274,342 +487,459 @@ export function WorkspaceSearchPanel({
               </button>
             ))}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {view === 'search' ? (
         <>
-          <div className="shrink-0 space-y-1.5 border-b border-slate-200 px-2 py-2">
-            <div
-              className="grid grid-cols-4 gap-0.5 rounded-md bg-slate-100 p-0.5"
-              role="group"
-              aria-label={t('sr.modeAria')}
+          <search className="shrink-0 border-b border-slate-200 px-2.5 py-2">
+            <form
+              className="space-y-2"
+              onSubmit={(ev) => {
+                ev.preventDefault();
+                runSearch();
+              }}
             >
-              {MODES.map((option) => (
-                <button
-                  key={option.mode}
-                  type="button"
-                  aria-pressed={form.mode === option.mode}
-                  data-testid={`sr-mode-${option.mode}`}
-                  onClick={() => setForm((prev) => ({ ...prev, mode: option.mode }))}
-                  className={`truncate rounded px-0.5 py-1 text-[9.5px] font-semibold transition-colors ${
-                    form.mode === option.mode
-                      ? 'bg-white text-blue-700 shadow-sm'
-                      : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  {t(option.labelKey)}
-                </button>
-              ))}
-            </div>
-
-            {form.mode === 'element-attr' ? (
-              <div className="space-y-1" data-testid="sr-element-filter">
-                <div className="grid grid-cols-2 gap-1">
-                  <FilterInput
-                    label={t('sr.elementFilter.tag')}
-                    placeholder={t('sr.elementFilter.tagPlaceholder')}
-                    value={form.elementFilter.tagName ?? ''}
-                    onChange={(tagName) =>
-                      setForm((prev) => ({ ...prev, elementFilter: { ...prev.elementFilter, tagName } }))
-                    }
-                  />
-                  <FilterInput
-                    label={t('sr.elementFilter.attr')}
-                    placeholder={t('sr.elementFilter.attrPlaceholder')}
-                    value={form.elementFilter.attrName ?? ''}
-                    onChange={(attrName) =>
-                      setForm((prev) => ({ ...prev, elementFilter: { ...prev.elementFilter, attrName } }))
-                    }
-                  />
-                </div>
-                <FilterInput
-                  label={t('sr.elementFilter.text')}
-                  placeholder={t('sr.elementFilter.textPlaceholder')}
-                  value={form.elementFilter.textContains ?? ''}
-                  onChange={(textContains) =>
-                    setForm((prev) => ({
-                      ...prev,
-                      elementFilter: { ...prev.elementFilter, textContains },
-                    }))
-                  }
-                />
-                <button
-                  type="button"
-                  onClick={runSearch}
-                  data-testid="sr-run"
-                  aria-label={t('sr.search')}
-                  className="flex w-full items-center justify-center gap-1 rounded-md bg-blue-600 px-1.5 py-1 text-[10.5px] font-semibold text-white hover:bg-blue-500"
-                >
-                  {searching ? (
-                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Search className="h-3 w-3" aria-hidden="true" />
-                  )}
-                  <span>{t('sr.search')}</span>
-                </button>
-              </div>
-            ) : (
               <div className="flex items-center gap-1">
-                <input
-                  ref={inputRef}
-                  type="text"
-                  aria-label={t('sr.queryAria')}
-                  data-testid="sr-query-input"
-                  value={form.query}
-                  placeholder={t(
-                    form.mode === 'xpath' ? 'sr.queryPlaceholderXpath' : 'sr.queryPlaceholder',
-                  )}
-                  onChange={(ev) => setForm((prev) => ({ ...prev, query: ev.target.value }))}
-                  onKeyDown={(ev) => {
-                    if (ev.key === 'Enter') {
-                      ev.preventDefault();
-                      runSearch();
-                    }
-                  }}
-                  className="min-w-0 flex-1 rounded-md border border-slate-200 px-1.5 py-1 font-mono text-[11px] focus:border-blue-400 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={runSearch}
-                  data-testid="sr-run"
-                  aria-label={t('sr.search')}
-                  className="shrink-0 rounded-md bg-blue-600 p-1.5 text-white hover:bg-blue-500"
-                >
-                  {searching ? (
-                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Search className="h-3 w-3" aria-hidden="true" />
-                  )}
-                </button>
-              </div>
-            )}
-
-            <div className="flex items-center gap-1">
-              <TogglePill
-                active={form.caseSensitive}
-                label={t('sr.toggle.caseSensitive')}
-                hint={t('sr.toggle.caseSensitiveHint')}
-                testId="sr-toggle-case-sensitive"
-                onClick={() => setForm((prev) => ({ ...prev, caseSensitive: !prev.caseSensitive }))}
-              />
-              <TogglePill
-                active={form.wholeWord}
-                label={t('sr.toggle.wholeWord')}
-                hint={t('sr.toggle.wholeWordHint')}
-                testId="sr-toggle-whole-word"
-                onClick={() => setForm((prev) => ({ ...prev, wholeWord: !prev.wholeWord }))}
-              />
-              <button
-                type="button"
-                aria-pressed={form.textOnly}
-                title={t('sr.toggle.textOnlyHint')}
-                data-testid="sr-toggle-text-only"
-                onClick={() => setForm((prev) => ({ ...prev, textOnly: !prev.textOnly }))}
-                className={`truncate rounded border px-1 py-0.5 text-[9.5px] font-semibold transition-colors ${
-                  form.textOnly
-                    ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
-                    : 'border-slate-200 text-slate-500 hover:bg-slate-50'
-                }`}
-              >
-                {t('sr.toggle.textOnly')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setFiltersOpen((prev) => !prev)}
-                aria-expanded={filtersOpen}
-                data-testid="sr-filters-toggle"
-                className="ml-auto inline-flex items-center gap-0.5 rounded border border-slate-200 px-1 py-0.5 text-[9.5px] font-semibold text-slate-600 hover:bg-slate-50"
-              >
-                <Filter className="h-2.5 w-2.5" aria-hidden="true" />
-                {t('sr.filters.toggle')}
-                {activeFilterCount > 0 ? (
-                  <span className="rounded-full bg-blue-600 px-1 font-mono text-[8.5px] text-white">
-                    {activeFilterCount}
-                  </span>
-                ) : null}
-              </button>
-            </div>
-
-            {!xpathDisabled ? (
-              <div
-                className="flex flex-wrap gap-1"
-                role="group"
-                aria-label={t('sr.xpathExamplesAria')}
-                data-testid="sr-xpath-examples"
-              >
-                {XPATH_EXAMPLES.map((example, index) => (
-                  <button
-                    key={example}
-                    type="button"
-                    title={example}
-                    data-testid={`sr-xpath-example-${index}`}
-                    onClick={() => setForm((prev) => ({ ...prev, query: example }))}
-                    className="max-w-full truncate rounded-full border border-slate-200 bg-slate-50 px-1 py-0.5 font-mono text-[8.5px] text-slate-600 hover:border-blue-300 hover:text-blue-700"
-                  >
-                    {example}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-
-            {filtersOpen ? (
-              <div className="space-y-1 rounded-md border border-slate-200 bg-slate-50/70 p-1.5">
-                <select
-                  aria-label={t('sr.filter.scope')}
-                  data-testid="sr-filter-scope"
-                  value={form.scope}
-                  onChange={(ev) =>
-                    setForm((prev) => ({ ...prev, scope: ev.target.value as WorkspaceSearchScope }))
-                  }
-                  className="w-full rounded border border-slate-200 bg-white px-1 py-0.5 text-[10px]"
-                >
-                  {SCOPES.map((option) => (
-                    <option key={option.scope} value={option.scope}>
-                      {t(option.labelKey)}
-                    </option>
-                  ))}
-                </select>
-                <div className="flex flex-wrap gap-1">
-                  {FILE_KINDS.map((kind) => (
-                    <TogglePill
-                      key={kind}
-                      active={form.fileKinds.includes(kind)}
-                      label={t(`sr.fileKind.${kind}` as MessageKey)}
-                      onClick={() =>
-                        setForm((prev) => ({ ...prev, fileKinds: toggleValue(prev.fileKinds, kind) }))
-                      }
-                    />
-                  ))}
+                <div className="relative min-w-0 flex-1">
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    aria-label={t('sr.queryAria')}
+                    data-testid="sr-query-input"
+                    value={form.query}
+                    placeholder={t(placeholderKey)}
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    enterKeyHint="search"
+                    onChange={(ev) => patchForm({ query: ev.target.value })}
+                    className="h-7 w-full min-w-0 rounded-md border border-slate-200 pl-1.5 pr-6 font-mono text-[11px] text-slate-800 placeholder:text-slate-400 focus-visible:border-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+                  />
+                  {form.query ? (
+                    <button
+                      type="button"
+                      data-testid="sr-clear-query"
+                      aria-label={t('sr.clear')}
+                      title={t('sr.clear')}
+                      onClick={() => {
+                        patchForm({ query: '' });
+                        inputRef.current?.focus();
+                      }}
+                      className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+                    >
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  ) : null}
                 </div>
-                <div className="flex flex-wrap gap-1">
-                  {TOPIC_TYPES.map((topicType) => (
-                    <TogglePill
-                      key={topicType}
-                      active={form.topicTypes.includes(topicType)}
-                      label={t(`sr.topicType.${topicType}` as MessageKey)}
-                      onClick={() =>
-                        setForm((prev) => ({
-                          ...prev,
-                          topicTypes: toggleValue(prev.topicTypes, topicType),
-                        }))
-                      }
-                    />
-                  ))}
-                </div>
-                <input
-                  type="text"
-                  aria-label={t('sr.filter.pathGlob')}
-                  placeholder={t('sr.filter.globPlaceholder')}
-                  value={form.pathGlob}
-                  onChange={(ev) => setForm((prev) => ({ ...prev, pathGlob: ev.target.value }))}
-                  className="w-full rounded border border-slate-200 px-1 py-0.5 font-mono text-[10px]"
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    setForm((prev) => ({
-                      ...INITIAL_SEARCH_FORM,
-                      mode: prev.mode,
-                      query: prev.query,
-                      caseSensitive: prev.caseSensitive,
-                      wholeWord: prev.wholeWord,
-                      textOnly: prev.textOnly,
-                    }))
-                  }
-                  className="text-[9.5px] font-semibold text-blue-700 hover:underline"
-                >
-                  {t('sr.filters.reset')}
-                </button>
-              </div>
-            ) : null}
-
-            {canWrite && replaceOpen ? (
-              <div className="space-y-1 rounded-md border border-blue-200 bg-blue-50/50 p-1.5">
                 {canWrite ? (
-                  <>
+                  <button
+                    type="button"
+                    data-testid="sr-replace-toggle"
+                    aria-expanded={replaceOpen}
+                    aria-controls={replacePanelId}
+                    title={t('sr.replace.toggle')}
+                    aria-label={t('sr.replace.toggle')}
+                    onClick={() => setReplaceOpen((prev) => !prev)}
+                    className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-1.5 text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 ${
+                      replaceOpen
+                        ? 'border-blue-300 bg-blue-50 text-blue-700'
+                        : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700'
+                    }`}
+                  >
+                    <Replace className="h-3 w-3" aria-hidden="true" />
+                    <span>{t('sr.replace.toggle')}</span>
+                  </button>
+                ) : null}
+                <SearchSubmitButton searching={searching} label={t('sr.search')} />
+              </div>
+
+              {canWrite && replaceOpen ? (
+                <div id={replacePanelId} className="space-y-1">
+                  <div className="flex items-center gap-1">
                     <input
                       type="text"
                       aria-label={t('sr.replace.placeholder')}
                       data-testid="sr-replace-input"
                       value={replacement}
                       placeholder={t('sr.replace.placeholder')}
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
                       onChange={(ev) => setReplacement(ev.target.value)}
-                      className="w-full rounded border border-slate-200 px-1 py-0.5 font-mono text-[10.5px]"
+                      onKeyDown={(ev) => {
+                        if (ev.key !== 'Enter') return;
+                        // IME candidates confirm with Enter/keyCode 229; never replace mid-commit.
+                        const native = ev.nativeEvent;
+                        if (native.isComposing || native.keyCode === 229) return;
+                        ev.preventDefault();
+                        requestPreviewReplace();
+                      }}
+                      className="h-7 min-w-0 flex-1 rounded-md border border-blue-200 bg-white pl-1.5 pr-1.5 font-mono text-[10.5px] text-slate-800 placeholder:text-slate-400 focus-visible:border-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
                     />
                     <button
                       type="button"
                       data-testid="sr-replace-preview"
                       disabled={!canPreviewReplace}
-                      onClick={() => {
-                        onPreviewReplace(
-                          composeWorkspaceSearchQuery(form, { currentFilePath, rootMapPath }),
-                          replacement,
-                        );
-                      }}
-                      className="inline-flex w-full items-center justify-center gap-1 rounded-md bg-blue-600 px-1.5 py-1 text-[10px] font-semibold text-white hover:bg-blue-500 disabled:opacity-40"
+                      title={t('sr.replace.preview')}
+                      aria-label={t('sr.replace.preview')}
+                      onClick={requestPreviewReplace}
+                      className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-blue-300 bg-white px-1.5 text-[10.5px] font-semibold text-blue-700 transition-colors hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 disabled:opacity-40"
                     >
-                      <Wand2 className="h-2.5 w-2.5" aria-hidden="true" />
-                      {t('sr.replace.preview')}
+                      <Wand2 className="h-3 w-3" aria-hidden="true" />
+                      <span>{t('sr.replace.previewShort')}</span>
                     </button>
-                  </>
-                ) : (
-                  <p className="text-[10px] leading-snug text-slate-500">{t('sr.replace.readOnly')}</p>
-                )}
-                {xpathReadOnly ? (
-                  <p className="text-[9.5px] leading-snug text-amber-700">{t('sr.replace.xpathReadOnly')}</p>
-                ) : null}
-              </div>
-            ) : null}
+                  </div>
+                  {xpathReadOnly ? (
+                    <p className="text-[9.5px] leading-snug text-amber-700">
+                      {t('sr.replace.xpathReadOnly')}
+                    </p>
+                  ) : isStale ? (
+                    <p className="text-[9.5px] leading-snug text-amber-700">{t('sr.results.stale')}</p>
+                  ) : null}
+                </div>
+              ) : null}
 
-            {canWrite ? (
-              <button
-                type="button"
-                aria-expanded={replaceOpen}
-                data-testid="sr-replace-toggle"
-                onClick={() => setReplaceOpen((prev) => !prev)}
-                className="text-[9.5px] font-semibold text-slate-500 hover:text-slate-800"
-              >
-                {replaceOpen ? '▾ ' : '▸ '}
-                {t('sr.replace.toggle')}
-              </button>
-            ) : null}
-          </div>
+              <div className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-x-3 gap-y-1.5 @max-[360px]:grid-cols-1">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="w-7 shrink-0 text-[9.5px] font-medium text-slate-400">
+                    {t('sr.group.mode')}
+                  </span>
+                  <div
+                    role="radiogroup"
+                    aria-label={t('sr.modeAria')}
+                    onKeyDown={onModeKeyDown}
+                    className="flex min-w-0 flex-1 items-center gap-0.5 rounded-md border border-slate-200 bg-slate-100/90 p-0.5"
+                  >
+                    {MODES.map((option) => {
+                      const active = form.mode === option.mode;
+                      return (
+                        <button
+                          key={option.mode}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          tabIndex={active ? 0 : -1}
+                          data-testid={`sr-mode-${option.mode}`}
+                          title={t(option.hintKey)}
+                          onClick={() => patchForm({ mode: option.mode })}
+                          className={`min-w-0 flex-1 truncate rounded px-1 py-0.5 text-[10.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 ${
+                            active
+                              ? 'bg-white text-blue-800 shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {t(option.labelKey)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="w-7 shrink-0 text-[9.5px] font-medium text-slate-400">
+                    {t('sr.group.scope')}
+                  </span>
+                  <select
+                    data-testid="sr-scope-select"
+                    aria-label={t('sr.group.scope')}
+                    value={form.scope}
+                    onChange={(ev) =>
+                      patchForm({ scope: ev.target.value as WorkspaceSearchScope })
+                    }
+                    className="h-6 min-w-0 flex-1 rounded border border-slate-200 bg-white px-1 text-[10.5px] text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+                  >
+                    {SCOPES.map((option) => {
+                      const unavailable = isScopeUnavailable(option.scope);
+                      return (
+                        <option
+                          key={option.scope}
+                          value={option.scope}
+                          disabled={unavailable}
+                          title={
+                            unavailable && option.unavailableHintKey
+                              ? t(option.unavailableHintKey)
+                              : undefined
+                          }
+                        >
+                          {t(option.labelKey)}
+                        </option>
+                      );
+                    })}
+                  </select>
+                  {filterButton}
+                </div>
+
+                {xpathReadOnly ? (
+                  <div className="col-span-full flex min-w-0 items-center gap-1.5">
+                    <span className="w-7 shrink-0 text-[9.5px] font-medium text-slate-400">
+                      {t('sr.group.examples')}
+                    </span>
+                    <select
+                      aria-label={t('sr.xpathExamplesAria')}
+                      data-testid="sr-xpath-examples"
+                      value=""
+                      onChange={(ev) => {
+                        const example = ev.target.value;
+                        if (!example) return;
+                        patchForm({ query: example });
+                        inputRef.current?.focus();
+                      }}
+                      className="h-6 min-w-0 flex-1 rounded border border-slate-200 bg-white px-1 font-mono text-[9.5px] text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+                    >
+                      <option value="">{t('sr.xpathExample.placeholder')}</option>
+                      {XPATH_EXAMPLES.map((example, index) => (
+                        <option
+                          key={example}
+                          value={example}
+                          data-testid={`sr-xpath-example-${index}`}
+                        >
+                          {example}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="col-span-full flex min-w-0 items-center gap-1.5">
+                    <span className="w-7 shrink-0 text-[9.5px] font-medium text-slate-400">
+                      {t('sr.group.match')}
+                    </span>
+                    <div className="flex min-w-0 flex-1 items-center gap-1">
+                      <TogglePill
+                        active={form.caseSensitive}
+                        label={t('sr.toggle.caseSensitive')}
+                        hint={t('sr.toggle.caseSensitiveHint')}
+                        testId="sr-toggle-case-sensitive"
+                        icon={<CaseSensitive className="h-3 w-3" aria-hidden="true" />}
+                        onClick={() => patchForm({ caseSensitive: !form.caseSensitive })}
+                      />
+                      <TogglePill
+                        active={form.wholeWord}
+                        label={t('sr.toggle.wholeWord')}
+                        hint={t('sr.toggle.wholeWordHint')}
+                        testId="sr-toggle-whole-word"
+                        icon={<WholeWord className="h-3 w-3" aria-hidden="true" />}
+                        onClick={() => patchForm({ wholeWord: !form.wholeWord })}
+                      />
+                      <TogglePill
+                        active={form.textOnly}
+                        label={t('sr.toggle.textOnly')}
+                        hint={t('sr.toggle.textOnlyHint')}
+                        testId="sr-toggle-text-only"
+                        icon={<FileText className="h-3 w-3" aria-hidden="true" />}
+                        onClick={() => patchForm({ textOnly: !form.textOnly })}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {activeFilterCount > 0 ? (
+                <div
+                  className="flex flex-nowrap items-center gap-1 overflow-x-auto pb-0.5"
+                  data-testid="sr-active-filters"
+                >
+                  {form.fileKinds.length > 0 ? (
+                    <FilterChip
+                      testId="sr-filter-chip-file-kinds"
+                      label={t('sr.filter.chip.fileKinds', {
+                        value: form.fileKinds
+                          .map((kind) => t(`sr.fileKind.${kind}` as MessageKey))
+                          .join(', '),
+                      })}
+                      removeLabel={t('sr.filter.removeChip', { label: t('sr.filter.fileKinds') })}
+                      onRemove={() => patchForm({ fileKinds: [] })}
+                    />
+                  ) : null}
+                  {form.topicTypes.length > 0 ? (
+                    <FilterChip
+                      testId="sr-filter-chip-topic-types"
+                      label={t('sr.filter.chip.topicTypes', {
+                        value: form.topicTypes
+                          .map((topicType) => t(`sr.topicType.${topicType}` as MessageKey))
+                          .join(', '),
+                      })}
+                      removeLabel={t('sr.filter.removeChip', { label: t('sr.filter.topicTypes') })}
+                      onRemove={() => patchForm({ topicTypes: [] })}
+                    />
+                  ) : null}
+                  {form.pathGlob.trim() ? (
+                    <FilterChip
+                      testId="sr-filter-chip-path"
+                      label={t('sr.filter.chip.path', { value: form.pathGlob.trim() })}
+                      removeLabel={t('sr.filter.removeChip', { label: t('sr.filter.pathGlob') })}
+                      onRemove={() => patchForm({ pathGlob: '' })}
+                    />
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={clearFilters}
+                    className="shrink-0 whitespace-nowrap text-[9.5px] font-semibold text-blue-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+                  >
+                    {t('sr.filter.clear')}
+                  </button>
+                </div>
+              ) : null}
+
+              {filtersOpen ? (
+                <div
+                  id={filtersPanelId}
+                  className="space-y-2 rounded-md border border-slate-200 bg-slate-50/70 p-2"
+                  data-testid="sr-filters-panel"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[9.5px] font-semibold tracking-wide text-slate-400">
+                      {t('sr.filters.title')}
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="sr-filters-reset"
+                      onClick={clearFilters}
+                      className="text-[9.5px] font-semibold text-blue-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+                    >
+                      {t('sr.filters.reset')}
+                    </button>
+                  </div>
+                  <FilterGroup label={t('sr.filter.fileKinds')}>
+                    {FILE_KINDS.map((kind) => (
+                      <TogglePill
+                        key={kind}
+                        active={form.fileKinds.includes(kind)}
+                        label={t(`sr.fileKind.${kind}` as MessageKey)}
+                        onClick={() =>
+                          setForm((prev) => ({
+                            ...prev,
+                            fileKinds: toggleValue(prev.fileKinds, kind),
+                          }))
+                        }
+                      />
+                    ))}
+                  </FilterGroup>
+                  <FilterGroup label={t('sr.filter.topicTypes')}>
+                    {TOPIC_TYPES.map((topicType) => (
+                      <TogglePill
+                        key={topicType}
+                        active={form.topicTypes.includes(topicType)}
+                        label={t(`sr.topicType.${topicType}` as MessageKey)}
+                        onClick={() =>
+                          setForm((prev) => ({
+                            ...prev,
+                            topicTypes: toggleValue(prev.topicTypes, topicType),
+                          }))
+                        }
+                      />
+                    ))}
+                  </FilterGroup>
+                  <div className="space-y-0.5">
+                    <span className="block text-[9px] font-semibold tracking-wide text-slate-400">
+                      {t('sr.filter.pathGlob')}
+                    </span>
+                    <input
+                      type="text"
+                      aria-label={t('sr.filter.pathGlob')}
+                      data-testid="sr-filter-path-glob"
+                      placeholder={t('sr.filter.globPlaceholder')}
+                      value={form.pathGlob}
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      enterKeyHint="search"
+                      onChange={(ev) => patchForm({ pathGlob: ev.target.value })}
+                      className="h-6 w-full rounded border border-slate-200 bg-white px-1 font-mono text-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+                    />
+                  </div>
+                </div>
+              ) : null}
+            </form>
+          </search>
 
           <div className="min-h-0 flex-1 overflow-auto" data-testid="sr-results">
             {searching ? (
-              <p className="flex items-center gap-1.5 px-2 py-3 text-[11px] text-slate-500">
+              <p
+                role="status"
+                aria-live="polite"
+                className="flex items-center gap-1.5 px-2.5 py-3 text-[11px] text-slate-500"
+              >
                 <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
                 {t('sr.searching')}
               </p>
             ) : resultError ? (
-              <p role="alert" className="flex items-start gap-1 px-2 py-3 text-[11px] text-rose-700">
+              <p role="alert" className="flex items-start gap-1 px-2.5 py-3 text-[11px] text-rose-700">
                 <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
                 {resultError}
               </p>
             ) : !result ? (
-              <p className="flex flex-col items-center gap-1 px-3 py-6 text-center text-[10.5px] text-slate-400">
+              <p className="flex flex-col items-center gap-1 px-2.5 py-6 text-center text-[10.5px] text-slate-400">
                 <FileSearch className="h-5 w-5 text-slate-300" aria-hidden="true" />
-                {t('sr.results.idle')}
+                {t(xpathReadOnly ? 'sr.results.idleXpath' : 'sr.results.idleScoped', {
+                  scope: t(scopeLabelKey),
+                })}
               </p>
-            ) : result.files.length === 0 ? (
-              <p className="px-2 py-3 text-[11px] text-slate-400">{t('sr.results.empty')}</p>
             ) : (
               <div>
-                <p className="sticky top-0 z-10 border-b border-slate-200 bg-white/95 px-2 py-1 text-[9.5px] font-semibold text-slate-500">
-                  {t('sr.results.summaryTime', {
-                    files: result.totalFiles,
-                    matches: result.totalMatches,
-                    duration: result.durationMs,
-                  })}
-                </p>
+                {isStale ? (
+                  <div
+                    data-testid="sr-results-stale"
+                    className="flex items-start gap-1 border-b border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[9.5px] leading-snug text-amber-800"
+                  >
+                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 flex-1">{t('sr.results.stale')}</span>
+                    <button
+                      type="button"
+                      onClick={runSearch}
+                      className="shrink-0 font-semibold underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+                    >
+                      {t('sr.results.rerun')}
+                    </button>
+                  </div>
+                ) : null}
+                <div
+                  className="sticky top-0 z-10 border-b border-slate-200 bg-white/95 px-2.5 py-1"
+                  data-testid="sr-results-summary"
+                >
+                  <div className="flex items-center gap-1">
+                    <p
+                      className="min-w-0 flex-1 truncate text-[9.5px] font-semibold text-slate-600"
+                      title={criteriaText ?? undefined}
+                    >
+                      {criteriaText ??
+                        t('sr.results.summaryTime', {
+                          files: result.totalFiles,
+                          matches: result.totalMatches,
+                          duration: result.durationMs,
+                        })}
+                    </p>
+                    <button
+                      type="button"
+                      data-testid="sr-results-rerun"
+                      onClick={runSearch}
+                      title={t('sr.results.rerun')}
+                      aria-label={t('sr.results.rerun')}
+                      className="shrink-0 rounded p-0.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+                    >
+                      <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                  {criteriaText ? (
+                    <p role="status" aria-live="polite" className="text-[9px] text-slate-400">
+                      {t('sr.results.summaryTime', {
+                        files: result.totalFiles,
+                        matches: result.totalMatches,
+                        duration: result.durationMs,
+                      })}
+                    </p>
+                  ) : null}
+                </div>
                 {result.truncated ? (
-                  <p className="border-b border-amber-200 bg-amber-50 px-2 py-1 text-[9.5px] text-amber-800">
+                  <p className="border-b border-amber-200 bg-amber-50 px-2.5 py-1 text-[9.5px] text-amber-800">
                     {t('sr.results.truncated', { count: result.totalMatches })}
                   </p>
                 ) : null}
-                <ul>
-                  {result.files.map((group) => {
+                {result.files.length === 0 ? (
+                  <p className="px-2.5 py-3 text-[11px] text-slate-400">{t('sr.results.empty')}</p>
+                ) : (
+                  <ul>
+                    {result.files.map((group) => {
                     const isCollapsed = collapsed.has(group.filePath);
                     return (
                       <li key={group.filePath} data-testid="sr-result-file" data-file-path={group.filePath}>
@@ -625,7 +955,7 @@ export function WorkspaceSearchPanel({
                               return next;
                             })
                           }
-                          className="flex w-full items-center gap-1 border-b border-slate-100 bg-slate-50/60 px-2 py-1 text-left hover:bg-slate-100"
+                          className="flex w-full items-center gap-1 border-b border-slate-100 bg-slate-50/60 px-2.5 py-1 text-left hover:bg-slate-100"
                         >
                           {isCollapsed ? (
                             <ChevronRight className="h-2.5 w-2.5 shrink-0 text-slate-400" aria-hidden="true" />
@@ -653,7 +983,7 @@ export function WorkspaceSearchPanel({
                                     line: match.line,
                                   })}
                                   onClick={() => onOpenMatch(match, group)}
-                                  className="flex w-full flex-col gap-0.5 border-b border-slate-50 px-2 py-1 text-left hover:bg-blue-50/60"
+                                  className="flex w-full flex-col gap-0.5 border-b border-slate-50 px-2.5 py-1 text-left hover:bg-blue-50/60"
                                 >
                                   <span className="flex items-center gap-1">
                                     <span className="shrink-0 font-mono text-[9px] text-slate-400">
@@ -686,14 +1016,15 @@ export function WorkspaceSearchPanel({
                       </li>
                     );
                   })}
-                </ul>
+                  </ul>
+                )}
               </div>
             )}
           </div>
         </>
       ) : (
         <div className="min-h-0 flex-1 overflow-auto" data-testid="sr-health">
-          <div className="flex items-center gap-1 border-b border-slate-200 px-2 py-1.5">
+          <div className="flex items-center gap-1 border-b border-slate-200 px-2.5 py-1.5">
             <span className="min-w-0 flex-1 truncate text-[10px] font-semibold text-slate-600">
               {health?.rootMapPath ?? t('sr.tab.health')}
             </span>
@@ -713,18 +1044,18 @@ export function WorkspaceSearchPanel({
             </button>
           </div>
           {healthLoading ? (
-            <p className="flex items-center gap-1.5 px-2 py-3 text-[11px] text-slate-500">
+            <p className="flex items-center gap-1.5 px-2.5 py-3 text-[11px] text-slate-500">
               <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
               {t('sr.health.loading')}
             </p>
           ) : healthError ? (
-            <p role="alert" className="px-2 py-3 text-[11px] text-rose-700">
+            <p role="alert" className="px-2.5 py-3 text-[11px] text-rose-700">
               {t('sr.health.error', { message: healthError })}
             </p>
           ) : !health ? (
-            <p className="px-2 py-3 text-[10.5px] leading-snug text-slate-400">{t('sr.health.idle')}</p>
+            <p className="px-2.5 py-3 text-[10.5px] leading-snug text-slate-400">{t('sr.health.idle')}</p>
           ) : (
-            <div className="space-y-1.5 p-2">
+            <div className="space-y-1.5 p-2.5">
               <div className="grid grid-cols-2 gap-1">
                 <HealthMetric label={t('sr.health.metric.topics')} value={health.stats.totalTopics} />
                 <HealthMetric label={t('sr.health.metric.maps')} value={health.stats.totalMaps} />
@@ -838,56 +1169,97 @@ function TogglePill({
   active,
   label,
   hint,
+  ariaLabel,
   testId,
+  icon,
   onClick,
 }: {
   active: boolean;
   label: string;
   hint?: string;
+  ariaLabel?: string;
   testId?: string;
+  icon?: ReactNode;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
       aria-pressed={active}
+      aria-label={ariaLabel}
       title={hint ?? label}
       data-testid={testId}
       onClick={onClick}
-      className={`shrink-0 rounded border px-1 py-0.5 text-[9.5px] font-semibold transition-colors ${
+      className={`inline-flex h-6 min-w-0 items-center gap-1 rounded border px-1.5 text-[10.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 ${
         active
-          ? 'border-blue-500 bg-blue-50 text-blue-800'
-          : 'border-slate-200 text-slate-500 hover:bg-slate-50'
+          ? 'border-blue-300 bg-blue-50 text-blue-800'
+          : 'border-slate-200 text-slate-600 hover:bg-slate-50'
       }`}
     >
-      {label}
+      {icon ? <span className="shrink-0">{icon}</span> : null}
+      <span className="truncate">{label}</span>
     </button>
   );
 }
 
-function FilterInput({
+function FilterChip({
   label,
-  placeholder,
-  value,
-  onChange,
+  removeLabel,
+  testId,
+  onRemove,
 }: {
   label: string;
-  placeholder: string;
-  value: string;
-  onChange: (value: string) => void;
+  removeLabel: string;
+  testId: string;
+  onRemove: () => void;
 }) {
   return (
-    <label className="block min-w-0">
-      <span className="sr-only">{label}</span>
-      <input
-        type="text"
-        aria-label={label}
-        placeholder={placeholder}
-        value={value}
-        onChange={(ev) => onChange(ev.target.value)}
-        className="w-full rounded border border-slate-200 px-1 py-0.5 font-mono text-[10px]"
-      />
-    </label>
+    <span
+      data-testid={testId}
+      title={label}
+      className="inline-flex max-w-[220px] shrink-0 items-center gap-0.5 rounded-full border border-slate-200 bg-slate-50 py-0.5 pl-1.5 pr-0.5 text-[9.5px] text-slate-600"
+    >
+      <span className="min-w-0 truncate">{label}</span>
+      <button
+        type="button"
+        aria-label={removeLabel}
+        title={removeLabel}
+        onClick={onRemove}
+        className="shrink-0 rounded-full p-0.5 text-slate-400 transition-colors hover:bg-slate-200 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+      >
+        <X className="h-2.5 w-2.5" aria-hidden="true" />
+      </button>
+    </span>
+  );
+}
+
+function FilterGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="space-y-0.5">
+      <span className="block text-[9px] font-semibold tracking-wide text-slate-400">
+        {label}
+      </span>
+      <div className="flex flex-wrap gap-1">{children}</div>
+    </div>
+  );
+}
+
+/** The single primary submit control; Enter in the search box submits the same form. */
+function SearchSubmitButton({ searching, label }: { searching: boolean; label: string }) {
+  return (
+    <button
+      type="submit"
+      data-testid="sr-run"
+      title={label}
+      aria-label={label}
+      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-blue-600 text-white transition-colors hover:bg-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+    >
+      {searching ? (
+        <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+      ) : (
+        <Search className="h-3 w-3" aria-hidden="true" />
+      )}
+    </button>
   );
 }
 
@@ -917,7 +1289,7 @@ function HealthSection({
   title: string;
   count: number;
   testId: string;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   const [open, setOpen] = useState(count > 0);
   useEffect(() => {
