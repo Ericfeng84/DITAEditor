@@ -1428,6 +1428,10 @@ export function App({
   const aiConfig = useAiStore((state) => state.config);
   const aiProposal = useAiStore((state) => state.proposal);
   const aiApplyOutcome = useAiStore((state) => state.applyOutcome);
+  // A historical turn opens its own patch in the diff dialog; without this the dialog would keep
+  // showing the newest proposal instead of the card the user clicked.
+  const aiPreviewProposal = useAiStore((state) => state.previewProposal);
+  const setAiPreviewProposal = useAiStore((state) => state.setPreviewProposal);
   const loadAiConfig = useAiStore((state) => state.loadConfig);
   const aiConfigured = aiConfig?.configured ?? false;
   const currentUserId = currentUser?.id;
@@ -4095,13 +4099,17 @@ export function App({
 
       <AiDiffDialog
         open={aiDiffOpen}
-        proposal={aiProposal}
+        proposal={aiPreviewProposal ?? aiProposal}
         canApply={aiApplyMode !== 'preview-only'}
         readOnly={aiApplyMode === 'preview-only'}
         applyMode={aiApplyMode}
         workspaceMode={workspaceMode}
         applying={aiApplyOutcome?.status === 'applying'}
-        onClose={() => setAiDiffOpen(false)}
+        onClose={() => {
+          setAiDiffOpen(false);
+          // Drop the historical patch so the next open shows the live proposal again.
+          setAiPreviewProposal(null);
+        }}
         onApply={(patchedXml) => void handleApplyAiProposal(patchedXml)}
       />
 

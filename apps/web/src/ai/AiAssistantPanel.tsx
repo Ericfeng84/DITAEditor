@@ -1,19 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  AlertCircle,
-  AlertTriangle,
-  Ban,
-  CheckCircle2,
-  ChevronRight,
-  Eye,
-  Loader2,
-  RotateCcw,
-  Send,
-  Settings2,
-  Sparkles,
-  Square,
-  Wand2,
-} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AssistantRuntimeProvider, ThreadPrimitive } from '@assistant-ui/react';
+import { AlertTriangle, ArrowDown, Sparkles, Wand2 } from 'lucide-react';
 import type { AiTargetMode, AiTargetSpec } from '@dita/core';
 import type { ProblemDiagnostic } from '../services/problem-diagnostics.js';
 import type { AiApplyMode } from '../store/editor-store';
@@ -24,23 +11,23 @@ import {
   type MessageKey,
   type MessageParams,
 } from '../i18n/index.js';
-import {
-  useAiStore,
-  type AiPanelIntent,
-} from '../ai/ai-store';
-import {
-  AI_TARGET_SCOPE_LABELS,
-  resolveScopeTarget,
-  type AiTargetScope,
-} from '../ai/ai-target';
-import { hasAiProposalChanges } from '../ai/ai-proposal';
+import { useAiStore, type AiChatMessage, type AiPanelIntent } from '../ai/ai-store';
+import { AI_TARGET_SCOPE_LABELS, resolveScopeTarget, type AiTargetScope } from '../ai/ai-target';
+import { isAiProposalStale } from '../ai/ai-proposal';
+import { AI_TASK_OPTIONS } from '../ai/ai-task-options';
 import type {
   AiDiagnosticContext,
   AiHistoryTurn,
+  AiProposal,
   AiStreamRequest,
   AiSubAction,
   AiTaskType,
 } from '../ai/ai-types';
+import { AiComposer } from './AiComposer';
+import { AiMessage } from './AiMessage';
+import { AiProposalCard } from './AiProposalCard';
+import { AiScopeBar } from './AiScopeBar';
+import { useDitaAssistantRuntime } from './use-dita-assistant-runtime';
 
 export interface AiAssistantPanelProps {
   filePath: string;
@@ -69,13 +56,6 @@ export interface AiAssistantPanelProps {
   /** Retry persisting an `applied-unsaved` patch. */
   onRetrySave?: () => void;
 }
-
-const TASK_OPTIONS: Array<{ id: AiTaskType; labelKey: MessageKey; hintKey: MessageKey }> = [
-  { id: 'ask', labelKey: 'ai.task.ask', hintKey: 'ai.task.askHint' },
-  { id: 'authoring', labelKey: 'ai.task.authoring', hintKey: 'ai.task.authoringHint' },
-  { id: 'optimize_tags', labelKey: 'ai.task.optimize', hintKey: 'ai.task.optimizeHint' },
-  { id: 'fix_error', labelKey: 'ai.task.fix', hintKey: 'ai.task.fixHint' },
-];
 
 const TARGET_MODE_LABEL_KEYS: Record<AiTargetMode, MessageKey> = {
   element: 'ai.targetMode.element',
@@ -133,15 +113,16 @@ function targetLabel(target: AiTargetSpec | null): string {
   if (!target) return tr('ai.target.none');
   if (target.mode === 'element') {
     return tr('ai.target.element', {
-      path: target.elementPath && target.elementPath.length > 0 ? target.elementPath.join('/') : tr('ai.target.rootElement'),
+      path:
+        target.elementPath && target.elementPath.length > 0
+          ? target.elementPath.join('/')
+          : tr('ai.target.rootElement'),
     });
   }
   if (target.mode === 'line-window') {
     const start = target.line ?? 1;
     const end = target.lineEnd ?? start;
-    return end > start
-      ? tr('ai.target.lineRange', { start, end })
-      : tr('ai.target.line', { start });
+    return end > start ? tr('ai.target.lineRange', { start, end }) : tr('ai.target.line', { start });
   }
   return tr('ai.target.fullDocument');
 }
@@ -172,9 +153,12 @@ function historyFromMessages(
 }
 
 /**
- * Right-inspector AI chat. Building the request here keeps every entry point
- * (bubble toolbar, diagnostics, strict validation, XML error banner) on one code path;
- * `pendingIntent` carries the target/instruction prepared by those entry points.
+ * Right-inspector AI chat, rebuilt on assistant-ui primitives (Phase 25).
+ *
+ * The store still owns every request: this component only resolves the scope target, hands the
+ * composer's text to `runSend`, and renders each turn through `ThreadPrimitive` — so the streaming,
+ * verification and apply invariants from Phase 6 are untouched while the chat surface gains a real
+ * message runtime, markdown rendering and per-file threads.
  */
 export function AiAssistantPanel({
   filePath,
@@ -201,14 +185,12 @@ export function AiAssistantPanel({
   const { t } = useI18n();
   const panelPhase = useAiStore((state) => state.phase);
   const messages = useAiStore((state) => state.messages);
-  const draft = useAiStore((state) => state.draft);
   const deltaText = useAiStore((state) => state.deltaText);
   const proposal = useAiStore((state) => state.proposal);
   const applied = useAiStore((state) => state.applied);
   const applyOutcome = useAiStore((state) => state.applyOutcome);
   const error = useAiStore((state) => state.error);
   const meta = useAiStore((state) => state.meta);
-  const retry = useAiStore((state) => state.retry);
   const config = useAiStore((state) => state.config);
   const configError = useAiStore((state) => state.configError);
   const intent = useAiStore((state) => state.pendingIntent);
@@ -216,13 +198,15 @@ export function AiAssistantPanel({
   const send = useAiStore((state) => state.send);
   const cancel = useAiStore((state) => state.cancel);
   const dismissProposal = useAiStore((state) => state.dismissProposal);
+  const switchFileThread = useAiStore((state) => state.switchFileThread);
+  const clearThread = useAiStore((state) => state.clearThread);
+  const truncateBeforeMessage = useAiStore((state) => state.truncateBeforeMessage);
+  const setPreviewProposal = useAiStore((state) => state.setPreviewProposal);
+  const loadConfig = useAiStore((state) => state.loadConfig);
 
   const [taskType, setTaskType] = useState<AiTaskType>(intent?.taskType ?? 'ask');
   const [showHistory, setShowHistory] = useState(false);
   const autoSentIntentRef = useRef<AiPanelIntent | null>(null);
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const composerRef = useRef<HTMLTextAreaElement | null>(null);
-
   const [lastTarget, setLastTarget] = useState<AiTargetSpec | null>(null);
   const effectiveTarget = intent?.target ?? lastTarget ?? target;
   // Authoring defaults to the whole topic so a single instruction can draft a complete DITA topic.
@@ -233,53 +217,67 @@ export function AiAssistantPanel({
   }, [intent]);
   const streaming = panelPhase === 'streaming';
 
+  // Park the previous file's conversation and restore this one, so switching tabs never mixes
+  // two topics' messages (and a stream still running for the old file keeps writing there).
+  useEffect(() => {
+    switchFileThread(filePath);
+  }, [filePath, switchFileThread]);
+
+  useEffect(() => {
+    if (config === null && !configError) void loadConfig();
+  }, [config, configError, loadConfig]);
+
   useEffect(() => {
     if (intent?.taskType) setTaskType(intent.taskType);
   }, [intent]);
 
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    // Keep the empty state pinned to its first line; only follow the stream once there is a turn.
-    if (messages.length === 0 && !proposal && !error) {
-      el.scrollTop = 0;
-      return;
-    }
-    el.scrollTop = el.scrollHeight;
-  }, [messages, deltaText, proposal, error]);
-
-  const runSend = async (
-    nextTaskType: AiTaskType,
-    instruction: string,
-    requestTarget: AiTargetSpec | null,
-    subAction?: AiSubAction,
-    intentDiagnostics?: AiDiagnosticContext[],
-  ) => {
-    const contextDiagnostics = intentDiagnostics ?? toDiagnosticContext(diagnostics, filePath);
-    const history = historyFromMessages(messages);
-    const effectiveProjectPath = intent?.projectPath ?? projectPath ?? filePath;
-    // Phase 24: a rewrite launched from a review card carries the SME thread, so the server can use
-    // the reviewer's comment and suggested wording as first-class context.
-    const reviewThread = intent?.reviewThread;
-    const requestContext = {
-      ...(contextDiagnostics.length > 0 ? { diagnostics: contextDiagnostics } : {}),
-      ...(reviewThread ? { reviewThread } : {}),
-    };
-    const request: AiStreamRequest = {
-      projectPath: effectiveProjectPath,
-      ...(xml ? { xml } : {}),
-      ...(rootMapPath ? { rootMapPath } : {}),
-      ...(ditavalPath ? { ditavalPath } : {}),
-      ...(branch ? { branch } : {}),
-      taskType: nextTaskType,
-      ...(subAction ? { subAction } : {}),
-      instruction: instruction.trim() || defaultInstruction(nextTaskType, subAction),
-      target: requestTarget ?? { mode: 'full-document' },
-      ...(Object.keys(requestContext).length > 0 ? { context: requestContext } : {}),
-      ...(history.length > 0 ? { history } : {}),
-    };
-    await send(request);
-  };
+  const runSend = useCallback(
+    async (
+      nextTaskType: AiTaskType,
+      instruction: string,
+      requestTarget: AiTargetSpec | null,
+      subAction?: AiSubAction,
+      intentDiagnostics?: AiDiagnosticContext[],
+    ) => {
+      const state = useAiStore.getState();
+      const contextDiagnostics = intentDiagnostics ?? toDiagnosticContext(diagnostics, filePath);
+      const history = historyFromMessages(state.messages);
+      const effectiveProjectPath = intent?.projectPath ?? projectPath ?? filePath;
+      // Phase 24: a rewrite launched from a review card carries the SME thread, so the server can
+      // use the reviewer's comment and suggested wording as first-class context.
+      const reviewThread = intent?.reviewThread;
+      const requestContext = {
+        ...(contextDiagnostics.length > 0 ? { diagnostics: contextDiagnostics } : {}),
+        ...(reviewThread ? { reviewThread } : {}),
+      };
+      const request: AiStreamRequest = {
+        projectPath: effectiveProjectPath,
+        ...(xml ? { xml } : {}),
+        ...(rootMapPath ? { rootMapPath } : {}),
+        ...(ditavalPath ? { ditavalPath } : {}),
+        ...(branch ? { branch } : {}),
+        taskType: nextTaskType,
+        ...(subAction ? { subAction } : {}),
+        instruction: instruction.trim() || defaultInstruction(nextTaskType, subAction),
+        target: requestTarget ?? { mode: 'full-document' },
+        ...(Object.keys(requestContext).length > 0 ? { context: requestContext } : {}),
+        ...(history.length > 0 ? { history } : {}),
+      };
+      await send(request);
+    },
+    [
+      branch,
+      diagnostics,
+      ditavalPath,
+      filePath,
+      intent?.projectPath,
+      intent?.reviewThread,
+      projectPath,
+      rootMapPath,
+      send,
+      xml,
+    ],
+  );
 
   useEffect(() => {
     if (!intent?.autoSend) return;
@@ -293,89 +291,175 @@ export function AiAssistantPanel({
       intent.subAction,
       intent.diagnostics,
     );
-    // runSend intentionally reads the latest store snapshot; re-firing is guarded by autoSentIntentRef.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [intent, streaming]);
+  }, [intent, runSend, streaming]);
 
   const configured = config?.configured ?? false;
   const showConfigWarning = Boolean(configError) || (config !== null && !configured);
 
-  const safeResolveTarget = (): AiTargetSpec | null => {
+  const safeResolveTarget = useCallback((): AiTargetSpec | null => {
     try {
       return resolveTarget?.() ?? null;
     } catch {
       // Malformed source XML can block fragment resolution; fall back to the whole document.
       return null;
     }
-  };
+  }, [resolveTarget]);
 
-  const handleSubmit = () => {
-    if (streaming) return;
-    if (!draft.trim() && taskType !== 'optimize_tags') return;
+  const handleSubmit = useCallback(() => {
+    const state = useAiStore.getState();
+    if (state.phase === 'streaming') return;
+    if (!state.draft.trim() && taskType !== 'optimize_tags') return;
     if (readOnly && taskType !== 'ask') return;
-    const sendTarget = scope === 'document'
-      ? resolveScopeTarget('document', [])
-      : resolveScopeTarget('fragment', [intent?.target, safeResolveTarget(), lastTarget, target]);
+    const sendTarget =
+      scope === 'document'
+        ? resolveScopeTarget('document', [])
+        : resolveScopeTarget('fragment', [
+            intent?.target,
+            safeResolveTarget(),
+            lastTarget,
+            target,
+          ]);
     // A whole-topic send must not poison the remembered fragment target.
     if (scope === 'fragment') setLastTarget(sendTarget);
-    void runSend(taskType, draft, sendTarget);
-  };
+    void runSend(taskType, state.draft, sendTarget);
+  }, [intent?.target, lastTarget, readOnly, runSend, safeResolveTarget, scope, target, taskType]);
 
-  // A patch that echoes the target back would "apply" without touching the buffer, so say so
-  // instead of offering a button that silently changes nothing.
-  const proposalNoChange = proposal !== null && !hasAiProposalChanges(proposal);
-  const applying = applyOutcome?.status === 'applying';
-  const applyBlockedReason = !canApply
-    ? t('ai.proposal.applyLocked')
-    : readOnly
-      ? t('ai.proposal.applyReadOnly')
-      : proposalNoChange
-        ? t('ai.proposal.noChangeHint')
-        : applyMode === 'checkout-and-apply'
-          ? t('ai.proposal.applyCheckoutDraftHint')
-          : workspaceMode === 'api'
-            ? t('ai.proposal.applyDraftHint')
-            : t('ai.proposal.applyHint');
-  // The label must say what the click will actually do (lock, draft, or plain buffer write).
-  const applyLabel =
-    applyMode === 'checkout-and-apply'
-      ? t('ai.proposal.applyCheckoutDraft')
-      : applyMode === 'apply' && workspaceMode === 'api'
-        ? t('ai.proposal.applyDraft')
-        : t('ai.proposal.apply');
+  /** Replay a turn: drop it and the prompt that started it, then send the same request again. */
+  const handleReload = useCallback(
+    async (messageId: string) => {
+      const state = useAiStore.getState();
+      const index = state.messages.findIndex((message) => message.id === messageId);
+      if (index < 0) return;
+      const turn = state.messages[index];
+      const prompt = state.messages[index - 1];
+      const snapshot = turn?.requestSnapshot?.request;
+      truncateBeforeMessage(prompt?.role === 'user' ? prompt.id : messageId);
+      if (snapshot) {
+        await send(snapshot);
+        return;
+      }
+      if (prompt?.role === 'user') {
+        await runSend(taskType, prompt.content, effectiveTarget);
+      }
+    },
+    [effectiveTarget, runSend, send, taskType, truncateBeforeMessage],
+  );
 
-  const proposalBadges = useMemo(() => {
-    if (!proposal) return [];
-    return [
-      ...(hasAiProposalChanges(proposal)
-        ? []
-        : [{ ok: false, label: t('ai.badge.noChange') }]),
-      {
-        ok: proposal.verification.wellFormed,
-        label: proposal.verification.wellFormed ? t('ai.badge.wellFormed') : t('ai.badge.notWellFormed'),
-      },
-      {
-        ok: proposal.verification.prosemirrorCompatible,
-        label: proposal.verification.prosemirrorCompatible ? t('ai.badge.visualOk') : t('ai.badge.visualFail'),
-      },
-      {
-        ok: proposal.verification.preservedDoctype,
-        label: proposal.verification.preservedDoctype ? t('ai.badge.doctypeKept') : t('ai.badge.doctypeChanged'),
-      },
-    ];
-  }, [proposal, t]);
+  /** Replace a user turn's wording and replay the assistant answer with the same parameters. */
+  const handleEdit = useCallback(
+    async (messageId: string, text: string) => {
+      const state = useAiStore.getState();
+      const index = state.messages.findIndex((message) => message.id === messageId);
+      if (index < 0) return;
+      const snapshot = state.messages[index + 1]?.requestSnapshot?.request;
+      truncateBeforeMessage(messageId);
+      setDraft(text);
+      await runSend(
+        snapshot?.taskType ?? taskType,
+        text,
+        snapshot?.target ?? effectiveTarget,
+        snapshot?.subAction,
+      );
+    },
+    [effectiveTarget, runSend, setDraft, taskType, truncateBeforeMessage],
+  );
+
+  const runtime = useDitaAssistantRuntime({
+    messages,
+    isRunning: streaming,
+    onSend: (text) => {
+      if (text && text !== useAiStore.getState().draft) setDraft(text);
+      handleSubmit();
+    },
+    onCancel: async () => {
+      cancel();
+    },
+    onReload: handleReload,
+    onEdit: handleEdit,
+  });
 
   const modelLabel = meta?.model ?? config?.model ?? null;
+  // Fragment scope without a resolved element falls back to the whole document — say so instead
+  // of pretending the request is scoped to the caret.
+  const scopeFallback =
+    scope === 'fragment' && (!effectiveTarget || effectiveTarget.mode === 'full-document');
+  const scopeDetail = effectiveTarget
+    ? `${t(TARGET_MODE_LABEL_KEYS[effectiveTarget.mode])} · ${targetLabel(effectiveTarget)}`
+    : t('ai.scopeBanner.fallback');
+
+  const renderProposalCard = useCallback(
+    (turn: AiChatMessage, turnProposal: AiProposal) => {
+      // Once a turn is applied the editor buffer becomes `patchedXml`, which would make every
+      // freshly-applied card look stale — the badge only describes edits made *outside* the AI.
+      const stale = !(turn.applied ?? false) && isAiProposalStale(turnProposal, xml);
+      return (
+        <AiProposalCard
+          proposal={turnProposal}
+          applied={turn.applied ?? false}
+          applyOutcome={turn.applyOutcome ?? null}
+          canApply={canApply}
+          readOnly={readOnly}
+          applyMode={applyMode}
+          workspaceMode={workspaceMode}
+          filePath={filePath}
+          stale={stale}
+          onApplyProposal={onApplyProposal}
+          onRequestApply={onRequestApply}
+          onPreviewDiff={() => {
+            // A historical turn opens *its own* patch in the dialog; the live proposal keeps the
+            // plain preview callback so the diff never silently shows an older edit.
+            if (turnProposal !== useAiStore.getState().proposal) {
+              setPreviewProposal(turnProposal);
+            }
+            onPreviewDiff?.();
+          }}
+          onDismiss={() => dismissProposal(turnProposal)}
+          onRetrySave={onRetrySave}
+          onOpenCheckin={onOpenCheckin}
+          onRevalidateStrict={onRevalidateStrict}
+        />
+      );
+    },
+    [
+      applyMode,
+      canApply,
+      dismissProposal,
+      filePath,
+      onApplyProposal,
+      onOpenCheckin,
+      onPreviewDiff,
+      onRequestApply,
+      onRevalidateStrict,
+      onRetrySave,
+      readOnly,
+      setPreviewProposal,
+      workspaceMode,
+      xml,
+    ],
+  );
+
+  const renderProposalFor = useCallback(
+    (messageId: string) => {
+      const turn = useAiStore.getState().messages.find((message) => message.id === messageId);
+      if (!turn?.proposal) return null;
+      return renderProposalCard(turn, turn.proposal);
+    },
+    [renderProposalCard],
+  );
+
+  const orphanProposal = proposal !== null && messages.length === 0;
+  const canClearThread = messages.length > 0 || proposal !== null || deltaText.length > 0;
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-white text-xs" data-testid="ai-assistant-panel">
+    <div
+      className="flex h-full min-h-0 flex-col bg-white text-xs"
+      data-testid="ai-assistant-panel"
+    >
       {showConfigWarning ? (
         <div className="shrink-0 border-b border-amber-200 bg-amber-50 px-2.5 py-2 text-[10.5px] text-amber-900">
           <p className="flex items-start gap-1.5">
             <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-            <span className="flex-1">
-              {configError ?? t('ai.notConfigured')}
-            </span>
+            <span className="flex-1">{configError ?? t('ai.notConfigured')}</span>
           </p>
           {onOpenSettings ? (
             <button
@@ -389,449 +473,158 @@ export function AiAssistantPanel({
         </div>
       ) : null}
 
-      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-slate-100 bg-slate-50/60 px-2.5 py-1.5 text-[10px]">
-        <div
-          className="inline-flex overflow-hidden rounded-full border border-blue-200 bg-white font-medium"
-          role="group"
-          aria-label={t('ai.scopeAria')}
-        >
-          {(['fragment', 'document'] as AiTargetScope[]).map((option) => (
-            <button
-              key={option}
-              type="button"
-              onClick={() => setScope(option)}
-              aria-pressed={scope === option}
-              className={`px-1.5 py-0.5 text-[9.5px] transition-colors ${
-                scope === option
-                  ? 'bg-blue-600 text-white'
-                  : 'text-slate-600 hover:bg-blue-50 hover:text-blue-700'
-              }`}
-            >
-              {t(AI_TARGET_SCOPE_LABELS[option])}
-            </button>
-          ))}
-        </div>
-        {/* Model + settings live in this row: a dedicated title bar only repeated the panel
-            heading and cost a full row of the inspector's vertical budget. */}
-        {modelLabel ? (
-          onOpenSettings ? (
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              title={t('ai.modelPill')}
-              aria-label={t('ai.settings')}
-              data-testid="ai-model-pill"
-              className="inline-flex min-w-0 max-w-[180px] items-center gap-1 rounded-full border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[9.5px] text-slate-500 transition-colors hover:border-blue-200 hover:text-blue-700"
-            >
-              <Sparkles className="h-2.5 w-2.5 shrink-0 text-blue-600" aria-hidden="true" />
-              <span className="truncate">{modelLabel}</span>
-              <Settings2 className="h-2.5 w-2.5 shrink-0 opacity-70" aria-hidden="true" />
-            </button>
-          ) : (
-            <span className="inline-flex min-w-0 max-w-[180px] items-center gap-1 rounded-full bg-white px-1.5 py-0.5 font-mono text-[9.5px] text-slate-500">
-              <Sparkles className="h-2.5 w-2.5 shrink-0 text-blue-600" aria-hidden="true" />
-              <span className="truncate">{modelLabel}</span>
-            </span>
-          )
-        ) : onOpenSettings ? (
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            title={t('ai.settings')}
-            aria-label={t('ai.settings')}
-            className="rounded-full border border-slate-200 bg-white p-1 text-slate-500 transition-colors hover:border-blue-200 hover:text-blue-700"
-          >
-            <Settings2 className="h-3 w-3" aria-hidden="true" />
-          </button>
-        ) : null}
-        {/* Whole-topic mode is the default: saying "full Topic" on every send is noise. Only the
-            fragment scope needs to state which slice the request will target. */}
-        {scope === 'fragment' ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-1.5 py-0.5 font-medium text-blue-800">
-            <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
-            {effectiveTarget && effectiveTarget.mode !== 'full-document'
-              ? `${t(TARGET_MODE_LABEL_KEYS[effectiveTarget.mode])} · ${targetLabel(effectiveTarget)}`
-              : t('ai.scopeBanner.fallback')}
-          </span>
-        ) : null}
-        {scope === 'fragment' && meta?.targetTag ? (
-          <span className="rounded bg-slate-200 px-1.5 py-0.5 font-mono text-slate-700">
-            &lt;{meta.targetTag}&gt;
-          </span>
-        ) : null}
-        {intent?.subAction ? (
-          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800">{intent.subAction}</span>
-        ) : null}
-        {meta?.contextBadges.map((badge) => (
-          <span key={badge} className="rounded bg-white px-1.5 py-0.5 text-slate-500">
-            {badge}
-          </span>
-        ))}
-        {effectiveTarget?.selectedText ? (
-          <span className="min-w-0 flex-1 truncate font-mono text-[9.5px] text-slate-400">
-            “{effectiveTarget.selectedText.slice(0, 60)}”
-          </span>
-        ) : null}
-        {messages.length > 0 ? (
-          <button
-            type="button"
-            onClick={() => setShowHistory((value) => !value)}
-            className="ml-auto text-[9.5px] text-slate-400 hover:text-slate-700"
-          >
-            {showHistory ? t('ai.historyHide') : t('ai.historyShow', { count: messages.length })}
-          </button>
-        ) : null}
-      </div>
+      <AssistantRuntimeProvider runtime={runtime}>
+        <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col">
+          <AiScopeBar
+            scope={scope}
+            onScopeChange={setScope}
+            modelLabel={modelLabel}
+            onOpenSettings={onOpenSettings}
+            scopeDetail={scopeDetail}
+            scopeFallback={scopeFallback}
+            targetTag={meta?.targetTag ?? null}
+            subAction={intent?.subAction ?? null}
+            contextBadges={meta?.contextBadges}
+            selectedText={intent?.target?.selectedText ?? null}
+            historyOpen={showHistory}
+            historyCount={historyFromMessages(messages).length}
+            onToggleHistory={() => setShowHistory((open) => !open)}
+            onClearThread={clearThread}
+            canClearThread={canClearThread}
+          />
 
-      <div ref={scrollRef} className="dita-scroller min-h-0 flex-1 space-y-2 overflow-y-auto px-2.5 py-2">
-        {messages.length === 0 && !proposal ? (
-          <div className="rounded-lg border border-dashed border-blue-200 bg-blue-50/40 p-2.5 text-[10.5px] leading-relaxed text-slate-600">
-            <p className="flex items-center gap-1 font-semibold text-blue-800">
-              <Wand2 className="h-3 w-3" aria-hidden="true" />
-              {t('ai.empty.title')}
-            </p>
-            <p className="mt-1">
-              {t('ai.empty.body')}
-            </p>
-            <p className="mt-1 text-slate-400">
-              {t('ai.empty.tip')}
-            </p>
-            <div className="mt-2 space-y-1" data-testid="ai-quick-prompts">
-              <p className="text-[9px] font-semibold uppercase tracking-wide text-blue-700/70">
-                {t('ai.quick.title')}
-              </p>
-              <div className="flex flex-wrap gap-1">
-                {QUICK_PROMPTS.map((quick) => (
-                  <button
-                    key={quick.id}
-                    type="button"
-                    title={t(quick.promptKey)}
-                    onClick={() => {
-                      // Prepare only: the author reviews/edits the instruction and presses send.
-                      setTaskType(quick.taskType);
-                      setScope(quick.scope);
-                      setDraft(t(quick.promptKey));
-                      composerRef.current?.focus();
-                    }}
-                    className="rounded-full border border-blue-200 bg-white px-2 py-0.5 text-[10px] font-medium text-blue-800 transition-colors hover:bg-blue-100"
-                  >
-                    {t(quick.labelKey)}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        ) : null}
-
-        {messages.map((message, index) => {
-          const isLastStreaming = streaming && index === messages.length - 1;
-          return (
-            <div
-              key={message.id}
-              className={`flex flex-col gap-0.5 ${message.role === 'user' ? 'items-end' : 'items-start'}`}
-            >
-              <span className="px-1 text-[9px] font-medium uppercase tracking-wide text-slate-400">
-                {message.role === 'user' ? t('ai.role.me') : t('ai.role.ai')}
-              </span>
-              <div
-                className={`max-w-[95%] whitespace-pre-wrap break-words rounded-lg px-2.5 py-1.5 text-[11px] leading-relaxed ${
-                  message.role === 'user'
-                    ? 'bg-blue-600 text-white'
-                    : 'border border-slate-200 bg-slate-50 text-slate-800'
-                }`}
-              >
-                {message.content || (isLastStreaming ? '' : '…')}
-                {isLastStreaming ? (
-                  <span className="ml-1 inline-flex items-center gap-1 text-blue-600">
-                    <Loader2 className="h-2.5 w-2.5 animate-spin" aria-hidden="true" />
-                    {t('ai.generating')}
-                  </span>
-                ) : null}
-              </div>
-            </div>
-          );
-        })}
-
-        {retry ? (
-          <p className="flex items-start gap-1.5 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] text-amber-900">
-            <RotateCcw className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-            <span>
-              {t('ai.retry', { attempt: retry.attempt, max: retry.maxRetries, reason: retry.reason })}
-            </span>
-          </p>
-        ) : null}
-
-        {error ? (
-          <div className="rounded border border-rose-200 bg-rose-50 px-2 py-1.5 text-[10.5px] text-rose-800">
-            <p className="flex items-start gap-1.5">
-              <AlertCircle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-              <span className="flex-1">{error}</span>
-            </p>
-            <p className="mt-1 text-[9.5px] text-rose-600">
-              {t('ai.retryHint')}
-            </p>
-          </div>
-        ) : null}
-
-        {proposal ? (
-          <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-2">
-            <div className="flex items-center gap-1.5">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-              <span className="text-[11px] font-semibold text-emerald-900">{t('ai.proposal.title')}</span>
-              <span className="ml-auto rounded bg-white px-1.5 py-0.5 text-[9px] text-slate-500">
-                {t(TARGET_MODE_LABEL_KEYS[proposal.targetMode])}
-                {proposal.targetTag ? ` · <${proposal.targetTag}>` : ''}
-              </span>
-            </div>
-            <p className="mt-1 whitespace-pre-wrap text-[10.5px] leading-relaxed text-slate-700">
-              {proposal.explanation}
-            </p>
-            {proposal.changesSummary.length > 0 ? (
-              <ul className="mt-1 space-y-0.5 text-[10px] text-slate-600">
-                {proposal.changesSummary.map((item) => (
-                  <li key={item} className="flex items-start gap-1">
-                    <ChevronRight className="mt-0.5 h-2.5 w-2.5 shrink-0 text-emerald-600" aria-hidden="true" />
-                    <span>{item}</span>
+          {showHistory ? (
+            <div className="shrink-0 border-b border-slate-200 bg-white px-2 py-1.5 text-[9.5px] text-slate-500">
+              <p className="font-medium text-slate-600">{t('ai.history.title')}</p>
+              <ul className="mt-1 space-y-0.5">
+                {historyFromMessages(messages).map((item, index) => (
+                  <li key={`${item.role}-${String(index)}`} className="truncate">
+                    {item.role === 'user' ? t('ai.role.me') : t('ai.role.ai')}：
+                    {item.content}
                   </li>
                 ))}
               </ul>
-            ) : null}
-            <div className="mt-1.5 flex flex-wrap gap-1">
-              {proposalBadges.map((badge) => (
-                <span
-                  key={badge.label}
-                  className={`rounded px-1.5 py-0.5 text-[9px] font-medium ${
-                    badge.ok ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                  }`}
-                >
-                  {badge.label}
-                </span>
-              ))}
-              {proposal.verification.retryCount > 0 ? (
-                <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] text-amber-800">
-                  {t('ai.proposal.retries', { count: proposal.verification.retryCount })}
-                </span>
-              ) : null}
-              {proposal.canRevalidateStrict ? (
-                <span className="rounded bg-white px-1.5 py-0.5 text-[9px] text-slate-500">
-                  {t('ai.proposal.revalidate')}
-                </span>
-              ) : null}
             </div>
-            {proposal.verification.warnings.length > 0 ? (
-              <ul className="mt-1 space-y-0.5 text-[9.5px] text-amber-800">
-                {proposal.verification.warnings.map((warning) => (
-                  <li key={warning}>⚠ {warning}</li>
-                ))}
-              </ul>
-            ) : null}
-            {applied ? (
-              <div className="mt-1.5 space-y-1.5" data-testid="ai-apply-outcome">
-                {applyOutcome?.status === 'applied-unsaved' ? (
-                  <div
-                    role="alert"
-                    data-testid="ai-apply-unsaved"
-                    className="rounded bg-amber-100 px-2 py-1 text-[10px] font-medium text-amber-900"
-                  >
-                    <p>{t('ai.proposal.appliedUnsaved', { message: applyOutcome.saveError ?? '' })}</p>
-                    <p className="mt-0.5 text-[9.5px] font-normal text-amber-800">
-                      {t('ai.proposal.saveDraftRetryHint')}
-                    </p>
-                    {onRetrySave ? (
-                      <button
-                        type="button"
-                        data-testid="ai-retry-save-draft"
-                        onClick={onRetrySave}
-                        className="mt-1 inline-flex items-center gap-1 rounded border border-amber-300 bg-white px-2 py-0.5 text-[10px] font-medium text-amber-900 hover:bg-amber-50"
-                      >
-                        <RotateCcw className="h-2.5 w-2.5" aria-hidden="true" />
-                        {t('ai.proposal.retrySaveDraft')}
-                      </button>
-                    ) : null}
-                  </div>
-                ) : (
-                  <p
-                    data-testid="ai-apply-saved"
-                    className="rounded bg-emerald-100 px-2 py-1 text-[10px] font-medium text-emerald-900"
-                  >
-                    {applyOutcome?.status === 'saved-draft'
-                      ? t(
-                          applyOutcome.checkedOutAutomatically
-                            ? 'ai.proposal.appliedDraftCheckedOut'
-                            : 'ai.proposal.appliedDraft',
-                        )
-                      : t('ai.proposal.applied')}
-                  </p>
-                )}
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {workspaceMode === 'api' && onOpenCheckin ? (
-                    <button
-                      type="button"
-                      data-testid="ai-open-checkin"
-                      title={t('ai.proposal.checkinHint')}
-                      onClick={() => onOpenCheckin([applyOutcome?.filePath ?? filePath])}
-                      className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] text-slate-700 hover:bg-slate-50"
-                    >
-                      <CheckCircle2 className="h-2.5 w-2.5" aria-hidden="true" />
-                      {t('ai.proposal.checkin')}
-                    </button>
-                  ) : null}
-                  {onRevalidateStrict && proposal.canRevalidateStrict ? (
-                    <button
-                      type="button"
-                      data-testid="ai-rerun-strict"
-                      onClick={onRevalidateStrict}
-                      className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] text-slate-700 hover:bg-slate-50"
-                    >
-                      <RotateCcw className="h-2.5 w-2.5" aria-hidden="true" />
-                      {t('ai.proposal.rerunStrict')}
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            ) : (
-              <div className="mt-2 flex items-center gap-1.5">
-                {onPreviewDiff ? (
-                  <button
-                    type="button"
-                    data-testid="ai-preview-diff"
-                    onClick={onPreviewDiff}
-                    className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] text-slate-700 hover:bg-slate-50"
-                  >
-                    <Eye className="h-2.5 w-2.5" aria-hidden="true" />
-                    {t('ai.proposal.viewDiff')}
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  data-testid="ai-apply-button"
-                  disabled={!canApply || readOnly || proposalNoChange || applying}
-                  title={applyBlockedReason}
-                  onClick={() => {
-                    if (onRequestApply) onRequestApply(proposal.targetMode);
-                    else onApplyProposal(proposal.patchedXml);
-                  }}
-                  className="inline-flex items-center gap-1 rounded bg-blue-600 px-2 py-0.5 text-[10px] font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"
-                >
-                  {applying ? (
-                    <Loader2 className="h-2.5 w-2.5 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <CheckCircle2 className="h-2.5 w-2.5" aria-hidden="true" />
-                  )}
-                  {applying ? t('ai.proposal.applying') : applyLabel}
-                </button>
-                <button
-                  type="button"
-                  onClick={dismissProposal}
-                  className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] text-slate-600 hover:bg-slate-50"
-                >
-                  <Ban className="h-2.5 w-2.5" aria-hidden="true" />
-                  {t('ai.proposal.dismiss')}
-                </button>
-              </div>
-            )}
-            {!canApply && !applied ? (
-              <p className="mt-1 text-[9.5px] text-amber-700">
-                {t('ai.proposal.readOnlyHint')}
-              </p>
-            ) : null}
-            {proposalNoChange && !applied ? (
-              <p className="mt-1 text-[9.5px] text-amber-700">{t('ai.proposal.noChangeHint')}</p>
-            ) : null}
-          </div>
-        ) : null}
-
-        {showHistory ? (
-          <div className="rounded border border-slate-200 bg-white p-1.5 text-[9.5px] text-slate-500">
-            <p className="font-medium text-slate-600">{t('ai.history.title')}</p>
-            <ul className="mt-1 space-y-0.5">
-              {historyFromMessages(messages).map((item, index) => (
-                <li key={`${item.role}-${String(index)}`} className="truncate">
-                  {item.role === 'user' ? t('ai.role.me') : t('ai.role.ai')}：{item.content}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </div>
-
-      <div className="shrink-0 border-t border-slate-200 bg-slate-50/80 p-2">
-        <div className="mb-1 flex flex-wrap items-center gap-1">
-          {TASK_OPTIONS.map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              data-testid={`ai-task-${option.id}`}
-              title={t(option.hintKey)}
-              onClick={() => setTaskType(option.id)}
-              className={`rounded px-1.5 py-0.5 text-[9.5px] font-medium transition-colors ${
-                taskType === option.id
-                  ? 'bg-blue-100 text-blue-800'
-                  : 'text-slate-500 hover:bg-slate-200/80 hover:text-slate-800'
-              }`}
-            >
-              {t(option.labelKey)}
-            </button>
-          ))}
-          <span className="ml-auto truncate font-mono text-[9px] text-slate-400">
-            {filePath.split(/[\\/]/).pop() ?? filePath}
-          </span>
-        </div>
-        <textarea
-          ref={composerRef}
-          data-testid="ai-composer"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-              event.preventDefault();
-              handleSubmit();
-            }
-          }}
-          rows={2}
-          placeholder={
-            taskType === 'ask'
-              ? scope === 'document'
-                ? t('ai.placeholder.documentAsk')
-                : t('ai.placeholder.fragmentAsk')
-              : scope === 'document'
-                ? t('ai.placeholder.documentAuthor')
-                : t('ai.placeholder.fragmentAuthor')
-          }
-          className="w-full resize-none rounded-md border border-slate-300 bg-white px-2 py-1.5 text-[11px] leading-relaxed text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-400 focus:ring-1 focus:ring-blue-200"
-        />
-        <div className="mt-1 flex items-center gap-1.5">
-          {streaming ? (
-            <button
-              type="button"
-              onClick={cancel}
-              className="inline-flex items-center gap-1 rounded border border-rose-200 bg-white px-2 py-1 text-[10px] font-medium text-rose-700 hover:bg-rose-50"
-            >
-              <Square className="h-2.5 w-2.5" aria-hidden="true" />
-              {t('ai.stop')}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleSubmit}
-              data-testid="ai-send"
-              disabled={readOnly && taskType !== 'ask'}
-              className="inline-flex items-center gap-1 rounded bg-blue-600 px-2 py-1 text-[10px] font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <Send className="h-2.5 w-2.5" aria-hidden="true" />
-              {t('ai.send')}
-            </button>
-          )}
-          <span className="text-[9px] text-slate-400">
-            {readOnly ? t('ai.footer.readOnly') : t('ai.footer.confirm')}
-          </span>
-          {deltaText && streaming ? (
-            <span className="ml-auto font-mono text-[9px] text-blue-600">
-              +{t('ai.chars', { count: deltaText.length })}
-            </span>
           ) : null}
-        </div>
-      </div>
+
+          <div className="relative min-h-0 flex-1">
+            <ThreadPrimitive.Viewport className="h-full overflow-y-auto bg-[#f8fafc] px-2 py-2">
+              {!proposal ? (
+                <ThreadPrimitive.Empty>
+                  <div className="px-1 py-4 text-center">
+                    <Sparkles className="mx-auto h-5 w-5 text-slate-300" aria-hidden="true" />
+                    <p className="mt-1.5 text-[11px] font-medium text-slate-700">
+                      {t('ai.empty.title')}
+                    </p>
+                    <p className="mt-1 text-[10px] leading-relaxed text-slate-500">
+                      {t('ai.empty.body')}
+                    </p>
+                    <p className="mt-1.5 flex items-center justify-center gap-1 text-[9.5px] text-slate-400">
+                      <Wand2 className="h-2.5 w-2.5" aria-hidden="true" />
+                      {t('ai.empty.tip')}
+                    </p>
+                    <div
+                      data-testid="ai-quick-prompts"
+                      className="mt-2 flex flex-wrap justify-center gap-1"
+                    >
+                      {QUICK_PROMPTS.map((quick) => (
+                        <button
+                          key={quick.id}
+                          type="button"
+                          onClick={() => {
+                            setTaskType(quick.taskType);
+                            setScope(quick.scope);
+                            setDraft(t(quick.promptKey));
+                            // Only prepare the composer: the author reviews before spending a call.
+                            // Focus now (the author expects the caret) and again on the next frame,
+                            // because the controlled input re-renders with the new draft value.
+                            const composer = document.querySelector<HTMLTextAreaElement>(
+                              '[data-testid="ai-composer"]',
+                            );
+                            composer?.focus();
+                            requestAnimationFrame(() => composer?.focus());
+                          }}
+                          className="rounded-full border border-slate-300 bg-white px-2 py-0.5 text-[9.5px] text-slate-600 transition hover:border-[#bfdbfe] hover:bg-[#eff6ff] hover:text-[#1e40af]"
+                        >
+                          {t(quick.labelKey)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </ThreadPrimitive.Empty>
+              ) : null}
+
+              {orphanProposal ? (
+                <div className="space-y-1.5">
+                  {renderProposalCard(
+                    {
+                      id: 'ai-orphan-proposal',
+                      role: 'assistant',
+                      content: '',
+                      proposal,
+                      applied,
+                      applyOutcome,
+                    },
+                    proposal,
+                  )}
+                </div>
+              ) : null}
+
+              <div className="space-y-1.5">
+                <ThreadPrimitive.Messages>
+                  {({ message }) => {
+                    const turn = messages.find((item) => item.id === message.id);
+                    if (!turn) return null;
+                    return (
+                      <AiMessage
+                        message={turn}
+                        streaming={streaming && message.id === messages[messages.length - 1]?.id}
+                        onEdit={(messageId, text) => void handleEdit(messageId, text)}
+                        onReload={(messageId) => void handleReload(messageId)}
+                        renderProposal={renderProposalFor}
+                      />
+                    );
+                  }}
+                </ThreadPrimitive.Messages>
+              </div>
+
+              {error && messages.length === 0 ? (
+                <p
+                  role="alert"
+                  className="mt-1.5 rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[10px] text-rose-800"
+                >
+                  {error}
+                </p>
+              ) : null}
+            </ThreadPrimitive.Viewport>
+            <ThreadPrimitive.ScrollToBottom
+              data-testid="ai-scroll-to-bottom"
+              title={t('ai.scrollToBottom')}
+              aria-label={t('ai.scrollToBottom')}
+              // `disabled:hidden` hides the button whenever the viewport already sits at the bottom
+              // (or the thread is empty), so it can never cover the empty state or a card badge.
+              className="absolute bottom-2 right-2 z-10 inline-flex h-6 w-6 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-500 shadow-sm hover:bg-slate-50 disabled:hidden"
+            >
+              <ArrowDown className="h-3 w-3" aria-hidden="true" />
+            </ThreadPrimitive.ScrollToBottom>
+          </div>
+
+          <AiComposer
+            taskType={taskType}
+            onTaskTypeChange={setTaskType}
+            scope={scope}
+            fileName={filePath.split(/[\\/]/).pop() ?? filePath}
+            readOnly={readOnly}
+            streaming={streaming}
+            charCount={deltaText.length}
+            onSend={handleSubmit}
+            onStop={cancel}
+          />
+        </ThreadPrimitive.Root>
+      </AssistantRuntimeProvider>
     </div>
   );
 }
+
+/** Kept next to the panel so the task list lives with its only consumer. */
+export { AI_TASK_OPTIONS };

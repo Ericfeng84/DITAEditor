@@ -63,7 +63,7 @@ export default defineConfig({
   test: {
     // Node's `navigator.language` is `en-US`; pin the UI locale so existing assertions stay
     // written against the zh-CN default. Individual tests switch locale when they need English.
-    setupFiles: ['./test/setup-locale.ts'],
+    setupFiles: ['./test/setup-dom.ts', './test/setup-locale.ts'],
     coverage: {
       provider: 'v8',
       reporter: ['text-summary', 'json-summary', 'lcov'],
@@ -99,6 +99,17 @@ export default defineConfig({
             id.includes('node_modules/fontoxpath')
           ) {
             return 'vendor-xml-core';
+          }
+          if (
+            id.includes('node_modules/@assistant-ui/') ||
+            id.includes('node_modules/assistant-stream/') ||
+            id.includes('node_modules/react-markdown/') ||
+            id.includes('node_modules/remark-') ||
+            id.includes('node_modules/mdast-') ||
+            id.includes('node_modules/micromark') ||
+            id.includes('node_modules/unified/')
+          ) {
+            return 'vendor-ai-ui';
           }
           if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/')) {
             return 'vendor-react';
