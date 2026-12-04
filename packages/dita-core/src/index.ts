@@ -59,3 +59,6 @@ export * from './ingest/index.js';
 
 // Phase 16 Stage 1 translation kernel (segments, incremental three-way plan, glossary, QA, codecs)
 export * from './translation/index.js';
+
+// Phase 24 review & track-changes kernel (Oxygen PIs, review anchors, publish preprocessing)
+export * from './review/index.js';

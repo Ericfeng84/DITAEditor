@@ -258,6 +258,13 @@ export function AiAssistantPanel({
     const contextDiagnostics = intentDiagnostics ?? toDiagnosticContext(diagnostics, filePath);
     const history = historyFromMessages(messages);
     const effectiveProjectPath = intent?.projectPath ?? projectPath ?? filePath;
+    // Phase 24: a rewrite launched from a review card carries the SME thread, so the server can use
+    // the reviewer's comment and suggested wording as first-class context.
+    const reviewThread = intent?.reviewThread;
+    const requestContext = {
+      ...(contextDiagnostics.length > 0 ? { diagnostics: contextDiagnostics } : {}),
+      ...(reviewThread ? { reviewThread } : {}),
+    };
     const request: AiStreamRequest = {
       projectPath: effectiveProjectPath,
       ...(xml ? { xml } : {}),
@@ -268,7 +275,7 @@ export function AiAssistantPanel({
       ...(subAction ? { subAction } : {}),
       instruction: instruction.trim() || defaultInstruction(nextTaskType, subAction),
       target: requestTarget ?? { mode: 'full-document' },
-      ...(contextDiagnostics.length > 0 ? { context: { diagnostics: contextDiagnostics } } : {}),
+      ...(Object.keys(requestContext).length > 0 ? { context: requestContext } : {}),
       ...(history.length > 0 ? { history } : {}),
     };
     await send(request);

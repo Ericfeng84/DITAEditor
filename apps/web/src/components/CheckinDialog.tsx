@@ -199,7 +199,7 @@ export interface CheckinDialogProps {
   onConfirm: (
     paths: string[],
     message: string,
-    options?: { completeMyAssignments: boolean },
+    options?: { completeMyAssignments: boolean; acceptTrackedChanges?: boolean },
   ) => Promise<boolean>;
   onStrictValidate?: (paths: string[]) => void;
   /** Preflight issues per candidate path (see `collectCheckinIssues`). */
@@ -210,6 +210,11 @@ export interface CheckinDialogProps {
   onJumpToIssue?: (issue: CheckinIssue) => void;
   /** Ask the AI to fix this blocking issue (the dialog closes first). */
   onAiFixIssue?: (issue: CheckinIssue) => void;
+  /**
+   * Phase 24 review preflight, keyed by candidate path: pending Track Changes inside the draft XML
+   * and open SME review threads recorded for the file. Drives the non-blocking banner.
+   */
+  reviewByPath?: Record<string, { pendingChanges: number; openComments: number }>;
 }
 
 export function CheckinDialog({
@@ -223,8 +228,10 @@ export function CheckinDialog({
   validating = false,
   onJumpToIssue,
   onAiFixIssue,
+  reviewByPath = {},
 }: CheckinDialogProps) {
   const { t } = useI18n();
+  const [acceptTrackedChanges, setAcceptTrackedChanges] = useState(false);
   const [selected, setSelected] = useState<string[]>(() =>
     open ? candidates.map((item) => item.path) : [],
   );
@@ -304,6 +311,17 @@ export function CheckinDialog({
     [selected, assignedSet],
   );
   const canWrite = currentUser?.role === 'admin' || currentUser?.role === 'writer';
+  const selectedReview = useMemo(() => {
+    let pendingChanges = 0;
+    let openComments = 0;
+    for (const path of selected) {
+      const entry = reviewByPath[path];
+      if (!entry) continue;
+      pendingChanges += entry.pendingChanges;
+      openComments += entry.openComments;
+    }
+    return { pendingChanges, openComments };
+  }, [reviewByPath, selected]);
   const busy = submitting || resolvingExternal;
   const { blockingErrors, warnings } = useMemo(
     () => summarizeCheckinIssues(issuesByPath, selected),
@@ -694,6 +712,61 @@ export function CheckinDialog({
               </div>
             ) : null}
 
+            {selectedReview.pendingChanges > 0 || selectedReview.openComments > 0 ? (
+              <div
+                className="dita-review-dialog-banner shrink-0"
+                role="status"
+                data-testid="checkin-review-banner"
+              >
+                <div className="dita-review-dialog-banner-head">
+                  <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t('review.checkin.bannerTitle')}
+                </div>
+                {selectedReview.pendingChanges > 0 ? (
+                  <p data-testid="checkin-review-change-summary">
+                    {t('review.checkin.trackChangesSummary', {
+                      files: selected.length,
+                      changes: selectedReview.pendingChanges,
+                    })}
+                  </p>
+                ) : null}
+                {selectedReview.openComments > 0 ? (
+                  <p data-testid="checkin-review-comment-summary">
+                    {t('review.checkin.commentsSummary', { comments: selectedReview.openComments })}
+                  </p>
+                ) : null}
+                {selectedReview.pendingChanges > 0 ? (
+                  <div className="mt-0.5 flex flex-col gap-1">
+                    <label className="dita-review-radio">
+                      <input
+                        type="radio"
+                        name="checkin-tracked-changes"
+                        data-testid="checkin-track-keep"
+                        checked={!acceptTrackedChanges}
+                        onChange={() => setAcceptTrackedChanges(false)}
+                      />
+                      <span>{t('review.checkin.keep')}</span>
+                    </label>
+                    <label className="dita-review-radio">
+                      <input
+                        type="radio"
+                        name="checkin-tracked-changes"
+                        data-testid="checkin-track-accept"
+                        checked={acceptTrackedChanges}
+                        onChange={() => setAcceptTrackedChanges(true)}
+                      />
+                      <span>
+                        {t('review.checkin.accept')}
+                        <span className="mt-0.5 block text-[10.5px] text-amber-900/80">
+                          {t('review.checkin.acceptHint')}
+                        </span>
+                      </span>
+                    </label>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
             <label className="shrink-0">
               <span className="mb-1 block text-[11px] font-semibold text-slate-600">{t('checkin.messageLabel')}</span>
               <input
@@ -762,6 +835,8 @@ export function CheckinDialog({
                 setSubmitting(true);
                 const ok = await onConfirm(selected, message.trim(), {
                   completeMyAssignments: completeAssignments && selectedAssignedCount > 0,
+                  acceptTrackedChanges:
+                    acceptTrackedChanges && selectedReview.pendingChanges > 0 ? true : undefined,
                 });
                 setSubmitting(false);
                 if (ok) onClose();

@@ -1,8 +1,8 @@
 # DITAEditor 产品路线图：商业化对标差距分析与核心功能迭代规划
 
 > 文档状态：规划草案（Roadmap · 待逐阶段排期确认）  
-> 基线版本：Phase 0–22 已实现基线（参考 [architecture-and-plan.md](./architecture-and-plan.md)）  
-> 最后更新：2026-12-02
+> 基线版本：Phase 0–24 已实现基线（参考 [architecture-and-plan.md](./architecture-and-plan.md)）  
+> 最后更新：2026-12-03
 
 ---
 
@@ -36,7 +36,7 @@
 flowchart LR
     subgraph P0["P0：商业级日常写作与协作核心闭环（最优先）"]
         P23["Phase 23\n全库搜索替换 · Where-Used · 安全重构"]
-        P24["Phase 24\n批注 · Track Changes · SME 审阅闭环"]
+        P24["Phase 24 ✅\n批注 · Track Changes · SME 审阅闭环"]
         P25["Phase 25\nSmart Paste · Bookmap · DITAVAL/Reltable 可视化"]
     end
 
@@ -138,6 +138,8 @@ flowchart TB
 ---
 
 ### Phase 24：批注（Comments）、修订追踪（Track Changes）与 SME 审阅闭环
+
+> ✅ 已实现：[plans/phase24-comments-track-changes-review.md](./plans/phase24-comments-track-changes-review.md)（Stage 1–4 全部完成，含 Web 全栈 E2E 与真实 DITA-OT 4.2.1 发布矩阵）
 
 #### 目标
 打通「**作者起草 → 研发/产品（SME）浏览器批注与修订建议 → 作者逐条审阅接受/拒绝 → Check-in 定稿**」团队评审闭环，并与商业 Oxygen XML 的 PI 规范双向互通。

@@ -28,6 +28,7 @@ import type {
   PdfThemeId,
   PublishFormat,
   PublishJob,
+  PublishReviewMode,
   PublishSourceMode,
   PublishStatus,
 } from '../../services/publish-api';
@@ -213,6 +214,9 @@ export function PublishDialog({
   const [pdfSaveAsDefault, setPdfSaveAsDefault] = useState(false);
   const [pdfPreviewOpen, setPdfPreviewOpen] = useState(false);
   const [sourceMode, setSourceMode] = useState<PublishSourceMode>('baseline');
+  // Phase 24: clean publish by default — pending edits never leak into a deliverable.
+  const [reviewMode, setReviewMode] = useState<PublishReviewMode>('clean-reject');
+  const [includeSmeComments, setIncludeSmeComments] = useState(false);
   const [sourceRef, setSourceRef] = useState('');
   const [tags, setTags] = useState<GitTagInfo[]>([]);
   const [tagsLoading, setTagsLoading] = useState(false);
@@ -412,6 +416,8 @@ export function PublishDialog({
     const job = await createJob({
       rootMap,
       format,
+      reviewMode,
+      includeSmeComments: reviewMode === 'review-highlight' ? includeSmeComments : false,
       ditaval: ditaval || null,
       title: title.trim() || defaultTitle,
       // Phase 13: record exactly which snapshot this build renders.
@@ -644,6 +650,39 @@ export function PublishDialog({
               )}
               {submitting ? t('publish.submitting') : t('publish.start')}
             </button>
+          </div>
+          <div className="col-span-full mt-1 flex flex-wrap items-center gap-3 border-t border-slate-200 pt-2">
+            <label className="min-w-0">
+              <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                {t('review.publish.modeLabel')}
+              </span>
+              <select
+                data-testid="publish-review-mode"
+                value={reviewMode}
+                onChange={(event) => setReviewMode(event.target.value as PublishReviewMode)}
+                className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/20"
+              >
+                <option value="clean-reject">{t('review.publish.mode.clean-reject')}</option>
+                <option value="clean-accept">{t('review.publish.mode.clean-accept')}</option>
+                <option value="review-highlight">
+                  {t('review.publish.mode.review-highlight')}
+                </option>
+              </select>
+            </label>
+            {reviewMode === 'review-highlight' ? (
+              <label className="dita-review-checkbox pb-1.5">
+                <input
+                  type="checkbox"
+                  data-testid="publish-include-sme-comments"
+                  checked={includeSmeComments}
+                  onChange={(event) => setIncludeSmeComments(event.target.checked)}
+                />
+                <span>{t('review.publish.includeSmeComments')}</span>
+              </label>
+            ) : null}
+            <p className="max-w-[22rem] pb-1.5 text-[10.5px] leading-relaxed text-slate-500">
+              {t('review.publish.modeHint')}
+            </p>
           </div>
           <div className="mt-2 flex flex-wrap items-end gap-2">
             <label className="min-w-0">

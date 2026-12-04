@@ -33,6 +33,13 @@
                 version="3.0"
                 exclude-result-prefixes="#all">
 
+  <!-- Phase 24: review-highlight styles the `ditaeditor-oxy-*` / `ditaeditor-sme-*` wrappers that
+       `preprocessTopicXmlForPublish(…, 'review-highlight')` emits. It is `xsl:include`d (not
+       imported) so its templates merge into this module while staying free of `$de-*` globals —
+       `vanilla` + `review-highlight` includes the very same file from a minimal customization
+       module that has no theme import chain at all. -->
+  <xsl:include href="review-highlight.xsl"/>
+
   <!-- Module-local view of the root map. `//*[contains(@class,…)]` is
        namespace free, so it works for ditamap and bookmap alike. -->
   <xsl:variable name="de-map" select="//*[contains(@class, ' map/map ')][1]"/>

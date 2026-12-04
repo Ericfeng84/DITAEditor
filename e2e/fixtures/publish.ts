@@ -10,6 +10,8 @@ import { E2E_USERS, type E2eServer, type E2EUserId } from './server-fixture';
 import type { ManualView } from './manuals';
 
 export type PublishFormat = 'html5' | 'pdf';
+/** Mirrors `PublishReviewMode` (`packages/dita-core/src/review/types.ts`). */
+export type PublishReviewMode = 'clean-reject' | 'clean-accept' | 'review-highlight';
 export type PublishStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 
 export interface PublishDiagnostic {
@@ -55,6 +57,10 @@ export interface StartPublishOptions {
   pdfThemeOptions?: Record<string, unknown>;
   sourceMode?: 'baseline' | 'tag' | 'commit' | 'my_drafts';
   saveAsDefault?: boolean;
+  /** Phase 24: `clean-reject` (default) / `clean-accept` / `review-highlight`. */
+  reviewMode?: PublishReviewMode;
+  /** Phase 24: append the manual's open SME review threads to the output. */
+  includeSmeComments?: boolean;
 }
 
 function scope(server: E2eServer, manual: Pick<ManualView, 'id' | 'currentBranch'>, userId: E2EUserId) {
@@ -82,6 +88,10 @@ export async function startPublish(
       pdfThemeOptions: options.pdfThemeOptions,
       sourceMode: options.sourceMode ?? 'baseline',
       saveAsDefault: options.saveAsDefault,
+      ...(options.reviewMode === undefined ? {} : { reviewMode: options.reviewMode }),
+      ...(options.includeSmeComments === undefined
+        ? {}
+        : { includeSmeComments: options.includeSmeComments }),
     },
     scope(server, manual, userId),
   );

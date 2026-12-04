@@ -1813,3 +1813,116 @@ html[data-de-theme] .de-layout--no-sidebar ~ .de-footer {
     scroll-behavior: auto !important;
   }
 }
+
+/* ==========================================================================
+   22. Review highlight (Phase 24)
+   --------------------------------------------------------------------------
+   `preprocessTopicXmlForPublish(xml, 'review-highlight')` wraps pending
+   revisions, Oxygen comments and SME notes in `outputclass`-styled
+   <ph>/<div>/<section> elements. The standalone twin of these rules lives in
+   `review-highlight.css`, which is the only stylesheet the `vanilla` theme
+   gets, so both files must stay in sync.
+   ========================================================================== */
+
+html[data-de-theme] .ditaeditor-oxy-insert,
+html[data-de-theme] .ditaeditor-oxy-insert-block {
+  background-color: #dcfce7;
+  border-bottom: 2px solid #15803d;
+  text-decoration: none;
+  padding: 0 0.1em;
+}
+
+html[data-de-theme] .ditaeditor-oxy-insert-block {
+  display: block;
+  border-left: 3px solid #15803d;
+  margin: 0.5em 0;
+  padding: 0.25em 0.6em;
+}
+
+html[data-de-theme] .ditaeditor-oxy-delete,
+html[data-de-theme] .ditaeditor-oxy-delete-block {
+  background-color: #fee2e2;
+  color: #b91c1c;
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+  padding: 0 0.1em;
+}
+
+html[data-de-theme] .ditaeditor-oxy-delete-block {
+  display: block;
+  border-left: 3px solid #b91c1c;
+  margin: 0.5em 0;
+  padding: 0.25em 0.6em;
+}
+
+html[data-de-theme] .ditaeditor-oxy-comment,
+html[data-de-theme] .ditaeditor-oxy-comment-block {
+  background-color: #fef3c7;
+  border-bottom: 1px dashed #b45309;
+}
+
+html[data-de-theme] .ditaeditor-oxy-comment-block {
+  display: block;
+  border-left: 3px solid #b45309;
+  margin: 0.5em 0;
+  padding: 0.25em 0.6em;
+}
+
+html[data-de-theme] .ditaeditor-oxy-comment-note {
+  display: inline;
+  margin-left: 0.35em;
+  padding: 0.05em 0.4em;
+  border-radius: 999px;
+  background-color: #fde68a;
+  color: #78350f;
+  font-size: 0.85em;
+  font-style: italic;
+}
+
+html[data-de-theme] .ditaeditor-sme-note {
+  display: inline;
+  margin-left: 0.35em;
+  padding: 0.05em 0.45em;
+  border-left: 3px solid #b45309;
+  border-radius: 0 999px 999px 0;
+  background-color: #fffbeb;
+  color: #78350f;
+  font-size: 0.88em;
+  font-style: italic;
+}
+
+html[data-de-theme] .ditaeditor-sme-note::before {
+  content: '\1F4DD\00A0SME\00A0';
+  font-style: normal;
+  font-weight: 600;
+  font-size: 0.9em;
+}
+
+html[data-de-theme] .ditaeditor-sme-summary {
+  margin: 1.5em 0 0;
+  padding: 0.9em 1.1em;
+  border: 1px solid #fcd34d;
+  border-left: 4px solid #b45309;
+  border-radius: 6px;
+  background-color: #fffbeb;
+}
+
+html[data-de-theme] .ditaeditor-sme-summary-item {
+  margin: 0.4em 0;
+  font-size: 0.92em;
+  color: #78350f;
+}
+
+@media print {
+  html[data-de-theme] .ditaeditor-oxy-insert,
+  html[data-de-theme] .ditaeditor-oxy-insert-block,
+  html[data-de-theme] .ditaeditor-oxy-delete,
+  html[data-de-theme] .ditaeditor-oxy-delete-block,
+  html[data-de-theme] .ditaeditor-oxy-comment,
+  html[data-de-theme] .ditaeditor-oxy-comment-block,
+  html[data-de-theme] .ditaeditor-sme-note,
+  html[data-de-theme] .ditaeditor-sme-summary {
+    background-color: transparent;
+    break-inside: avoid;
+  }
+}

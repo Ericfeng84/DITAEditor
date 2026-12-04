@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve as resolvePath } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { validateCheckinBatch, type CheckinFileInput, type UiLocale } from '@dita/core';
+import { acceptAllTrackedChanges, validateCheckinBatch, type CheckinFileInput, type UiLocale } from '@dita/core';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { DitaDatabase } from '../../db/client.js';
 import {
@@ -75,7 +75,12 @@ export interface CheckinResult {
   renames: Array<{ from: string; to: string }>;
   deletedPaths: string[];
   writtenPaths: string[];
+  /** Phase 24: accepted `<?oxy_*?>` revisions when check-in asked to accept tracked changes. */
+  acceptedChangesCount: number;
 }
+
+/** Text XML drafts whose `<?oxy_*?>` revisions can be accepted at check-in. */
+const REVIEWABLE_DRAFT_PATTERN = /\.(dita|ditamap|xml)$/i;
 
 const DEFAULT_LOCK_TTL_HOURS = 72;
 
@@ -584,6 +589,12 @@ export class LockService {
     user: IdentityUser;
     /** Phase 13 check-in gate: language for XML/DITA structure diagnostics. */
     locale?: UiLocale;
+    /**
+     * Phase 24: accept every pending `<?oxy_*?>` revision in the selected text drafts before the
+     * validation gate and the commit, so the shared baseline only ever receives clean XML. The
+     * caller's `working_drafts` rows are left untouched (nothing is written on failure).
+     */
+    acceptTrackedChanges?: boolean;
   }): Promise<CheckinResult> {
     const { workDir, projectRootDir, paths, message, user } = options;
     const locale = options.locale ?? 'zh-CN';
@@ -643,6 +654,7 @@ export class LockService {
         renames: [],
         deletedPaths: [],
         writtenPaths: paths,
+        acceptedChangesCount: 0,
       };
     }
 
@@ -681,6 +693,16 @@ export class LockService {
       // Check-in gate: validate the personal drafts BEFORE `materializeDraft()` writes anything,
       // so a rejected batch leaves the shared workDir clean, HEAD unchanged, locks held and every
       // draft intact. Deletions and binary drafts are exempt by contract.
+      //
+      // Phase 24: with `acceptTrackedChanges` the accepted XML replaces the draft content for BOTH
+      // the validation gate and the commit; the stored `working_drafts` row keeps the revision
+      // markup so a failed check-in never loses the reviewer's pending changes.
+      const acceptedContents = options.acceptTrackedChanges === true
+        ? this.acceptTrackedChangesInDrafts(selected)
+        : { contents: new Map<string, string>(), acceptedCount: 0 };
+      const acceptedChangesCount = acceptedContents.acceptedCount;
+      const contentFor = (draft: WorkingDraftRow): string | null =>
+        acceptedContents.contents.get(draft.id) ?? draft.content;
       const candidateFiles: CheckinFileInput[] = [];
       for (const draft of selected) {
         if (draft.op === 'delete') {
@@ -691,8 +713,9 @@ export class LockService {
           candidateFiles.push({ filePath: draft.filePath, content: '', binary: true });
           continue;
         }
-        if (draft.content !== null) {
-          candidateFiles.push({ filePath: draft.filePath, content: draft.content });
+        const content = contentFor(draft);
+        if (content !== null) {
+          candidateFiles.push({ filePath: draft.filePath, content });
           continue;
         }
         if (draft.op === 'rename' && draft.originalPath) {
@@ -708,7 +731,7 @@ export class LockService {
       );
       try {
         for (const draft of selected) {
-          await this.materializeDraft(workDir, draft);
+          await this.materializeDraft(workDir, draft, acceptedContents.contents.get(draft.id));
         }
         const commit = await this.git.commitScopedChanges(workDir, affectedPaths, message, user, {
           alreadyLocked: true,
@@ -746,7 +769,7 @@ export class LockService {
           actorId: user.id,
           action: 'checkin',
           targetPath: affectedPaths[0] ?? null,
-          details: { paths: affectedPaths, renames },
+          details: { paths: affectedPaths, renames, acceptedChangesCount },
         });
         return {
           commit,
@@ -756,6 +779,7 @@ export class LockService {
           renames,
           deletedPaths,
           writtenPaths,
+          acceptedChangesCount,
         };
       } catch (error) {
         const tracked = affectedPaths.filter((path) => existedBefore.has(path));
@@ -967,7 +991,37 @@ export class LockService {
       .run();
   }
 
-  private async materializeDraft(workDir: string, draft: WorkingDraftRow): Promise<void> {
+  /**
+   * Phase 24: accept every pending revision of the selected text XML drafts in memory.
+   *
+   * Only the accepted *copies* are fed to the validation gate / commit; the `working_drafts` rows
+   * keep the original revision markup, so a failed check-in loses nothing and a successful one still
+   * has a deterministic, revision-free baseline.
+   */
+  private acceptTrackedChangesInDrafts(drafts: readonly WorkingDraftRow[]): {
+    contents: Map<string, string>;
+    acceptedCount: number;
+  } {
+    const contents = new Map<string, string>();
+    let acceptedCount = 0;
+    for (const draft of drafts) {
+      if (draft.op === 'delete' || draft.assetBlobPath) continue;
+      if (draft.content === null) continue;
+      if (!REVIEWABLE_DRAFT_PATTERN.test(draft.filePath)) continue;
+      if (!draft.content.includes('<?oxy_')) continue;
+      const accepted = acceptAllTrackedChanges(draft.content);
+      if (accepted.acceptedCount === 0) continue;
+      acceptedCount += accepted.acceptedCount;
+      contents.set(draft.id, accepted.xml);
+    }
+    return { contents, acceptedCount };
+  }
+
+  private async materializeDraft(
+    workDir: string,
+    draft: WorkingDraftRow,
+    contentOverride?: string,
+  ): Promise<void> {
     if (draft.op === 'delete') {
       rmSync(join(workDir, draft.filePath), { recursive: true, force: true });
       return;
@@ -980,6 +1034,10 @@ export class LockService {
     const blob = this.drafts?.readBinaryDraft(draft) ?? null;
     if (blob) {
       writeFileSync(target, blob);
+      return;
+    }
+    if (contentOverride !== undefined) {
+      writeFileSync(target, contentOverride, 'utf8');
       return;
     }
     if (draft.content !== null) {

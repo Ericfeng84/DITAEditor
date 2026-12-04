@@ -1,6 +1,7 @@
 import {
   buildDitaConstraintSummary,
   type AiFragmentExtraction,
+  type AiReviewThreadContext,
   type AiTargetMode,
 } from '@dita/core';
 import { AIMessage, HumanMessage, SystemMessage, type BaseMessage } from '@langchain/core/messages';
@@ -25,6 +26,8 @@ export interface AiPromptInput {
   history?: AiHistoryTurn[];
   context: AiProjectContext;
   includeProjectContext: boolean;
+  /** Phase 24: open review thread the assistant should address (purely additive). */
+  reviewThread?: AiReviewThreadContext;
   /** UI locale: decides the prompt wording and the language of `<explanation>` (Phase 8). */
   locale?: ApiLocale;
 }
@@ -76,6 +79,9 @@ interface PromptStrings {
   outputHeader: string;
   outputAsk: string;
   outputPatch: string;
+  /** Phase 24 review thread context. */
+  reviewHeader: string;
+  reviewPreserve: string;
 }
 
 const ZH_PROMPTS: PromptStrings = {
@@ -142,6 +148,9 @@ const ZH_PROMPTS: PromptStrings = {
   outputAsk: '只用中文回答，不要输出 <dita_patch>。',
   outputPatch:
     '先输出 <explanation>，再输出 <dita_patch>；patch 必须是可安全替换【目标片段】的完整 XML，不要包含 XML 声明或 DOCTYPE。',
+  reviewHeader: '【评审意见（SME 评论线程）】',
+  reviewPreserve:
+    '【评审线程约束】目标片段可能包含 <?oxy_*?> 处理指令（修订/批注）。只修改评审意见指向的内容，保留其余全部 <?oxy_*?> 处理指令、XML 注释与 CDATA，不要删除或重排它们。',
 };
 
 const EN_PROMPTS: PromptStrings = {
@@ -213,6 +222,9 @@ const EN_PROMPTS: PromptStrings = {
   outputAsk: 'Answer in English and do not output <dita_patch>.',
   outputPatch:
     'Output <explanation> first, then <dita_patch>; the patch must be complete XML that safely replaces the target fragment, without an XML declaration or DOCTYPE.',
+  reviewHeader: '【Review comments (SME thread)】',
+  reviewPreserve:
+    '【Review thread】The target fragment may contain <?oxy_*?> processing instructions for revisions and comments. Change only what the review thread asks about and keep every other <?oxy_*?> instruction, XML comment, and CDATA section intact — never delete or reorder them.',
 };
 
 export function promptStrings(locale: ApiLocale): PromptStrings {
@@ -269,6 +281,7 @@ function buildSystemPrompt(input: AiPromptInput, s: PromptStrings): string {
     buildDitaConstraintSummary(extraction.rootTagName, extraction.parentTag, input.locale ?? 'zh-CN'),
     '',
     buildTaskGuide(taskType, input.subAction, s),
+    ...(input.reviewThread ? ['', s.reviewPreserve] : []),
     '',
     s.safety,
   ];
@@ -294,6 +307,34 @@ function buildDiagnosticsBlock(
   return [s.diagnosticsHeader, '<diagnostics>', ...lines, '</diagnostics>'].join('\n');
 }
 
+function buildReviewThreadBlock(
+  reviewThread: AiReviewThreadContext,
+  s: PromptStrings,
+): string {
+  const attrs = [
+    `id="${escapeXmlAttribute(reviewThread.threadId)}"`,
+    `author="${escapeXmlAttribute(reviewThread.author)}"`,
+    reviewThread.resolved ? 'resolved="true"' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const lines = [
+    '<review_thread ' + attrs + '>',
+    `<body>${escapeXmlText(reviewThread.body)}</body>`,
+    `<text_quote>${escapeXmlText(reviewThread.textQuote)}</text_quote>`,
+  ];
+  if (reviewThread.suggestedText) {
+    lines.push(`<suggested_text>${escapeXmlText(reviewThread.suggestedText)}</suggested_text>`);
+  }
+  for (const reply of reviewThread.replies) {
+    lines.push(
+      `<reply author="${escapeXmlAttribute(reply.author)}">${escapeXmlText(reply.body)}</reply>`,
+    );
+  }
+  lines.push('</review_thread>');
+  return [s.reviewHeader, ...lines].join('\n');
+}
+
 function buildHumanPrompt(input: AiPromptInput, s: PromptStrings): string {
   const { extraction } = input;
   const sections = [
@@ -312,6 +353,10 @@ function buildHumanPrompt(input: AiPromptInput, s: PromptStrings): string {
     s.contextBlock,
     `<surrounding_xml>\n${extraction.contextXml}\n</surrounding_xml>`,
   ];
+
+  if (input.reviewThread) {
+    sections.push('', buildReviewThreadBlock(input.reviewThread, s));
+  }
 
   if (input.includeProjectContext) {
     if (input.rootMapPath) sections.push('', fill(s.rootMap, { path: input.rootMapPath }));

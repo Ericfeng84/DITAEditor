@@ -96,6 +96,21 @@ export function widenAiFixTarget(
 ): AiTargetSpec;
 
 export function buildDitaConstraintSummary(rootTag: string | null, parentTag: string | null): string;
+
+/**
+ * Phase 24 (purely additive): compact review-thread context so the assistant can answer
+ * "address this SME comment" without resending the whole thread list.
+ */
+export interface AiReviewThreadContext {
+  threadId: string;
+  author: string;
+  body: string;
+  suggestedText?: string | null;
+  /** Quoted DITA text the thread is anchored to (used to re-locate the target fragment). */
+  textQuote: string;
+  replies: Array<{ author: string; body: string }>;
+  resolved?: boolean;
+}
 ```
 
 Rules:
@@ -168,7 +183,11 @@ interface AiStreamRequest {
   subAction?: 'optimize_tags' | 'fix_xml' | 'fix_diagnostic' | 'fix_strict';
   instruction: string;
   target: AiTargetSpec;
-  context?: { diagnostics?: { source: string; message: string; line?: number; column?: number; code?: string }[] };
+  context?: {
+    diagnostics?: { source: string; message: string; line?: number; column?: number; code?: string }[];
+    /** Phase 24 (additive): the review thread the assistant should address. */
+    reviewThread?: AiReviewThreadContext;
+  };
   history?: { role: 'user' | 'assistant'; content: string }[];
 }
 ```
@@ -192,6 +211,25 @@ patch. The server must never trust the patch blindly — it always runs
 `extractTargetFragment` + `spliceAndVerifyAiXml` and retries at most `maxRetries` times with the
 verification error appended to the conversation.
 
+### Review-thread context (Phase 24, additive)
+
+`context.reviewThread` lets the “AI 按批注修改” (rewrite-from-comment) entry point hand one open SME
+thread to the model without changing any existing field:
+
+- **Contract**: `AiReviewThreadContext` lives in `packages/dita-core/src/ai/types.ts` (isomorphic) and
+  is re-declared for the client in `apps/web/src/ai/ai-types.ts`; `apps/api/src/modules/ai/types.ts`
+  documents it as the only allowed companion of `projectPath` (which must point at the thread's topic).
+- **Server**: `apps/api/src/modules/ai/ai-prompt.ts` (`AiPromptInput.reviewThread`) renders a
+  `<review_thread id author resolved?>` block with `<body>`, `<text_quote>`, optional
+  `<suggested_text>` and one `<reply author>` per reply via `buildReviewThreadBlock()`. Thread bodies,
+  quotes and replies are XML-escaped, so a comment containing `<b>` can never break the prompt.
+- **Trust boundary**: the thread text is *context only*. The patch still has to pass the same
+  `extractTargetFragment` → `spliceAndVerifyAiXml` gate and the same `AiDiffDialog` single-transaction
+  apply (`resolveAiApplyMode`), so a suggestion such as `suggestedText` never bypasses verification.
+- **Placement/anchoring**: the prompt also receives the resolved extraction (target `textQuote` /
+  `elementPath`), so a drifted thread still edits the element the author is looking at rather than the
+  quote's original position.
+
 ## 4. Web wiring
 
 - `apps/web/src/ai/ai-api.ts` — REST + SSE client reusing the `parseEventFrame` pattern from
@@ -210,6 +248,7 @@ verification error appended to the conversation.
 - `editor-store.applyAiPatchedXml(tabPath, patchedXml)` — one-shot application; Visual mode goes
   through a single ProseMirror transaction, Source mode through a single CodeMirror dispatch
   (single-step undo), and both update `baselineXml`-independent dirty state.
-- Inspector tab id `'ai'` in `TopicInspector`; lock guard via
+- Inspector tab id `'ai'` in `TopicInspector` (a 4th tab `'review'` was added in Phase 24 — see
+  `docs/design/workbench-ux-architecture.md`); lock guard via
   `resolveFileEditability` (`admin|owned|memory` → apply, `unlocked` writer → checkout + apply,
   `viewer|locked-by-other` → preview only).

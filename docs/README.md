@@ -50,7 +50,7 @@
 
 ## 五、阶段规划与专项方案归档
 
-位于 [`plans/`](./plans/)，记录各阶段落地前的详细设计蓝图与专项方案。其中 Phase 6–21 **均已实现**（细节演进以源码与上方「现行架构与设计」为准），Phase 22 为已确认待实施规划；另附 1 份已完成的性能专项方案（P0–P4 全部实施）：
+位于 [`plans/`](./plans/)，记录各阶段落地前的详细设计蓝图与专项方案。其中 Phase 6–24 **均已实现**（细节演进以源码与上方「现行架构与设计」为准）；另附 1 份已完成的性能专项方案（P0–P4 全部实施）：
 
 | 文档 | 状态 | 覆盖范围 |
 | :--- | :--- | :--- |
@@ -79,6 +79,7 @@
 | [plans/phase21-review-immersive-visual-parity.md](./plans/phase21-review-immersive-visual-parity.md) | ✅ 已实现 | Phase 21：双语审校「沉浸对照」复用可视化编辑器无标签渲染（ProseMirror 只读纸面、图片回退、语义解析与悬浮按段编辑） |
 | [plans/phase22-bilingual-review-ui-alignment.md](./plans/phase22-bilingual-review-ui-alignment.md) | ✅ 已实现 | Phase 22：双语审校工作台 UI/UX 规范统一与场景化重构（视口锁定三栏、单行三段顶栏、3-Tab 检查器、标准签入弹窗与 CodeMirror XML 对比） |
 | [plans/phase23-search-where-used-refactor.md](./plans/phase23-search-where-used-refactor.md) | ✅ 已实现 | Phase 23：全库搜索替换（文本/正则/XPath 3.1；Web 端由 XPath 覆盖元素属性检索）、可视化编辑器查找替换、Where-Used 反向引用影响分析与安全引用重构 |
+| [plans/phase24-comments-track-changes-review.md](./plans/phase24-comments-track-changes-review.md) | ✅ 已实现 | Phase 24：批注（Comments）、修订追踪（Track Changes · Oxygen XML PI 双向互通）与 SME 免锁审阅闭环（含 Check-in 告警一键接受、Publish 洁净/审阅高亮双格式发布与 AI 按批注改写） |
 | [plans/translation-auto-incremental.md](./plans/translation-auto-incremental.md) | ✅ 已实现 | 翻译中心自动触发 AI 增量翻译：全链路自动入队（签入/基线变更/建对/扫描/打开兜底）、`doNotTranslatePaths` 同构匹配、Blob 级防死循环与按语言对开关 |
 | [plans/map-load-performance-optimization.md](./plans/map-load-performance-optimization.md) | ✅ 已实现（P0–P4） | v1.13.x 性能专项：启动编排、会话快路径、Map 闭包批量加载、解析缓存、冷索引/语义上下文 |
 | [plans/release-version-and-desktop-update.md](./plans/release-version-and-desktop-update.md) | ✅ 已实现 | Release 版本号展示、发版自动同步（CI + 脚本）与桌面端更新下载提醒 |

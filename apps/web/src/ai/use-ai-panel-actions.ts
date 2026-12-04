@@ -14,6 +14,7 @@ import type { InspectorTab } from '../components/TopicInspector';
 import type { VisualEditorHandle } from '../editor/visual/VisualEditor';
 import { resolveAiApplyMode, useEditorStore } from '../store/editor-store';
 import { useGitStore } from '../store/git-store';
+import { useReviewStore } from '../store/review-store';
 import type {
   AiApplyMode,
   EditorViewMode,
@@ -145,6 +146,13 @@ export async function applyAiProposal(deps: ApplyAiProposalDeps): Promise<AiAppl
     return null;
   }
 
+  // Phase 24: remember which review thread asked for this rewrite, so its card can offer a
+  // one-click "Mark as resolved" banner after the patch lands (threads are never auto-closed).
+  const reviewThreadId = useAiStore.getState().pendingIntent?.reviewThread?.threadId ?? null;
+  const markReviewApplied = () => {
+    if (reviewThreadId) useReviewStore.getState().setRecentlyAppliedThreadId(reviewThreadId);
+  };
+
   ai.setApplyOutcome({ status: 'applying', checkedOutAutomatically: false, filePath });
 
   let checkedOutAutomatically = false;
@@ -178,6 +186,7 @@ export async function applyAiProposal(deps: ApplyAiProposalDeps): Promise<AiAppl
     };
     useAiStore.getState().setApplyOutcome(outcome);
     useAiStore.getState().markApplied();
+    markReviewApplied();
     deps.closeDiff();
     deps.announce(deps.t('app.aiApplied'));
     return outcome;
@@ -196,6 +205,7 @@ export async function applyAiProposal(deps: ApplyAiProposalDeps): Promise<AiAppl
     };
     useAiStore.getState().setApplyOutcome(outcome);
     useAiStore.getState().markApplied();
+    markReviewApplied();
     deps.closeDiff();
     deps.announce(
       deps.t(checkedOutAutomatically ? 'app.aiAppliedCheckedOutDraft' : 'app.aiAppliedSavedDraft'),
@@ -216,6 +226,7 @@ export async function applyAiProposal(deps: ApplyAiProposalDeps): Promise<AiAppl
   };
   useAiStore.getState().setApplyOutcome(outcome);
   useAiStore.getState().markApplied();
+  markReviewApplied();
   deps.closeDiff();
   deps.announce(deps.t('app.aiAppliedSaveFailed', { message: saveError }));
   return outcome;

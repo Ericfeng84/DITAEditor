@@ -10,7 +10,7 @@ import { createDitaNodeViews, SemanticViewRegistry } from '../src/editor/visual/
 import { TopicInspector } from '../src/components/TopicInspector';
 import type { AttributesPanelProps } from '../src/editor/visual/AttributesPanel';
 import type { ConrefReusePanelProps } from '../src/components/ConrefReusePanel';
-import { t } from '../src/i18n/index.js';
+import { t, translate } from '../src/i18n/index.js';
 
 /* ------------------------------------------------------------------------------------------------
  * Minimal DOM doubles.
@@ -222,10 +222,16 @@ describe('TopicInspector opens on the AI tab', () => {
         /<button[^>]*role="tab"[^>]*aria-selected="(true|false)"[^>]*>([\s\S]*?)<\/button>/g,
       ),
     ];
-    expect(tabs).toHaveLength(3);
+    // Phase 24 adds the Review tab as the fourth inspector tab (AI stays the default).
+    expect(tabs).toHaveLength(4);
     expect(tabs[0]?.[1]).toBe('true');
     expect(tabs[0]?.[2]).toContain(t('inspector.tab.ai'));
     expect(tabs.slice(1).every((match) => match[1] === 'false')).toBe(true);
+    // React SSR resolves zustand stores through the initial (navigator-derived) snapshot, so the
+    // label is either the pinned-test locale or English; accept both spellings of the same key.
+    expect([t('review.tabLabel'), translate('en', 'review.tabLabel')]).toContain(
+      (tabs[3]?.[2] ?? '').replace(/<[^>]*>/g, ''),
+    );
     expect(html).toContain('<div id="ai-slot">assistant</div>');
   });
 });

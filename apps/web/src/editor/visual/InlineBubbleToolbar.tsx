@@ -8,6 +8,7 @@ import {
   Keyboard,
   KeyRound,
   ListFilter,
+  MessageSquarePlus,
   MousePointerClick,
   Sparkles,
   Tag,
@@ -61,6 +62,8 @@ export interface InlineBubbleToolbarProps {
   onClose: () => void;
   /** Present only when the document is editable; opens the AI assistant for the selection. */
   onAiRequest?: (kind: 'rewrite' | 'ask') => void;
+  /** Phase 24: opens the review comment composer for the current selection. */
+  onComment?: () => void;
 }
 
 const EDGE_GAP = 8;
@@ -79,6 +82,7 @@ export function InlineBubbleToolbar({
   onOpenMore,
   onClose,
   onAiRequest,
+  onComment,
 }: InlineBubbleToolbarProps) {
   const { t, locale } = useI18n();
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -136,6 +140,23 @@ export function InlineBubbleToolbar({
           </button>
         );
       })}
+      {onComment ? (
+        <>
+          <span className="dita-bubble-sep" aria-hidden />
+          <button
+            type="button"
+            className="dita-bubble-btn"
+            title={t('review.comment.addTitle')}
+            aria-label={t('review.comment.add')}
+            aria-keyshortcuts="Control+Alt+M"
+            data-testid="inline-bubble-comment"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => onComment()}
+          >
+            <MessageSquarePlus size={14} aria-hidden />
+          </button>
+        </>
+      ) : null}
       {onAiRequest ? (
         <>
           <span className="dita-bubble-sep" aria-hidden />

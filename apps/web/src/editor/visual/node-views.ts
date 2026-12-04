@@ -5,12 +5,15 @@ import {
   getPmNodeRawAttrs,
   getPmNodeTagName,
   getRawAttr,
+  parseOxyPiData,
+  plainTextFromXmlFragment,
   pmHasMultipleTgroups,
   type DocumentSemanticOverlay,
 } from '@dita/core';
 import { updateNodeRawAttr } from './commands';
 import { isPrologCollapsed, setPrologCollapsed } from './prolog-collapse.js';
 import { getCurrentLocale, translate } from '../../i18n/index.js';
+import { useReviewStore } from '../../store/review-store.js';
 
 export interface ImageAltTextInfo {
   altText: string;
@@ -966,6 +969,103 @@ class XmlCommentNodeView implements NodeView {
   }
 }
 
+/**
+ * Phase 24: Oxygen review processing instructions.
+ *
+ * `<?oxy_delete content="…"?>` renders as an inline red strikethrough pill in `all` mode, hidden
+ * in `final` mode and as plain restored text in `original` mode. The insert/comment start+end
+ * markers stay zero-width so tagless reading is never polluted; the surrounding range carries the
+ * `dita-oxy-insert` / `dita-oxy-comment` decoration from the review plugin.
+ *
+ * Every other PI (e.g. `<?editor-fold?>`) keeps the schema's default passthrough rendering.
+ */
+class XmlPiNodeView implements NodeView {
+  dom: HTMLElement;
+  private node: PMNode;
+  private readonly unsubscribe?: () => void;
+
+  constructor(node: PMNode, inline: boolean) {
+    this.node = node;
+    this.dom = document.createElement(inline ? 'span' : 'div');
+    this.dom.contentEditable = 'false';
+    this.render();
+    this.unsubscribe = useReviewStore.subscribe(() => this.render());
+  }
+
+  private get target(): string {
+    return String(this.node.attrs['target'] ?? '');
+  }
+
+  private render(): void {
+    const displayMode = useReviewStore.getState().displayMode;
+    const target = this.target;
+    const data = String(this.node.attrs['data'] ?? '');
+    this.dom.replaceChildren();
+    this.dom.style.display = '';
+    this.dom.removeAttribute('data-oxy-marker');
+    this.dom.removeAttribute('data-oxy-id');
+    this.dom.removeAttribute('title');
+
+    if (target === 'oxy_delete') {
+      const attrs = parseOxyPiData(data);
+      const text = plainTextFromXmlFragment(String(attrs.content ?? ''));
+      if (displayMode === 'final') {
+        this.dom.className = 'dita-oxy-delete';
+        this.dom.style.display = 'none';
+        return;
+      }
+      if (displayMode === 'original') {
+        this.dom.className = 'dita-oxy-delete-original';
+        this.dom.textContent = text;
+        return;
+      }
+      this.dom.className = 'dita-oxy-delete';
+      // The canvas reads these attributes to open the Accept/Reject popover on click, so the
+      // chip does not need a bespoke event channel through the plugin.
+      this.dom.setAttribute('data-oxy-id', String(attrs.id ?? ''));
+      this.dom.setAttribute('data-oxy-kind', 'delete');
+      this.dom.setAttribute('data-oxy-author', String(attrs.author ?? ''));
+      this.dom.setAttribute('data-oxy-timestamp', String(attrs.timestamp ?? ''));
+      this.dom.setAttribute('data-oxy-preview', text);
+      this.dom.title = [attrs.author, attrs.timestamp].filter(Boolean).join(' · ');
+      this.dom.textContent =
+        text || translate(getCurrentLocale(), 'review.trackChanges.emptyPreview');
+      return;
+    }
+
+    if (
+      target === 'oxy_insert_start' ||
+      target === 'oxy_insert_end' ||
+      target === 'oxy_comment_start' ||
+      target === 'oxy_comment_end'
+    ) {
+      const attrs = parseOxyPiData(data);
+      this.dom.className = 'dita-oxy-marker';
+      this.dom.setAttribute('data-oxy-marker', target);
+      if (target === 'oxy_comment_start' && attrs.comment) {
+        this.dom.title = String(attrs.comment);
+      }
+      return;
+    }
+
+    // Unknown PI: keep the exact schema passthrough (`<?target data?>`) so nothing is lost.
+    this.dom.className = 'dita-xml-pi-passthrough';
+    this.dom.setAttribute('data-xml-pi', target);
+    this.dom.textContent = data ? `<?${target} ${data}?>` : `<?${target}?>`;
+  }
+
+  update(node: PMNode): boolean {
+    if (node.type !== this.node.type) return false;
+    this.node = node;
+    this.render();
+    return true;
+  }
+
+  destroy(): void {
+    this.unsubscribe?.();
+  }
+}
+
 export interface CreateDitaNodeViewsOptions {
   resolveImageSrc?: (href: string) => string | null;
   /**
@@ -1024,5 +1124,7 @@ export function createDitaNodeViews(
     unknown_inline_block: (node) => new UnknownPassthroughNodeView(node, 'inline-block'),
     xml_comment_block: (node) => new XmlCommentNodeView(node, false),
     xml_comment_inline: (node) => new XmlCommentNodeView(node, true),
+    xml_pi_block: (node) => new XmlPiNodeView(node, false),
+    xml_pi_inline: (node) => new XmlPiNodeView(node, true),
   };
 }

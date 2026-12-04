@@ -125,6 +125,22 @@ export interface AiHistoryTurn {
   content: string;
 }
 
+/**
+ * Phase 24 review context: the SME thread an AI rewrite was launched from.
+ *
+ * Mirrors `aiReviewThreadSchema` in `apps/api/src/modules/ai/types.ts` so the server can fold the
+ * reviewer's wording and suggestion into the prompt instead of guessing from the instruction.
+ */
+export interface AiReviewThreadContext {
+  threadId: string;
+  author: string;
+  body: string;
+  suggestedText?: string | null;
+  textQuote: string;
+  replies: { author: string; body: string }[];
+  resolved?: boolean;
+}
+
 /** Request body for `POST /api/ai/stream` (contract §3, plus additive `branch`). */
 export interface AiStreamRequest {
   projectPath: string;
@@ -137,7 +153,11 @@ export interface AiStreamRequest {
   subAction?: AiSubAction;
   instruction: string;
   target: AiTargetSpec;
-  context?: { diagnostics?: AiDiagnosticContext[] };
+  context?: {
+    diagnostics?: AiDiagnosticContext[];
+    /** Phase 24: rewrite-from-comment entry point. */
+    reviewThread?: AiReviewThreadContext;
+  };
   history?: AiHistoryTurn[];
 }
 

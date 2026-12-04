@@ -23,6 +23,7 @@ import type {
   AiTargetSpec,
   AiTaskType,
   AiUsageSummary,
+  AiReviewThreadContext,
 } from './ai-types';
 
 export type AiPhase = 'idle' | 'streaming' | 'proposal' | 'error';
@@ -44,6 +45,8 @@ export interface AiPanelIntent {
   /** Send immediately instead of only prefilling the composer. */
   autoSend?: boolean;
   projectPath?: string;
+  /** Phase 24: launched from a review-thread card ("AI Rewrite with Comment"). */
+  reviewThread?: AiReviewThreadContext;
 }
 
 /**

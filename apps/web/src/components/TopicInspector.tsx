@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
-import { CopyPlus, PanelRightClose, Sparkles, Tag } from 'lucide-react';
+import { CopyPlus, MessageSquareText, PanelRightClose, Sparkles, Tag } from 'lucide-react';
 import { AttributesPanel, type AttributesPanelProps } from '../editor/visual/AttributesPanel';
 import { useI18n } from '../i18n/index.js';
 import type { MessageKey } from '../i18n/messages/index.js';
 import { ConrefReusePanel, type ConrefReusePanelProps } from './ConrefReusePanel';
 
-export type InspectorTab = 'attributes' | 'reuse' | 'ai';
+export type InspectorTab = 'attributes' | 'reuse' | 'ai' | 'review';
 
 export interface TopicInspectorProps {
   tab: InspectorTab;
@@ -14,6 +14,10 @@ export interface TopicInspectorProps {
   reuse: ConrefReusePanelProps;
   /** Rendered by the workbench so the AI assistant can read the active buffer + target. */
   ai: ReactNode;
+  /** Review sidebar: tracked changes, Oxygen XML comments and SME threads. */
+  review?: ReactNode;
+  /** `pendingTrackedChanges + openComments` badge on the review tab. */
+  reviewBadgeCount?: number;
   /** Collapsing lives on the panel itself now that the header toggle button is gone. */
   onCollapse?: () => void;
 }
@@ -42,6 +46,12 @@ const TABS: Array<{
     titleKey: 'inspector.tab.reuseTitle',
     icon: CopyPlus,
   },
+  {
+    id: 'review',
+    labelKey: 'review.tabLabel',
+    titleKey: 'review.tabTitle',
+    icon: MessageSquareText,
+  },
 ];
 
 /**
@@ -54,6 +64,8 @@ export function TopicInspector({
   attributes,
   reuse,
   ai,
+  review,
+  reviewBadgeCount = 0,
   onCollapse,
 }: TopicInspectorProps) {
   const { t } = useI18n();
@@ -64,6 +76,7 @@ export function TopicInspector({
           {TABS.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
+            const badge = item.id === 'review' ? reviewBadgeCount : 0;
             return (
               <button
                 key={item.id}
@@ -71,6 +84,7 @@ export function TopicInspector({
                 role="tab"
                 aria-selected={active}
                 title={t(item.titleKey)}
+                data-testid={item.id === 'review' ? 'inspector-tab-review' : undefined}
                 onClick={() => onTabChange(item.id)}
                 className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11px] font-medium transition-colors ${
                   active
@@ -80,6 +94,15 @@ export function TopicInspector({
               >
                 <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                 {t(item.labelKey)}
+                {badge > 0 ? (
+                  <span
+                    className="dita-review-tab-badge"
+                    data-testid="inspector-review-badge"
+                    aria-label={t('review.badgeAria', { count: badge })}
+                  >
+                    {badge > 99 ? '99+' : badge}
+                  </span>
+                ) : null}
               </button>
             );
           })}
@@ -101,6 +124,8 @@ export function TopicInspector({
           <AttributesPanel {...attributes} />
         ) : tab === 'reuse' ? (
           <ConrefReusePanel {...reuse} />
+        ) : tab === 'review' ? (
+          (review ?? null)
         ) : (
           ai
         )}

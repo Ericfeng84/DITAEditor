@@ -38,8 +38,8 @@ flowchart TB
   subgraph Shell["三栏工作台主体（紧贴顶栏，无跨列工具条）"]
     direction LR
     L["左侧导航栏 LeftSidebar<br/>Map 树: Root 标题+源码 → 二级 Tab(目录/Keys) → 树操作(挂载/分组/撤销重做/展开收起) → 搜索+按需 DITAVAL 过滤 → 目录树<br/>底部一级 Tab 栏: 文件 / Map 树 / 版本 / 任务"]
-    C["中栏文档工作区<br/>EditorTabBar → ReadOnlyBanner(含只读轻引导高亮)<br/>→ 画布（大纲无常驻按钮，由底栏面包屑层级唤起）<br/>→ VisualEditorSubHeader(标签模式下拉 · 合并规范胶囊 | 委派 · 锁状态单图标下拉 · 保存)<br/>→ EditorToolbar(仅可视化可编辑态) → 层次化标签画布"]
-    R["右侧检查器 TopicInspector<br/>唯一顶栏: AI / 属性 / 复用 + 折叠按钮<br/>AI 面板: 单行模型/设置与范围条(片段时才显靶向) → 对话/空态快捷提示词 → 底部输入区"]
+    C["中栏文档工作区<br/>EditorTabBar → ReadOnlyBanner(含只读轻引导高亮)<br/>→ 画布（大纲无常驻按钮，由底栏面包屑层级唤起）<br/>→ VisualEditorSubHeader(标签模式下拉 · 合并规范胶囊 · 审阅组: 修订开关/三态预览 | 委派 · 锁状态单图标下拉 · 保存)<br/>→ EditorToolbar(仅可视化可编辑态) → 层次化标签画布"]
+    R["右侧检查器 TopicInspector<br/>唯一顶栏: AI / 属性 / 复用 / 审阅(含未决徽标) + 折叠按钮<br/>审阅面板: 过滤胶囊 → 修订/XML 批注/SME 线程卡片 → 底部批注编辑器<br/>AI 面板: 单行模型/设置与范围条(片段时才显靶向) → 对话/空态快捷提示词 → 底部输入区"]
   end
   F["底栏状态条 BreadcrumbBar<br/>主题类型规范胶囊 · 任务内容模型下拉 | DITA 元素路径面包屑 | 当前文件路径 · 基线行差异 · 无损内核图标(Tooltip)"]
   H --> Shell --> F
@@ -145,6 +145,28 @@ flowchart TB
 5. **视觉与尺寸**：所有激活态统一使用蓝色强调；主控件 24px 高、10.5px 字，组标签 9.5px。400px 宽度下用两列网格组织“模式 + 范围”“匹配/示例 + 筛选”，避免孤立右对齐按钮；窄于 240px 时降为单列。
 6. **替换入口**：查询框右侧的替换图标展开独立替换行；XPath 模式显示只读原因，预览按钮使用文字“预览替换”。
 
+### 4.8 Phase 24 批注 / 修订追踪工作台集成
+
+Phase 24 不新增长驻面板，也不新增第二行工具条：只读与修订能力全部收进已有的三处壳层位置。
+
+1. **右栏第 4 个 Tab：`审阅`（`review`）**
+   - `TopicInspector` 的 `InspectorTab` 扩展为 `'attributes' | 'reuse' | 'ai' | 'review'`，顶栏仍为一行，顺序 `AI / 属性 / 复用 / 审阅`；`审阅` Tab 在 `reviewBadgeCount > 0` 时显示未决徽标（`99+` 封顶），计数 = 未决修订 + 未解决 XML 批注 + 未解决 SME 线程（含被 `@` 提及的项）。
+   - 面板内部分三层：过滤胶囊（`全部 / 修订 / 批注 / 提及我 / 已解决`）→ 条目列表（修订卡 / XML 批注卡 / SME 线程卡，按文档行序混排，点击定位到画布或源码行）→ 底部批注编辑器。列表为空且已过滤时单独提示，不隐藏工具栏。
+   - **无选中文本也可批注当前块**：`review-comment-current-block` 常驻，等效于“对光标所在块批注”（气泡内同样可达）。
+2. **中栏 `VisualEditorSubHeader` 单行审阅组**
+   - 修订开关与三态预览作为同一行内的紧凑组，排在标签模式下拉与「合并规范」胶囊之后、委派/锁/保存之前，**绝不新增第二行**：`修订` 开关（可编辑时为 toggle；关闭时自动回落到「全部修订」并丢弃预览态）、`全部修订 / 最终稿 / 原稿` 三态分段控件（`aria-pressed`），以及三态生效时的只读预览胶囊。
+   - 只读用户（`viewer`）只看到与自己相关的最小组：无修订开关，仅在有未决修订/批注时保留三态与只读胶囊，避免给无写权限者制造可点击的假开关。
+3. **只读选区批注气泡**
+   - 只读画布为 `contenteditable="false"`，因此气泡不走编辑态的内联工具栏：划词后浮出唯一的 `添加批注` 气泡；`Cmd/Ctrl+Alt+M` 在捕获阶段注册，选中即开批注编辑器并自动切到 `审阅` Tab。
+   - 气泡只提供“批注/建议替换”，不提供任何文字编辑入口；建议替换仍由作者在 `审阅` Tab 点「应用建议」落地（`viewer` 无锁时为禁用态并提示需检出）。
+4. **修订操作的就近入口**
+   - 画布内被删文本渲染为可点击的删除芯片，点击弹出 `接受 / 拒绝 / 在审阅面板中显示` 三选浮层（只读或三态预览时接受/拒绝禁用），与右栏修订卡的动作完全同源。
+   - `最终稿` 与 `原稿` 都是只读预览（`editable === false`），切回 `全部修订` 立即恢复编辑；`原稿` 隐藏未接受的新增、`最终稿` 隐藏删除，两者都不改写 XML。
+5. **跨弹窗一致性**
+   - `CheckinDialog` 在存在未决修订或未解决批注时展示审阅警告横幅，并提供「保留修订签入 / 接受全部修订后签入」二选一（默认保留，避免静默改稿）。
+   - `PublishDialog` 的审阅发布行提供 `洁净(拒绝修订) / 洁净(接受修订) / 审阅高亮` 与「包含 SME 批注」开关，默认 `洁净(拒绝修订)` 且不含 SME 批注，配置只落在发布档案，不触碰文档与 Git。
+   - 文件树与 Map 树上的未决批注计数徽标（`file-review-badge`）与右栏徽标同源，`@` 提及项额外以强调色区分。
+
 ---
 
 ## 五、验收与回归要求
@@ -156,4 +178,6 @@ flowchart TB
   - `MapTreePanel` 二级 Tab 顺序、DITAVAL 未激活时不渲染禁用模式按钮、Root Map 下拉的切换/设为默认动作；
   - `createOxygenTagDom` 属性无前导空格与 CSS `gap` 协作；
   - `editor-store` 只读/编辑两套 `tagDisplayMode` 默认值与 `localStorage` 持久化；
-  - `SaveControls` 只读干净态隐藏、`AiAssistantPanel` 无冗余关闭按钮与空态快捷提示词、`BreadcrumbBar` 去重。
+  - `SaveControls` 只读干净态隐藏、`AiAssistantPanel` 无冗余关闭按钮与空态快捷提示词、`BreadcrumbBar` 去重；
+  - `TopicInspector` 第 4 个 `审阅` Tab 的顺序与未决徽标、`VisualEditorSubHeader` 审阅组仍为单行、只读气泡不可编辑；
+  - 审阅与修订闭环 E2E：`e2e/tests/web/14-review-and-track-changes.spec.ts`（只读 SME 批注零污染、修订 PI 往返、三态只读预览、应用建议、签入接受全部修订、重命名迁移批注、XML 批注互通）与 `e2e/tests/publish-real/02-review-highlight-publish.spec.ts`（真实 DITA-OT 三态发布矩阵）。

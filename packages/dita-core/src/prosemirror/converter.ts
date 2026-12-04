@@ -144,6 +144,46 @@ function isPureWhitespaceText(node: slimdom.Node): boolean {
   return node.nodeType === TEXT_NODE && /^\s*$/.test(node.nodeValue ?? '');
 }
 
+/** Leading Oxygen review PIs that may open an inline range in mixed content. */
+const REVIEW_INLINE_PI_TARGETS: ReadonlySet<string> = new Set([
+  'oxy_insert_start',
+  'oxy_delete',
+  'oxy_comment_start',
+]);
+
+function isInlineMeaningfulSibling(node: slimdom.Node, parentTagName: string): boolean {
+  const type = node.nodeType;
+  if (type === CDATA_SECTION_NODE) return true;
+  if (type === TEXT_NODE) return (node.nodeValue ?? '').trim().length > 0;
+  if (type !== ELEMENT_NODE) return false;
+  const element = node as slimdom.Element;
+  if (isBlockChildElement(element, parentTagName)) return false;
+  return !(
+    !MODELED_INLINE_TAGS.has(element.tagName) &&
+    element.tagName !== 'image' &&
+    elementContainsBlockChild(element)
+  );
+}
+
+/**
+ * Look ahead past whitespace text, comments and adjacent `oxy_*` PIs: a leading review PI is
+ * inline only when the next meaningful sibling is text or an inline element.
+ */
+function hasInlineContentAfterReviewPi(
+  children: readonly slimdom.Node[],
+  index: number,
+  parentTagName: string,
+): boolean {
+  for (let i = index + 1; i < children.length; i += 1) {
+    const node = children[i]!;
+    const type = node.nodeType;
+    if (type === PROCESSING_INSTRUCTION_NODE || type === COMMENT_NODE) continue;
+    if (type === TEXT_NODE && (node.nodeValue ?? '').trim().length === 0) continue;
+    return isInlineMeaningfulSibling(node, parentTagName);
+  }
+  return false;
+}
+
 /**
  * Whether any text/CDATA node in the element subtree contains a line break.
  *
@@ -317,6 +357,7 @@ function convertBlockContainerChildren(el: slimdom.Element, ctx: DomToPmContext)
   const isStructuralOnly = DITA_STRUCTURAL_ELEMENT_CONTAINERS.has(el.tagName);
   const hasBlocks = isStructuralOnly || elementContainsBlockChild(el);
   let inlineBuffer: PMNode[] = [];
+  const children = Array.from(el.childNodes);
 
   const flushInlineBuffer = () => {
     const normalized = normalizeMixedInlineRun(inlineBuffer, hasBlocks);
@@ -334,7 +375,8 @@ function convertBlockContainerChildren(el: slimdom.Element, ctx: DomToPmContext)
     result.push(ditaSchema.nodes.xml_text_block!.create(null, normalized));
   };
 
-  for (const child of el.childNodes) {
+  for (let childIndex = 0; childIndex < children.length; childIndex += 1) {
+    const child = children[childIndex]!;
     if (child.nodeType === ELEMENT_NODE) {
       const childEl = child as slimdom.Element;
       const childIsBlock =
@@ -381,7 +423,17 @@ function convertBlockContainerChildren(el: slimdom.Element, ctx: DomToPmContext)
 
     if (child.nodeType === PROCESSING_INSTRUCTION_NODE) {
       const pi = child as slimdom.ProcessingInstruction;
-      if (inlineBuffer.some((n) => !n.isText || (n.text ?? '').trim().length > 0)) {
+      const inlineActive = inlineBuffer.some(
+        (n) => !n.isText || (n.text ?? '').trim().length > 0,
+      );
+      // A leading review PI in mixed content (`<li><?oxy_comment_start?>hello<?oxy_comment_end?></li>`)
+      // stays inline when the next meaningful sibling is text / an inline element, so paired PIs
+      // land in the same `xml_text_block` and round-trip losslessly. Block-wrapping PIs such as
+      // `<body><?oxy_comment_start?><hazardstatement/>` still become `xml_pi_block`.
+      const keepInlineReviewPi =
+        REVIEW_INLINE_PI_TARGETS.has(pi.target) &&
+        hasInlineContentAfterReviewPi(children, childIndex, el.tagName);
+      if (inlineActive || keepInlineReviewPi) {
         inlineBuffer.push(
           ditaSchema.nodes.xml_pi_inline!.create({ target: pi.target, data: pi.data }),
         );

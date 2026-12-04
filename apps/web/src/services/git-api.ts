@@ -252,6 +252,11 @@ export interface CheckinOptions {
   completeMyAssignments?: boolean;
   /** Restrict completion to these assignment ids (from the check-in dialog). */
   completeAssignmentIds?: string[];
+  /**
+   * Phase 24: accept every pending Track Change in the committed drafts before writing them to the
+   * shared baseline, so the branch only ever receives clean XML.
+   */
+  acceptTrackedChanges?: boolean;
 }
 
 export interface CheckinResponse {
@@ -265,6 +270,8 @@ export interface CheckinResponse {
   projectRootDir: string;
   /** Assignments the server moved to `done` as part of this check-in. */
   completedAssignments?: Assignment[];
+  /** Phase 24: how many tracked changes were accepted server-side (`acceptTrackedChanges`). */
+  acceptedChangesCount?: number;
 }
 
 export interface ForceUnlockResponse extends LockListResponse {
@@ -323,6 +330,7 @@ export function checkinFiles(
       message,
       completeMyAssignments: options.completeMyAssignments,
       completeAssignmentIds: options.completeAssignmentIds,
+      acceptTrackedChanges: options.acceptTrackedChanges,
     }),
   });
 }

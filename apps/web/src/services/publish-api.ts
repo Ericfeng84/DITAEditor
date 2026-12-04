@@ -194,6 +194,9 @@ export interface PublishJob {
   artifactUrl: string | null;
   logUrl: string;
   cancelRequested: boolean;
+  /** Phase 24 review provenance echoed back by the API. */
+  reviewMode?: PublishReviewMode | null;
+  includeSmeComments?: boolean | null;
   /** Phase 13 provenance (absent on rows published before source modes existed). */
   sourceMode?: PublishSourceMode | null;
   sourceRef?: string | null;
@@ -260,6 +263,15 @@ export async function fetchPublishJob(id: string): Promise<PublishJob> {
   return normalizePublishJob(result.job);
 }
 
+/** Phase 24: tracked-change policy applied while rendering the deliverable. */
+export type PublishReviewMode = 'clean-reject' | 'clean-accept' | 'review-highlight';
+
+export const PUBLISH_REVIEW_MODES: readonly PublishReviewMode[] = [
+  'clean-reject',
+  'clean-accept',
+  'review-highlight',
+] as const;
+
 export interface CreatePublishJobInput {
   rootMap: string;
   /** Phase 13: which snapshot to render (defaults to `baseline` on the API). */
@@ -274,6 +286,14 @@ export interface CreatePublishJobInput {
   pdfThemeId?: PdfThemeId;
   pdfThemeOptions?: PdfThemeOptions;
   saveAsDefault?: boolean;
+  /**
+   * Phase 24: how tracked changes are treated in the rendered deliverable.
+   * `clean-reject` (default) drops pending edits, `clean-accept` keeps them, and
+   * `review-highlight` renders them as an annotated review copy.
+   */
+  reviewMode?: PublishReviewMode;
+  /** Phase 24: only meaningful with `review-highlight` — append open SME comments. */
+  includeSmeComments?: boolean;
 }
 
 export async function createPublishJob(input: CreatePublishJobInput): Promise<PublishJob> {

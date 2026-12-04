@@ -18,6 +18,14 @@ export const apiMessagesZh = {
   'identity.role.viewer.label': '审阅者',
   'identity.role.viewer.description': '只读浏览、查看历史与 Diff',
 
+  'review.scopeRequired': '缺少手册上下文（x-dita-manual-id）',
+  'review.threadNotFound': '批注不存在：{id}',
+  'review.replyNotFound': '批注回复不存在：{id}',
+  'review.commentForbidden': '当前角色（{role}）无权添加批注',
+  'review.statusForbidden': '当前角色（{role}）无权改变批注状态',
+  'review.authorOnly': '仅批注作者本人可编辑批注内容',
+  'review.deleteForbidden': '仅创建者本人或管理员可删除批注',
+
   'locks.viewerCannotCheckout': '只读角色无法检出文件',
   'locks.fileNotFound': '文件不存在：{path}',
   'locks.checkoutConflict': '文件已被 {user} 检出（{at}）',
@@ -396,6 +404,14 @@ export const apiMessagesEn: Record<ApiMessageKey, string> = {
   'identity.role.writer.description': 'Check out files, edit, and commit to local Git',
   'identity.role.viewer.label': 'Viewer',
   'identity.role.viewer.description': 'Read-only browsing, history, and diffs',
+
+  'review.scopeRequired': 'Missing manual context (x-dita-manual-id)',
+  'review.threadNotFound': 'Review thread not found: {id}',
+  'review.replyNotFound': 'Review reply not found: {id}',
+  'review.commentForbidden': 'The current role ({role}) cannot add review comments',
+  'review.statusForbidden': 'The current role ({role}) cannot change the review status',
+  'review.authorOnly': 'Only the thread author can edit the comment text',
+  'review.deleteForbidden': 'Only the creator or an admin can delete a review comment',
 
   'locks.viewerCannotCheckout': 'A read-only role cannot check out files',
   'locks.fileNotFound': 'File not found: {path}',

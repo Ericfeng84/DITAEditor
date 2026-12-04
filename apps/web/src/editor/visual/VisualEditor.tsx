@@ -12,8 +12,11 @@ import { history, redo, undo } from 'prosemirror-history';
 import { EditorState, NodeSelection, Selection, TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import type { Node as PMNode } from 'prosemirror-model';
+import { Check, Lock, MessageSquarePlus, PenLine, X } from 'lucide-react';
 import {
   checkChildRemoval,
+  countPendingTrackedChanges,
+  extractReviewAnchorFromPmSelection,
   getPmChildTags,
   getPmNodeRawAttrs,
   getRawAttr,
@@ -76,6 +79,8 @@ import {
 } from './block-transforms';
 import { getInlineBubbleInfo, type InlineBubbleInfo } from './inline-selection';
 import { isReadOnlyEditKeystroke } from './readonly-nudge.js';
+import type { ReviewRangeClickInfo } from './track-changes-plugin.js';
+import { useReviewStore, formatReviewTimestamp } from '../../store/review-store.js';
 import {
   getSelectionSnapshot,
   type EditorSelectionSnapshot,
@@ -89,6 +94,13 @@ export type { VisualEditorHandle };
  * `conref` / `conkeyref` reference would break the topic, so they are never offered as snippets.
  */
 const NON_REUSABLE_BLOCK_TAGS: ReadonlySet<string> = REUSE_EXCLUDED_BLOCK_TAGS;
+
+/** Review display modes in reading order: track everything, final, or pre-edit original. */
+const REVIEW_DISPLAY_MODES = [
+  { mode: 'all', labelKey: 'review.displayMode.all' },
+  { mode: 'final', labelKey: 'review.displayMode.final' },
+  { mode: 'original', labelKey: 'review.displayMode.original' },
+] as const;
 
 /** Flatten a block's text into a short single-line preview for the snippet dialog. */
 function previewTextOf(node: PMNode): string {
@@ -155,6 +167,10 @@ export interface VisualEditorProps {
   formattingBarSlot?: ReactNode;
   /** Read-only canvas: the user typed, so the host nudges them toward checking the file out. */
   onReadOnlyEditAttempt?: () => void;
+  /** Phase 24: workspace-relative path of the open topic (review thread + composer key). */
+  filePath?: string | null;
+  /** Phase 24: asks the host to reveal the right-sidebar Review tab (comment composer target). */
+  onOpenReviewTab?: () => void;
 }
 
 export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
@@ -188,6 +204,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
       contextSlot,
       formattingBarSlot,
       onReadOnlyEditAttempt,
+      filePath = null,
+      onOpenReviewTab,
     },
     ref,
   ) {
@@ -234,6 +252,87 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
     resolveImageSrcRef.current = resolveImageSrc;
     onEditImageRef.current = onEditImage;
 
+    // ---- Phase 24 review state -----------------------------------------------------------
+    const filePathRef = useRef<string | null>(filePath);
+    filePathRef.current = filePath;
+    const onOpenReviewTabRef = useRef(onOpenReviewTab);
+    onOpenReviewTabRef.current = onOpenReviewTab;
+    const trackChangesEnabled = useReviewStore((state) => state.trackChangesEnabled);
+    const reviewDisplayMode = useReviewStore((state) => state.displayMode);
+    /** `final` / `original` are pure reads: hidden PIs must never be corrupted by an edit. */
+    const reviewPreviewLocked = reviewDisplayMode !== 'all';
+    const pendingTrackedChanges = useMemo(() => {
+      try {
+        return countPendingTrackedChanges(xml);
+      } catch {
+        return { insertions: 0, deletions: 0, total: 0, xmlCommentsOpen: 0 };
+      }
+    }, [xml]);
+    const pendingChangesCount = pendingTrackedChanges.insertions + pendingTrackedChanges.deletions;
+    const [oxyPopover, setOxyPopover] = useState<ReviewRangeClickInfo | null>(null);
+    const [readonlyCommentBubble, setReadonlyCommentBubble] = useState<{
+      top: number;
+      left: number;
+    } | null>(null);
+    const internalHandleRef = useRef<VisualEditorHandle | null>(null);
+
+    const handleReviewRangeClick = useCallback((info: ReviewRangeClickInfo) => {
+      setOxyPopover(info);
+      useReviewStore.getState().setActiveItemId(info.id);
+    }, []);
+    const onReviewRangeClickRef = useRef(handleReviewRangeClick);
+    onReviewRangeClickRef.current = handleReviewRangeClick;
+
+    /**
+     * A deletion chip is a `xml_pi_inline` node view, so ProseMirror never routes its clicks
+     * through `handleClickOn`. The node view publishes author/timestamp/preview as data
+     * attributes and this listener turns a chip click into the same Accept/Reject popover.
+     */
+    useEffect(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      const onClick = (event: MouseEvent) => {
+        const target = event.target;
+        if (!(target instanceof HTMLElement)) return;
+        const chip = target.closest<HTMLElement>('[data-oxy-id]');
+        if (!chip) return;
+        const id = chip.dataset['oxyId'] ?? '';
+        if (!id) return;
+        event.preventDefault();
+        const rect = chip.getBoundingClientRect();
+        onReviewRangeClickRef.current({
+          id,
+          kind: 'delete',
+          author: chip.dataset['oxyAuthor'] ?? '',
+          timestamp: chip.dataset['oxyTimestamp'] ?? '',
+          preview: chip.dataset['oxyPreview'] ?? '',
+          top: rect.bottom + 6,
+          left: Math.max(8, rect.left),
+        });
+      };
+      view.dom.addEventListener('click', onClick);
+      return () => view.dom.removeEventListener('click', onClick);
+    }, [reloadToken]);
+
+    /** Open the sidebar review composer for the live selection (bubble / shortcut / bubble). */
+    const openSelectionCommentComposer = useCallback((view: EditorView | null) => {
+      const target = view ?? viewRef.current;
+      if (!target) return;
+      const { from, to } = target.state.selection;
+      if (to <= from) return;
+      const selectedText = target.state.doc.textBetween(from, to, ' ').trim();
+      if (!selectedText) return;
+      useReviewStore.getState().openComposer({
+        filePath: filePathRef.current ?? '',
+        anchor: extractReviewAnchorFromPmSelection(target.state.doc, from, to),
+        selectedText,
+        pmFrom: from,
+        pmTo: to,
+      });
+      onOpenReviewTabRef.current?.();
+      setReadonlyCommentBubble(null);
+    }, []);
+
     const [insertMenuOpen, setInsertMenuOpen] = useState(false);
     const [insertMenuAnchor, setInsertMenuAnchor] = useState<{ top: number; left: number } | null>(
       null,
@@ -263,8 +362,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
 
     /** Recompute the floating inline-element bubble against the current viewport geometry. */
     const syncInlineBubble = useCallback((view: EditorView) => {
-      // Read-only documents expose no inline formatting affordance at all.
-      if (readOnlyRef.current) {
+      // Read-only documents, and the `final` / `original` previews, expose no inline formatting
+      // affordance at all (an edit there would corrupt the hidden review PIs).
+      if (readOnlyRef.current || useReviewStore.getState().displayMode !== 'all') {
         setInlineBubble(null);
         return;
       }
@@ -820,6 +920,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
       onEditImageRef,
       blockDragRef,
       blockDragGapRef,
+      filePathRef,
+      onReviewRangeClickRef,
       setInsertMenuOpen,
       setGapInsertContext,
       setInsertMenuInlineOnly,
@@ -839,11 +941,15 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
       syncFind,
     });
 
-    // Toggle editability in place when the check-out state or identity changes.
+    // Toggle editability in place when the check-out state, identity or review display mode
+    // changes: `final` / `original` are read-only *previews*, so the canvas must not accept edits
+    // there (a preview edit would also bypass the track-changes interceptor).
     useEffect(() => {
       const view = viewRef.current;
       if (!view) return;
-      view.setProps({ editable: () => !readOnlyRef.current });
+      view.setProps({
+        editable: () => !readOnlyRef.current && useReviewStore.getState().displayMode === 'all',
+      });
       // Rebuild decorations in place so the between-block `+` inserters disappear (and reappear)
       // without recreating the ProseMirror view / losing undo history.
       view.dispatch(view.state.tr.setMeta(DITA_DECORATIONS_KEY, { readOnly }));
@@ -864,6 +970,108 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
       syncBlockHandle(view);
       syncInlineBubble(view);
     }, [readOnly, syncBlockHandle, syncInlineBubble]);
+
+    // Read-only review preview: `final` / `original` hide or restore tracked-change PIs, so every
+    // edit path (typing, slash menu, drops) must be closed while one of them is selected.
+    useEffect(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      // An empty transaction is the reliable way to re-evaluate `editable` (and therefore the
+      // canvas `contenteditable` attribute): `setProps({})` keeps the same function identity.
+      view.dispatch(view.state.tr);
+      setInlineBubble(null);
+      setBlockHandle(null);
+      setInsertMenuOpen(false);
+      setOxyPopover(null);
+    }, [reviewDisplayMode]);
+
+    // `Cmd/Ctrl+Alt+M` opens the review comment composer for the current selection, in editable
+    // and read-only topics alike (a viewer may always comment).
+    useEffect(() => {
+      const onCommentShortcut = (event: KeyboardEvent) => {
+        if (!(event.metaKey || event.ctrlKey) || !event.altKey) return;
+        if (event.key.toLowerCase() !== 'm') return;
+        const view = viewRef.current;
+        if (!view) return;
+        const target = event.target as Node | null;
+        const insideCanvas =
+          (target instanceof Node && view.dom.contains(target)) || view.hasFocus();
+        if (!insideCanvas) return;
+        event.preventDefault();
+        event.stopPropagation();
+        openSelectionCommentComposer(view);
+      };
+      document.addEventListener('keydown', onCommentShortcut, true);
+      return () => document.removeEventListener('keydown', onCommentShortcut, true);
+    }, [openSelectionCommentComposer]);
+
+    // Read-only (`viewer` / foreign lock) and preview topics swap the formatting bubble for a
+    // compact "Add comment" bubble: reviewing must stay possible where editing is not.
+    useEffect(() => {
+      const locked = readOnly || reviewPreviewLocked;
+      if (!locked) {
+        setReadonlyCommentBubble(null);
+        return;
+      }
+      const update = () => {
+        const view = viewRef.current;
+        if (!view) {
+          setReadonlyCommentBubble(null);
+          return;
+        }
+        const { from, to } = view.state.selection;
+        if (to <= from || !view.state.doc.textBetween(from, to, ' ').trim()) {
+          setReadonlyCommentBubble(null);
+          return;
+        }
+        try {
+          // Anchor on the selection start: mid-line drags, double-clicks and triple-clicks all
+          // resolve to a stable top-left corner, whereas a midpoint between the first and last
+          // line drifts far right on multi-line selections.
+          // The bubble is `position: fixed`, so `coordsAtPos` viewport coordinates are used
+          // directly and must be clamped to the viewport instead of the scroller's scroll box.
+          const startCoords = view.coordsAtPos(from);
+          const aboveTop = startCoords.top - 40;
+          const bubbleHeight = 34;
+          const maxTop = Math.max(8, window.innerHeight - bubbleHeight - 8);
+          const rawTop = aboveTop < 8 ? startCoords.bottom + 8 : aboveTop;
+          setReadonlyCommentBubble({
+            top: Math.min(maxTop, Math.max(8, rawTop)),
+            left: Math.min(Math.max(8, window.innerWidth - 220), Math.max(8, startCoords.left)),
+          });
+        } catch {
+          setReadonlyCommentBubble(null);
+        }
+      };
+      // ProseMirror flushes DOM selection changes asynchronously (~20 ms), so a single call made
+      // from `mouseup` / `selectionchange` may still see the previous range. Re-read two frames
+      // later so the bubble lands on the final selection.
+      let frame = 0;
+      const sync = () => {
+        update();
+        if (frame) cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => {
+          frame = requestAnimationFrame(() => {
+            frame = 0;
+            update();
+          });
+        });
+      };
+      const view = viewRef.current;
+      document.addEventListener('selectionchange', sync);
+      window.addEventListener('scroll', sync, true);
+      window.addEventListener('resize', sync);
+      view?.dom.addEventListener('mouseup', sync);
+      view?.dom.addEventListener('keyup', sync);
+      return () => {
+        if (frame) cancelAnimationFrame(frame);
+        document.removeEventListener('selectionchange', sync);
+        window.removeEventListener('scroll', sync, true);
+        window.removeEventListener('resize', sync);
+        view?.dom.removeEventListener('mouseup', sync);
+        view?.dom.removeEventListener('keyup', sync);
+      };
+    }, [readOnly, reviewPreviewLocked, reloadToken]);
 
     // Live-update Oxygen tag display mode WITHOUT recreating ProseMirror view or losing undo history!
     useEffect(() => {
@@ -944,8 +1152,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
 
     useImperativeHandle(
       ref,
-      () =>
-        createVisualEditorHandle({
+      () => {
+        const handle = createVisualEditorHandle({
           viewRef,
           pinnedPosRef,
           slashPosRef,
@@ -955,7 +1163,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
           setInsertMenuAnchor,
           setInsertIsSlash,
           setInsertMenuOpen,
-        }),
+        });
+        internalHandleRef.current = handle;
+        return handle;
+      },
       [emitSnapshot],
     );
 
@@ -1121,6 +1332,88 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
 
     const ditavalTopicSummary = summarizeDitavalTopics(activeDitaval, viewRef.current);
 
+    const reviewControls =
+      !readOnly || trackChangesEnabled || pendingChangesCount > 0 ? (
+        <>
+          {!readOnly ? (
+            <button
+              type="button"
+              data-testid="track-changes-toggle"
+              aria-pressed={trackChangesEnabled}
+              title={t('review.trackChanges.enableTitle')}
+              onClick={() => useReviewStore.getState().toggleTrackChanges()}
+              className={`inline-flex h-6 shrink-0 items-center gap-1 rounded border px-1.5 text-[11px] font-medium transition-colors ${
+                trackChangesEnabled
+                  ? 'border-emerald-400 bg-emerald-100 text-emerald-900'
+                  : 'border-slate-300 bg-white text-slate-700 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800'
+              }`}
+            >
+              <PenLine className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t('review.trackChanges.label')}</span>
+              {pendingChangesCount > 0 ? (
+                <span className="rounded-full bg-white/70 px-1 font-mono text-[10px] text-slate-700">
+                  {pendingChangesCount}
+                </span>
+              ) : null}
+            </button>
+          ) : null}
+          {trackChangesEnabled || pendingChangesCount > 0 ? (
+            <div
+              data-testid="review-display-mode"
+              role="group"
+              aria-label={t('review.displayMode.label')}
+              className="inline-flex shrink-0 overflow-hidden rounded border border-slate-300 bg-white"
+            >
+              {REVIEW_DISPLAY_MODES.map(({ mode, labelKey }) => (
+                <button
+                  key={mode}
+                  type="button"
+                  data-testid={`review-display-mode-${mode}`}
+                  aria-pressed={reviewDisplayMode === mode}
+                  title={t(labelKey)}
+                  onClick={() => useReviewStore.getState().setDisplayMode(mode)}
+                  className={`h-6 px-1.5 text-[11px] font-medium transition-colors ${
+                    reviewDisplayMode === mode
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {t(labelKey)}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {reviewPreviewLocked ? (
+            <span
+              data-testid="review-readonly-preview"
+              className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 text-[10.5px] font-medium text-amber-800"
+            >
+              <Lock className="h-3 w-3" aria-hidden="true" />
+              {t('review.trackChanges.readOnlyPreview')}
+            </span>
+          ) : null}
+        </>
+      ) : null;
+
+    const acceptOxyChange = () => {
+      if (!oxyPopover) return;
+      internalHandleRef.current?.acceptTrackedChangeById(oxyPopover.id);
+      setOxyPopover(null);
+    };
+    const rejectOxyChange = () => {
+      if (!oxyPopover) return;
+      internalHandleRef.current?.rejectTrackedChangeById(oxyPopover.id);
+      setOxyPopover(null);
+    };
+    const showOxyInReview = () => {
+      if (!oxyPopover) return;
+      const review = useReviewStore.getState();
+      review.setFilter('changes');
+      review.setActiveItemId(oxyPopover.id);
+      onOpenReviewTabRef.current?.();
+      setOxyPopover(null);
+    };
+
     const subHeaderProps = {
       activeDitaval,
       activeDitavalPath: activeDitavalPath ?? null,
@@ -1135,6 +1428,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
       contextSlot,
       findOpen: findState?.open ?? false,
       onToggleFind: toggleFindBar,
+      reviewControlsSlot: reviewControls,
     } satisfies VisualEditorSubHeaderProps;
 
     return (
@@ -1178,8 +1472,10 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
           <div
             className="dita-scroller relative min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-8"
             onKeyDown={
-              readOnly && onReadOnlyEditAttempt
+              (readOnly || reviewPreviewLocked) && onReadOnlyEditAttempt
                 ? (event) => {
+                    // `final` / `original` are read-only previews: typing must nudge instead of
+                    // silently editing text that is hidden behind the collapsed PIs.
                     if (isReadOnlyEditKeystroke(event)) onReadOnlyEditAttempt();
                   }
                 : undefined
@@ -1226,7 +1522,99 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
                         onAiRequest?.(kind);
                       }
                 }
+                onComment={() => openSelectionCommentComposer(viewRef.current)}
               />
+            ) : null}
+
+            {/* Read-only / preview topics: selection still deserves a lightweight comment entry
+                (`viewer` identities review without editing). */}
+            {readonlyCommentBubble && (readOnly || reviewPreviewLocked) ? (
+              <div
+                className="dita-readonly-comment-bubble"
+                style={{ top: readonlyCommentBubble.top, left: readonlyCommentBubble.left }}
+              >
+                <button
+                  type="button"
+                  data-testid="readonly-add-comment"
+                  title={t('review.comment.addTitle')}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => openSelectionCommentComposer(viewRef.current)}
+                >
+                  <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{t('review.comment.add')}</span>
+                  <kbd className="dita-readonly-comment-kbd">
+                    {locale === 'zh-CN' ? 'Ctrl+Alt+M' : '⌘⌥M'}
+                  </kbd>
+                </button>
+              </div>
+            ) : null}
+
+            {/* Click-to-review popover for a tracked change (`oxy_insert` range / `oxy_delete` chip). */}
+            {oxyPopover ? (
+              <div
+                className="dita-oxy-popover"
+                role="dialog"
+                aria-label={t('review.trackChanges.popoverTitle')}
+                data-testid="oxy-change-popover"
+                style={{
+                  top: Math.min(Math.max(8, oxyPopover.top), Math.max(8, window.innerHeight - 200)),
+                  left: Math.min(Math.max(8, oxyPopover.left), Math.max(8, window.innerWidth - 288)),
+                }}
+              >
+                <div className="dita-oxy-popover-head">
+                  <span className="dita-oxy-popover-kind">
+                    {oxyPopover.kind === 'insert'
+                      ? t('review.trackChanges.insertBadge')
+                      : t('review.trackChanges.deleteBadge')}
+                  </span>
+                  <span className="dita-oxy-popover-author">
+                    {oxyPopover.author || t('review.comment.unknownAuthor')}
+                  </span>
+                  <span className="dita-oxy-popover-time">
+                    {formatReviewTimestamp(oxyPopover.timestamp)}
+                  </span>
+                  <button
+                    type="button"
+                    className="dita-oxy-popover-close"
+                    aria-label={t('review.comment.cancel')}
+                    onClick={() => setOxyPopover(null)}
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                </div>
+                {oxyPopover.preview ? (
+                  <p className="dita-oxy-popover-preview">{oxyPopover.preview}</p>
+                ) : null}
+                <div className="dita-oxy-popover-actions">
+                  <button
+                    type="button"
+                    data-testid="oxy-popover-accept"
+                    disabled={readOnly || reviewPreviewLocked}
+                    onClick={acceptOxyChange}
+                    className="dita-oxy-popover-accept"
+                  >
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    {t('review.trackChanges.accept')}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="oxy-popover-reject"
+                    disabled={readOnly || reviewPreviewLocked}
+                    onClick={rejectOxyChange}
+                    className="dita-oxy-popover-reject"
+                  >
+                    {t('review.trackChanges.reject')}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="oxy-popover-show-in-review"
+                    onClick={showOxyInReview}
+                    className="dita-oxy-popover-link"
+                  >
+                    {t('review.trackChanges.showInReview')}
+                  </button>
+                </div>
+              </div>
             ) : null}
 
             {!readOnly && blockHandle && !insertMenuOpen ? (

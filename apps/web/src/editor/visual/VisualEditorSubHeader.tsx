@@ -32,6 +32,12 @@ export interface VisualEditorSubHeaderProps {
   findOpen?: boolean;
   /** Toggles the in-document find & replace bar for the open topic. */
   onToggleFind?: () => void;
+  /**
+   * Phase 24 review strip: Track Changes toggle, `all` / `final` / `original` segmented control and
+   * the read-only preview pill. Rendered inside the display-options group (next to the find toggle)
+   * so it never becomes a second chrome row.
+   */
+  reviewControlsSlot?: ReactNode;
 }
 
 /**
@@ -53,6 +59,7 @@ export function VisualEditorSubHeader({
   toolbarSlot,
   findOpen = false,
   onToggleFind,
+  reviewControlsSlot,
 }: VisualEditorSubHeaderProps) {
   const { t } = useI18n();
 
@@ -97,6 +104,12 @@ export function VisualEditorSubHeader({
             <Search className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{t('visualFind.buttonLabel')}</span>
           </button>
+        ) : null}
+        {reviewControlsSlot ? (
+          <>
+            <span aria-hidden="true" className="h-4 w-px shrink-0 bg-slate-200" />
+            <div className="flex shrink-0 items-center gap-2">{reviewControlsSlot}</div>
+          </>
         ) : null}
       </div>
 

@@ -17,6 +17,8 @@ import {
   manuals,
   publishJobs,
   repositories,
+  reviewReplies,
+  reviewThreads,
   topicAssignments,
   translationFileStates,
   translationItems,
@@ -409,6 +411,21 @@ export class ManualPurgeService {
           tx.delete(glossaryTerms).where(inArray(glossaryTerms.glossaryId, glossaryIds)).run();
           tx.delete(glossaries).where(inArray(glossaries.id, glossaryIds)).run();
         }
+
+        // Phase 24: review threads are keyed by manual id, so they go before the manual row.
+        // Replies are deleted explicitly (no SQLite FK cascade) in the same transaction.
+        const reviewThreadRows = tx
+          .select({ id: reviewThreads.id })
+          .from(reviewThreads)
+          .where(eq(reviewThreads.manualId, row.id))
+          .all();
+        const reviewThreadIds = reviewThreadRows.map((thread) => thread.id);
+        if (reviewThreadIds.length > 0) {
+          tx.delete(reviewReplies)
+            .where(inArray(reviewReplies.threadId, reviewThreadIds))
+            .run();
+        }
+        tx.delete(reviewThreads).where(eq(reviewThreads.manualId, row.id)).run();
 
         tx.delete(topicAssignments).where(eq(topicAssignments.manualId, row.id)).run();
         tx.delete(fileLocks).where(inArray(fileLocks.projectId, projectIds)).run();

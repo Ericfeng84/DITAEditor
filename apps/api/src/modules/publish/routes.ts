@@ -68,6 +68,13 @@ const createJobSchema = z.object({
   /** Phase 13: `tag` / `commit` publish a historical baseline, `my_drafts` only the caller's drafts. */
   sourceMode: z.enum(['baseline', 'tag', 'commit', 'my_drafts']).optional(),
   sourceRef: z.string().trim().min(1).max(200).nullable().optional(),
+  /**
+   * Phase 24: how pending `<?oxy_*?>` revisions are rendered in the published output.
+   * `clean-reject` (default) / `clean-accept` strip them, `review-highlight` styles them.
+   */
+  reviewMode: z.enum(['clean-reject', 'clean-accept', 'review-highlight']).default('clean-reject'),
+  /** Phase 24: append the current manual's open SME review threads as notes/summary. */
+  includeSmeComments: z.boolean().default(false),
 });
 
 /**
@@ -580,6 +587,8 @@ export function registerPublishRoutes(app: FastifyInstance, options: PublishRout
         sourceMode,
         sourceRef,
         projectRootDir,
+        reviewMode: parsed.data.reviewMode,
+        includeSmeComments: parsed.data.includeSmeComments,
         ...(themeId ? { themeId, themeOptions } : {}),
         ...(pdfThemeId ? { pdfThemeId, pdfThemeOptions } : {}),
       });

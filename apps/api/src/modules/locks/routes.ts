@@ -23,6 +23,11 @@ const checkinSchema = z.object({
   completeAssignmentIds: z.array(z.string().min(1)).optional(),
   /** Phase 10: complete every assignment of the caller covering the checked-in topics. */
   completeMyAssignments: z.boolean().optional(),
+  /**
+   * Phase 24: accept every pending `<?oxy_*?>` revision in the selected drafts before validating
+   * and committing, so a shared baseline never receives revision markup.
+   */
+  acceptTrackedChanges: z.boolean().optional(),
 });
 const forceUnlockSchema = z.object({
   path: z.string().min(1),
@@ -252,6 +257,7 @@ export function registerLockRoutes(app: FastifyInstance, options: LockRouteOptio
         message: parsed.data.message,
         user: scope.user,
         locale: resolveRequestLocale(req),
+        acceptTrackedChanges: parsed.data.acceptTrackedChanges === true,
       });
       const completedAssignments = options.onCheckin
         ? await options.onCheckin({

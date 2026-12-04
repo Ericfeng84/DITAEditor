@@ -1,0 +1,931 @@
+/* --------------------------------------------------------------------------
+ * Phase 24: Track Changes, Oxygen XML comments and SME review threads.
+ *
+ * The three review channels share one visual language:
+ *  - `dita-oxy-insert` / `dita-oxy-delete`  → tracked edits coming from `<?oxy_*?>` PIs
+ *  - `dita-oxy-comment`                     → Oxygen XML comment spans
+ *  - `dita-sme-anchor`                      → SQLite SME thread anchors
+ *
+ * Every rule below is presentation-only: no rule may hide a PI in a way that makes the document
+ * editable, because `visual-document.css` guarantees a 1:1 DOM ↔ XML mapping.
+ * -------------------------------------------------------------------------- */
+
+/* --- Inline tracked changes ------------------------------------------------ */
+
+.dita-oxy-insert {
+  background-color: color-mix(in srgb, #22c55e 18%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, #16a34a 60%, transparent);
+  border-radius: 2px;
+  text-decoration: none;
+}
+
+.dita-oxy-insert[data-oxy-author] {
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: color-mix(in srgb, #16a34a 70%, transparent);
+  text-underline-offset: 3px;
+}
+
+.dita-oxy-delete {
+  --dita-oxy-delete-color: #b91c1c;
+  display: inline;
+  padding: 0 2px;
+  border-radius: 3px;
+  background-color: color-mix(in srgb, #ef4444 12%, transparent);
+  color: var(--dita-oxy-delete-color);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+  cursor: pointer;
+}
+
+.dita-oxy-delete:hover,
+.dita-oxy-delete:focus-visible {
+  background-color: color-mix(in srgb, #ef4444 22%, transparent);
+  outline: none;
+}
+
+/* `original` display mode: a rejected change is simply the original wording. */
+.dita-oxy-delete-original {
+  color: inherit;
+  text-decoration: none;
+  background-color: transparent;
+  cursor: text;
+}
+
+/* `original` display mode: the pre-revision state, so pending insertions are hidden entirely
+ * (`final` hides the deletions instead — see `.dita-oxy-delete` in the node view). */
+.dita-oxy-insert-hidden {
+  display: none;
+}
+
+/* Collapsed markers for the four `oxy_*_start` / `oxy_*_end` PIs, so tagless reading stays clean. */
+.dita-oxy-marker {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  vertical-align: baseline;
+  user-select: none;
+}
+
+/* The range the open comment composer targets: keep it visible while focus is in the sidebar
+ * textarea, otherwise the user loses sight of what they are commenting on. */
+.dita-review-composer-anchor {
+  background-color: color-mix(in srgb, #2563eb 16%, transparent);
+  border-bottom: 2px solid color-mix(in srgb, #2563eb 55%, transparent);
+  border-radius: 2px;
+}
+
+/* Oxygen XML comments share the SME anchor look so reviewers see one comment colour. */
+.dita-oxy-comment {
+  background-color: color-mix(in srgb, #f59e0b 14%, transparent);
+  border-bottom: 1px dashed color-mix(in srgb, #d97706 55%, transparent);
+  border-radius: 2px;
+}
+
+/* --- SME thread anchors ---------------------------------------------------- */
+
+.dita-sme-anchor {
+  background-color: color-mix(in srgb, #6366f1 12%, transparent);
+  border-bottom: 1px dashed color-mix(in srgb, #4f46e5 55%, transparent);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.dita-sme-resolved {
+  background-color: transparent;
+  border-bottom-color: color-mix(in srgb, #94a3b8 55%, transparent);
+  opacity: 0.72;
+}
+
+.dita-review-active {
+  outline: 2px solid #2563eb;
+  outline-offset: 1px;
+  border-radius: 3px;
+}
+
+.dita-review-locate-flash {
+  animation: dita-review-flash 900ms ease-out;
+}
+
+@keyframes dita-review-flash {
+  0% {
+    background-color: color-mix(in srgb, #2563eb 30%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dita-review-locate-flash {
+    animation: none;
+    outline: 2px solid #2563eb;
+    outline-offset: 1px;
+  }
+}
+
+/* --- Sub-header review controls ------------------------------------------- */
+
+.dita-review-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.dita-review-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 1.5rem;
+  padding: 0 0.4rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.3rem;
+  background: #fff;
+  color: #475569;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.dita-review-toggle:hover {
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.dita-review-toggle[aria-pressed='true'] {
+  border-color: #1d4ed8;
+  background: color-mix(in srgb, #2563eb 10%, #fff);
+  color: #1d4ed8;
+}
+
+.dita-review-toggle-count {
+  min-width: 1rem;
+  padding: 0 0.2rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, #2563eb 16%, transparent);
+  color: #1d4ed8;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.dita-review-segmented {
+  display: inline-flex;
+  align-items: center;
+  height: 1.5rem;
+  padding: 1px;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.3rem;
+  background: #f8fafc;
+}
+
+.dita-review-segmented button {
+  height: 100%;
+  padding: 0 0.4rem;
+  border: none;
+  border-radius: 0.2rem;
+  background: transparent;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.dita-review-segmented button[aria-pressed='true'] {
+  background: #fff;
+  color: #1d4ed8;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.12);
+}
+
+.dita-review-preview-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  height: 1.5rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+/* --- Read-only selection bubble & tracked-change popover ------------------- */
+
+.dita-readonly-comment-bubble {
+  /* Anchored with `view.coordsAtPos()`, i.e. viewport coordinates: it must not be laid out
+     relative to the `.dita-scroller` ancestor, which scrolls independently of the viewport. */
+  position: fixed;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.45rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.4rem;
+  background: #fff;
+  box-shadow: 0 6px 18px rgb(15 23 42 / 0.16);
+  font-size: 11px;
+  color: #334155;
+  white-space: nowrap;
+}
+
+.dita-readonly-comment-bubble button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border: none;
+  background: transparent;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.dita-readonly-comment-bubble kbd {
+  padding: 0 0.2rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.2rem;
+  background: #f8fafc;
+  color: #64748b;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+}
+
+.dita-oxy-popover {
+  position: fixed;
+  z-index: 45;
+  width: 17rem;
+  padding: 0.5rem 0.6rem 0.55rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.5rem;
+  background: #fff;
+  box-shadow: 0 10px 24px rgb(15 23 42 / 0.18);
+  font-size: 11.5px;
+  color: #334155;
+}
+
+.dita-oxy-popover-head {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 0.3rem;
+}
+
+.dita-oxy-popover-meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #64748b;
+  font-size: 10.5px;
+}
+
+.dita-oxy-popover-preview {
+  max-height: 6rem;
+  overflow-y: auto;
+  margin: 0 0 0.45rem;
+  padding: 0.3rem 0.4rem;
+  border-radius: 0.3rem;
+  background: #f8fafc;
+  color: #475569;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.dita-oxy-popover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+/* --- Review sidebar ------------------------------------------------------- */
+
+.dita-review-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.5rem 0.55rem 1.25rem;
+  font-size: 11.5px;
+  color: #334155;
+}
+
+.dita-review-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.dita-review-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.dita-review-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.1rem 0.4rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #fff;
+  color: #64748b;
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.dita-review-filter:hover {
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+.dita-review-filter.is-active {
+  border-color: #1d4ed8;
+  background: color-mix(in srgb, #2563eb 10%, #fff);
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.dita-review-filter-count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+.dita-review-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.dita-review-summary {
+  margin: 0;
+  color: #64748b;
+  font-size: 10.5px;
+}
+
+.dita-review-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dita-review-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.45rem 0.5rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.45rem;
+  background: #fff;
+}
+
+.dita-review-card.is-active {
+  border-color: #93c5fd;
+  box-shadow: 0 0 0 2px color-mix(in srgb, #2563eb 18%, transparent);
+}
+
+.dita-review-card.is-resolved {
+  opacity: 0.72;
+}
+
+.dita-review-card.is-orphaned {
+  border-style: dashed;
+  border-color: #fcd34d;
+  background: #fffbeb;
+}
+
+.dita-review-card-head {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+/* A thread card is one big "jump to the anchored text" affordance. */
+.dita-review-card-thread.is-locatable,
+.dita-review-card-thread .dita-review-body.is-locatable,
+.dita-review-card-thread .dita-review-quote.is-locatable {
+  cursor: pointer;
+}
+
+.dita-review-card-thread.is-locatable:hover {
+  border-color: #bfdbfe;
+}
+
+.dita-review-card-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  margin-left: auto;
+}
+
+.dita-review-locate {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+}
+
+.dita-review-locate:hover .dita-review-meta {
+  color: #1d4ed8;
+}
+
+.dita-review-meta {
+  overflow: hidden;
+  color: #64748b;
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dita-review-body {
+  margin: 0;
+  color: #1e293b;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.dita-review-preview {
+  margin: 0;
+  color: #475569;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.dita-review-quote {
+  margin: 0;
+  padding: 0.15rem 0.4rem;
+  border-left: 2px solid #cbd5e1;
+  border-radius: 0.15rem;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 10.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
+.dita-review-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0 0.3rem;
+  border-radius: 0.25rem;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.dita-review-badge.is-insert {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.dita-review-badge.is-delete {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.dita-review-badge.is-structural {
+  background: #ede9fe;
+  color: #6d28d9;
+}
+
+.dita-review-badge.is-xml {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.dita-review-badge.is-sme {
+  background: #eef2ff;
+  color: #4338ca;
+}
+
+.dita-review-badge.is-mention {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.dita-review-badge.is-warning {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.dita-review-badge.is-resolved {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.dita-review-tab-badge {
+  min-width: 0.95rem;
+  padding: 0 0.2rem;
+  border-radius: 999px;
+  background: #1d4ed8;
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.dita-review-card-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.dita-review-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.1rem 0.4rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.3rem;
+  background: #fff;
+  color: #475569;
+  font-size: 10.5px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.dita-review-btn:hover:not(:disabled) {
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.dita-review-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.dita-review-btn-ghost {
+  border-color: transparent;
+  background: transparent;
+}
+
+.dita-review-btn-ghost:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+.dita-review-btn-primary {
+  border-color: #1d4ed8;
+  background: #2563eb;
+  color: #fff;
+}
+
+.dita-review-btn-primary:hover:not(:disabled) {
+  background: #1d4ed8;
+  color: #fff;
+}
+
+.dita-review-btn-xs {
+  padding: 0 0.3rem;
+  font-size: 10px;
+}
+
+.dita-review-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border: none;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: #94a3b8;
+}
+
+.dita-review-icon-btn:hover {
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.dita-review-empty,
+.dita-review-hint {
+  margin: 0.25rem 0;
+  color: #94a3b8;
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.dita-review-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.3rem;
+  padding: 0.3rem 0.4rem;
+  border: 1px solid #fcd34d;
+  border-radius: 0.35rem;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.dita-review-notice.is-error {
+  border-color: #fca5a5;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.dita-review-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.dita-review-avatar-md {
+  width: 1.5rem;
+  height: 1.5rem;
+  font-size: 10px;
+}
+
+.dita-review-mention-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  color: #64748b;
+}
+
+.dita-review-mention-pill {
+  padding: 0 0.25rem;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #4338ca;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.dita-review-replies {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0.3rem 0 0 0.45rem;
+  border-left: 2px solid #e2e8f0;
+  list-style: none;
+}
+
+.dita-review-reply-head {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.dita-review-reply-body {
+  margin: 0.05rem 0 0;
+  color: #334155;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.dita-review-suggestion {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.3rem 0.4rem;
+  border: 1px solid #bbf7d0;
+  border-radius: 0.35rem;
+  background: #f0fdf4;
+}
+
+.dita-review-suggestion-label {
+  color: #15803d;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.dita-review-suggestion p {
+  margin: 0;
+  color: #14532d;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.dita-review-applied-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem 0.35rem;
+  border-radius: 0.3rem;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 10.5px;
+}
+
+.dita-review-reply-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: #64748b;
+  font-size: 10.5px;
+}
+
+.dita-review-reply-trigger:hover {
+  color: #1d4ed8;
+}
+
+.dita-review-reply-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+/* --- Composer ------------------------------------------------------------- */
+
+.dita-review-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.4rem 0.45rem;
+  border: 1px solid #bfdbfe;
+  border-radius: 0.45rem;
+  background: #f8fbff;
+}
+
+.dita-review-composer-head {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: #1d4ed8;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.dita-review-textarea {
+  width: 100%;
+  padding: 0.3rem 0.4rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.3rem;
+  background: #fff;
+  color: #1e293b;
+  font-size: 11px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.dita-review-textarea:focus {
+  border-color: #2563eb;
+  outline: 2px solid color-mix(in srgb, #2563eb 25%, transparent);
+  outline-offset: -1px;
+}
+
+.dita-review-composer-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  align-self: flex-start;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: #64748b;
+  font-size: 10.5px;
+}
+
+.dita-review-composer-toggle:hover {
+  color: #1d4ed8;
+}
+
+.dita-review-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: #475569;
+  font-size: 10.5px;
+}
+
+.dita-review-composer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.25rem;
+}
+
+.dita-review-mention-menu {
+  position: absolute;
+  z-index: 50;
+  left: 0;
+  right: 0;
+  margin-top: 0.15rem;
+  max-height: 11rem;
+  overflow-y: auto;
+  padding: 0.15rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.35rem;
+  background: #fff;
+  box-shadow: 0 8px 20px rgb(15 23 42 / 0.16);
+  list-style: none;
+}
+
+.dita-review-mention-option {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  width: 100%;
+  padding: 0.15rem 0.25rem;
+  border: none;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: #334155;
+  font-size: 11px;
+  text-align: left;
+}
+
+.dita-review-mention-option.is-active,
+.dita-review-mention-option:hover {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.dita-review-mention-empty {
+  margin: 0.15rem 0 0;
+  color: #94a3b8;
+  font-size: 10.5px;
+}
+
+/* --- Check-in / publish dialogs ------------------------------------------- */
+
+.dita-review-dialog-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid #fcd34d;
+  border-radius: 0.4rem;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.dita-review-dialog-banner-head {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-weight: 600;
+}
+
+.dita-review-radio {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  color: #475569;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.dita-review-radio input {
+  margin-top: 0.15rem;
+}
+
+/* --- File / map tree badges ----------------------------------------------- */
+
+.dita-review-tree-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
+  padding: 0 0.25rem;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #4338ca;
+  font-size: 9.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+}
+
+.dita-review-tree-badge.is-mention {
+  background: #fef3c7;
+  color: #92400e;
+}

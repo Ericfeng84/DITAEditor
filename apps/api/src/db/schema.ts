@@ -645,6 +645,58 @@ export const glossaryTranslations = sqliteTable(
   ],
 );
 
+/**
+ * Phase 24: an SME review thread (lock-free comment pinned to a topic fragment).
+ *
+ * Track changes and Oxygen XML comments stay inside `<?oxy_*?>` processing instructions (they
+ * belong to the document and travel through Git); this table holds the *additional* reviewer
+ * conversation so a `viewer` can comment without checking the file out.
+ */
+export const reviewThreads = sqliteTable(
+  'review_threads',
+  {
+    id: text('id').primaryKey(),
+    manualId: text('manual_id').notNull(),
+    branch: text('branch').notNull(),
+    filePath: text('file_path').notNull(),
+    status: text('status', { enum: ['open', 'resolved'] }).notNull().default('open'),
+    /** JSON serialized `ReviewAnchor` (elementId + structuralPath + textQuote). */
+    anchorJson: text('anchor_json').notNull(),
+    body: text('body').notNull(),
+    suggestedText: text('suggested_text'),
+    mentionedUserIdsJson: text('mentioned_user_ids_json').notNull().default('[]'),
+    authorId: text('author_id').notNull(),
+    resolvedBy: text('resolved_by'),
+    resolvedAt: integer('resolved_at'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_review_threads_scope').on(
+      table.manualId,
+      table.branch,
+      table.filePath,
+      table.status,
+    ),
+  ],
+);
+
+/** One reply inside a review thread; deleting the thread cascades to its replies. */
+export const reviewReplies = sqliteTable(
+  'review_replies',
+  {
+    id: text('id').primaryKey(),
+    threadId: text('thread_id').notNull(),
+    body: text('body').notNull(),
+    suggestedText: text('suggested_text'),
+    mentionedUserIdsJson: text('mentioned_user_ids_json').notNull().default('[]'),
+    authorId: text('author_id').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [index('idx_review_replies_thread').on(table.threadId, table.createdAt)],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type TranslationLinkRow = typeof translationLinks.$inferSelect;
 export type TranslationFileStateRow = typeof translationFileStates.$inferSelect;
@@ -676,4 +728,6 @@ export type ManualRow = Omit<
 export type TopicAssignmentRow = typeof topicAssignments.$inferSelect;
 export type ManualPublishProfileRow = typeof manualPublishProfiles.$inferSelect;
 export type WorkingDraftRow = typeof workingDrafts.$inferSelect;
+export type ReviewThreadRow = typeof reviewThreads.$inferSelect;
+export type ReviewReplyRow = typeof reviewReplies.$inferSelect;
 export type VersionAuditLogRow = typeof versionAuditLogs.$inferSelect;

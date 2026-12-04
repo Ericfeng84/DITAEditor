@@ -13,6 +13,7 @@ import {
   Image as ImageIcon,
   Link2,
   Lock,
+  MessageSquareText,
   Network,
   Pencil,
   Search,
@@ -45,6 +46,11 @@ export interface FileExplorerPanelProps {
   onDeleteFile: (path: string) => void;
   /** Phase 10: topic path → assignment badge (assignee initials + status). */
   assignmentBadges?: Record<string, AssignmentBadge>;
+  /**
+   * Phase 24: open SME review threads per file. A subtle count keeps review work discoverable
+   * without turning the file tree into another dashboard.
+   */
+  reviewBadges?: Record<string, { open: number; mentionedMe: number }>;
   /** Phase 10: opens the delegate dialog for this topic (admin/writer, api mode only). */
   onDelegateTopic?: (path: string) => void;
   /** Phase 23: Where-Used drawer for this file (omitted in read-only embeds). */
@@ -127,6 +133,7 @@ export function FileExplorerPanel({
   onRenameFile,
   onDeleteFile,
   assignmentBadges,
+  reviewBadges,
   onDelegateTopic,
   onShowWhereUsed,
   onSafeRenameFile,
@@ -281,6 +288,26 @@ export function FileExplorerPanel({
             }`}
           >
             <Lock className="h-3 w-3" aria-hidden="true" />
+          </span>
+        ) : null}
+
+        {reviewBadges?.[node.path] ? (
+          <span
+            data-testid="file-review-badge"
+            data-review-mentioned-me={reviewBadges[node.path]?.mentionedMe ? 'true' : 'false'}
+            title={`${t('review.tree.openComments', {
+              count: reviewBadges[node.path]?.open ?? 0,
+            })}${
+              (reviewBadges[node.path]?.mentionedMe ?? 0) > 0 ? ` · ${t('review.tree.mentionsMe')}` : ''
+            }`}
+            className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-px text-[9px] font-semibold ring-1 ${
+              (reviewBadges[node.path]?.mentionedMe ?? 0) > 0
+                ? 'bg-amber-50 text-amber-700 ring-amber-200'
+                : 'bg-slate-100 text-slate-600 ring-slate-200'
+            }`}
+          >
+            <MessageSquareText className="h-2.5 w-2.5" aria-hidden="true" />
+            {reviewBadges[node.path]?.open ?? 0}
           </span>
         ) : null}
 

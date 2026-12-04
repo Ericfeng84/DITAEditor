@@ -71,7 +71,7 @@ pnpm --filter @dita/e2e install:browsers     # playwright install chromium
 # 全仓质量门禁（E2E 的前置条件）
 pnpm -r build && pnpm -r typecheck && pnpm -r test && pnpm release:check
 
-# Web 全栈 12 套（真实 API + 真实 DITA-OT；含 @real-llm 用例）
+# Web 全栈 14 套（真实 API + 真实 DITA-OT；含 @real-llm 用例）
 pnpm test:e2e:web
 
 # 冒烟子集（@smoke 标记，回归用）
@@ -125,6 +125,17 @@ pnpm test:e2e:publish-real
 | PDF 断言 | `status === 'succeeded'`、`exitCode` 为 0、日志无 `Fontconfig head is null` / 字体或字形缺失 / `PDFX013F`、文件头 `%PDF-`、体积 > 60 KB、以 `%%EOF` 结尾且与任务 `artifactSize` 一致 |
 
 > 任务书中的主题别名与真实 ID 的映射：`docs → tech-docs`、`editorial → editorial-paper`、`modern → tech-manual`、`corporate → enterprise-spec`（真相源：`apps/api/src/modules/publish/html-themes.ts`、`pdf-themes.ts`）。
+
+**审阅发布矩阵（`02-review-highlight-publish.spec.ts`，Phase 24）**：临时手册内含 `<?oxy_insert_start?>…<?oxy_insert_end?>`、`<?oxy_delete content="…"?>` 与 `<?oxy_comment_start?>…<?oxy_comment_end?>`，外加一条 SQLite SME 批注线程（`POST /api/review/threads`，`viewer` 身份），随后按发布档案的 `reviewMode` 真实执行：
+
+| 维度 | 取值 | 断言 |
+| :--- | :--- | :--- |
+| `clean-reject`（默认） | HTML5 | 未接受的新增文本不出现、被删原文由 `content` 还原、无 `ditaeditor-oxy-*` 类名、日志无 `# review warning:` |
+| `clean-accept` | HTML5 | 新增文本保留、被删文本消失 |
+| `review-highlight` + `includeSmeComments: true` | HTML5（`vanilla`） | 含 `.ditaeditor-oxy-insert` / `.ditaeditor-oxy-delete` / `.ditaeditor-sme-note`，`_ditaeditor/review-highlight.css` 可达且被相对路径引用 |
+| `review-highlight` + `includeSmeComments: true` | PDF（`vanilla`） | `%PDF-` 头、> 20 KB、`%%EOF` 结尾、`# exit code: 0` |
+
+所有三个模式都必须通过 `--validate=yes --processing-mode=strict`——这正是审阅预处理的回归点，因为 `review-highlight` 会注入 `<ph>`/`<div>` 包装元素，破坏内容模型时会自动降级为 `clean-reject` 并写入 `# review warning:`。
 
 ---
 
@@ -223,6 +234,15 @@ E2E_KEEP_TMP=1 pnpm test:e2e:desktop
 - 验证：同一输入用裸 CLI（`dita --input=maps/admin-book.ditamap --format=html5 --output=out`）与 `vanilla` 主题复现同样 href，**与主题增强器、应用代码无关**，属上游 DITA-OT 的输入目录基准行为。
 - 测试处置：矩阵只对根 Map（`product-manual.ditamap`）逐条断言 ToC 链接可解析；对子目录 Map 断言“无根绝对路径 + 条件内容正确 + 主题资源可达”，并在 spec 内注释说明，避免把上游行为误判为回归。
 - 建议：产品侧如需支持子目录 Map 的站内导航，应在发布阶段重写 ToC href 或要求 Map 位于项目根；当前文档化即可。
+
+### 7.3 【已修复】Phase 24 Stage 4 由审阅 E2E 暴露的 4 项集成缺陷
+
+Phase 24 的 E2E 由该阶段计划（`docs/plans/phase24-comments-track-changes-review.md`）明确授权“发现真实集成缺陷即修复”，因此这 4 项未按 `test.fail()` 登记，而是修复后用同一批用例转绿：
+
+1. 选中文本按 Backspace/Delete 不生成 `<?oxy_delete?>`：`baseKeymap` 的 `deleteSelection` 先于修订插件消费按键（折叠光标上的删除正常，故此前未暴露）→ `apps/web/src/editor/visual/use-visual-editor-view.ts` 将 `createReviewPlugin` 前移至 `buildDitaKeymapPlugins()` 之前。
+2. `原稿`（`original`）视图只去样式未隐藏新增文本 → `apps/web/src/styles/review.css` 补 `.dita-oxy-insert-hidden { display: none; }`。
+3. 三态预览期间 `VisualEditor` 的只读副作用覆写 `editable`，导致 `最终稿/原稿` 仍可编辑并绕过修订拦截 → 改为 `!readOnlyRef.current && displayMode === 'all'`。
+4. 应用 SME 建议后不出现“标记为已解决”提示条：`App.tsx` 的 `handleApplyReviewSuggestion` 未设置 `recentlyAppliedThreadId` → 视觉/源码两条路径成功后统一设置。
 
 ---
 

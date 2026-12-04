@@ -86,3 +86,18 @@ export interface AiSpliceFailure {
 }
 
 export type AiSpliceResult = AiSpliceSuccess | AiSpliceFailure;
+
+/**
+ * Phase 24: compact review-thread context handed to the AI assistant so suggestions can
+ * reference an open SME comment. Purely additive — existing AI request payloads remain valid.
+ */
+export interface AiReviewThreadContext {
+  threadId: string;
+  author: string;
+  body: string;
+  suggestedText?: string | null;
+  /** Quoted DITA text the thread is anchored to (used to re-locate the target fragment). */
+  textQuote: string;
+  replies: Array<{ author: string; body: string }>;
+  resolved?: boolean;
+}

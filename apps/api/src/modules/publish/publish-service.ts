@@ -12,7 +12,8 @@ import {
 } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { and, desc, eq, inArray, lt } from 'drizzle-orm';
-import { checkXmlWellFormed } from '@dita/core';
+import { checkXmlWellFormed, preprocessTopicXmlForPublish } from '@dita/core';
+import type { PublishReviewMode, PublishSmeCommentInput } from '@dita/core';
 import type { DitaDatabase } from '../../db/client.js';
 import { publishJobs, type PublishJobRow } from '../../db/schema.js';
 import type { VersionAuditService } from '../git/audit-service.js';
@@ -47,6 +48,7 @@ import {
   planNotoFopFonts,
 } from '../dita-ot/fop-font-config.js';
 import { PublishQueue } from './publish-queue.js';
+import type { ReviewService } from '../review/review-service.js';
 import { createZipFromDirectory } from './zip-store.js';
 import {
   DEFAULT_HTML_THEME_ID,
@@ -71,6 +73,28 @@ export type PublishFormat = 'html5' | 'pdf';
 export type PublishStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 /** Phase 13: what a build reads from — the clean baseline by default, never other users' drafts. */
 export type PublishSourceMode = 'baseline' | 'tag' | 'commit' | 'my_drafts';
+
+/** Phase 24: every accepted `reviewMode` value, in the order the UI lists them. */
+export const PUBLISH_REVIEW_MODES: readonly PublishReviewMode[] = [
+  'clean-reject',
+  'clean-accept',
+  'review-highlight',
+];
+
+/**
+ * Phase 24: topic files whose pending `<?oxy_*?>` revisions get preprocessed before DITA-OT runs.
+ * Maps and DITAVAL files are never topic content, so they are skipped outright; non-topic `.xml`
+ * files are only touched when they actually carry Oxygen markup.
+ */
+const REVIEW_TOPIC_EXTENSIONS = new Set(['.dita', '.xml']);
+const REVIEW_SKIP_EXTENSIONS = new Set(['.ditamap', '.ditaval']);
+
+/** Normalizes whatever was stored in `options_json.review` back into a known review mode. */
+export function normalizeReviewMode(value: unknown): PublishReviewMode {
+  return typeof value === 'string' && (PUBLISH_REVIEW_MODES as readonly string[]).includes(value)
+    ? (value as PublishReviewMode)
+    : 'clean-reject';
+}
 
 export interface CreatePublishJobInput {
   user: IdentityUser;
@@ -97,6 +121,10 @@ export interface CreatePublishJobInput {
   sourceRef?: string | null;
   /** Phase 13: repository root used for `git archive` (defaults to the work dir). */
   projectRootDir?: string;
+  /** Phase 24: how pending `<?oxy_*?>` revisions render in the output (default `clean-reject`). */
+  reviewMode?: PublishReviewMode;
+  /** Phase 24: append the manual's open SME review threads to the output. */
+  includeSmeComments?: boolean;
 }
 
 export interface PublishJobView {
@@ -137,6 +165,9 @@ export interface PublishJobView {
   commitHash: string | null;
   isDirty: boolean;
   dirtyFiles: string[];
+  /** Phase 24 review snapshot; legacy rows resolve to `clean-reject` / `false`. */
+  reviewMode: PublishReviewMode;
+  includeSmeComments: boolean;
 }
 
 export interface PublishServiceOptions {
@@ -158,6 +189,11 @@ export interface PublishServiceOptions {
   drafts?: DraftService;
   /** Phase 13: records a `publish` entry in the version audit log. */
   audit?: VersionAuditService;
+  /**
+   * Phase 24: supplies the manual's open SME review threads for `includeSmeComments`. Optional so
+   * publish keeps working without the review module (and in older tests).
+   */
+  review?: ReviewService;
 }
 
 const EXCLUDED_SNAPSHOT_ENTRIES = new Set([
@@ -264,6 +300,89 @@ function wait(ms: number): Promise<void> {
   });
 }
 
+/** What `materializeSnapshot()` reports back about Phase 24 review preprocessing. */
+export interface SnapshotReviewOutcome {
+  reviewMode: PublishReviewMode;
+  includeSmeComments: boolean;
+  /** Every topic file inspected inside the snapshot. */
+  topicFiles: number;
+  /** Topic files whose bytes were rewritten (i.e. they carried review markup). */
+  changedFiles: number;
+  warnings: string[];
+}
+
+export interface SnapshotReviewOptions {
+  reviewMode: PublishReviewMode;
+  includeSmeComments: boolean;
+  /** Open SME threads keyed by snapshot-relative POSIX path. */
+  smeComments?: Map<string, PublishSmeCommentInput[]>;
+}
+
+/** Recursively collects snapshot-relative POSIX paths of files DITA-OT may read as topics. */
+async function collectSnapshotTopicFiles(rootDir: string): Promise<string[]> {
+  const found: string[] = [];
+  const walk = async (dir: string): Promise<void> => {
+    const entries = await readdir(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      const absolute = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (EXCLUDED_SNAPSHOT_ENTRIES.has(entry.name)) continue;
+        await walk(absolute);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      const extension = extname(entry.name).toLowerCase();
+      if (REVIEW_SKIP_EXTENSIONS.has(extension)) continue;
+      if (!REVIEW_TOPIC_EXTENSIONS.has(extension)) continue;
+      found.push(relative(rootDir, absolute).split(sep).join('/'));
+    }
+  };
+  await walk(rootDir);
+  return found.sort();
+}
+
+/**
+ * Phase 24: rewrite every topic inside a publish snapshot according to `reviewMode`.
+ *
+ * Accept/reject/annotate all happen on snapshotted copies only; the shared `workDir`, the callers'
+ * drafts and Git are never touched. Files without any Oxygen revision markup (and without SME
+ * comments) are left byte-identical, so `clean-reject` publishes of clean topics stay free.
+ */
+export async function preprocessSnapshotReviewMarkup(
+  snapshotDir: string,
+  options: SnapshotReviewOptions,
+): Promise<{ files: number; changed: number; warnings: string[] }> {
+  const files = await collectSnapshotTopicFiles(snapshotDir);
+  const warnings: string[] = [];
+  let changed = 0;
+  for (const relativePath of files) {
+    const absolute = join(snapshotDir, relativePath);
+    let xml: string;
+    try {
+      xml = await readFile(absolute, 'utf8');
+    } catch (err) {
+      warnings.push(
+        `${relativePath}: unreadable (${err instanceof Error ? err.message : String(err)})`,
+      );
+      continue;
+    }
+    const smeComments = options.includeSmeComments
+      ? (options.smeComments?.get(relativePath) ?? [])
+      : [];
+    if (!xml.includes('<?oxy_') && smeComments.length === 0) continue;
+    const processed = preprocessTopicXmlForPublish(
+      xml,
+      options.reviewMode,
+      smeComments.length > 0 ? { smeComments } : {},
+    );
+    for (const warning of processed.warnings) warnings.push(`${relativePath}: ${warning}`);
+    if (processed.xml === xml) continue;
+    await writeFile(absolute, processed.xml, 'utf8');
+    changed += 1;
+  }
+  return { files: files.length, changed, warnings };
+}
+
 export class PublishService {
   private readonly db: DitaDatabase;
   private readonly workspace: WorkspaceManager;
@@ -277,6 +396,8 @@ export class PublishService {
   private readonly git: GitManager | undefined;
   private readonly drafts: DraftService | undefined;
   private readonly audit: VersionAuditService | undefined;
+  /** Phase 24: source of SME review comments for `includeSmeComments` publishes. */
+  private readonly review: ReviewService | undefined;
   private readonly queue: PublishQueue;
   private cleanupTimer: NodeJS.Timeout | null = null;
 
@@ -297,6 +418,7 @@ export class PublishService {
     this.git = options.git;
     this.drafts = options.drafts;
     this.audit = options.audit;
+    this.review = options.review;
     this.queue = new PublishQueue({
       concurrency: options.concurrency ?? Number(process.env.DITA_PUBLISH_CONCURRENCY ?? 1),
       run: (jobId, signal) => this.runJob(jobId, signal),
@@ -381,10 +503,17 @@ export class PublishService {
       sourceMode: provenance.sourceMode,
       sourceRef: provenance.sourceRef,
     };
+    const reviewMode = normalizeReviewMode(input.reviewMode);
+    const includeSmeComments = input.includeSmeComments === true;
+    const reviewSnapshot = { reviewMode, includeSmeComments };
     const optionsJson = JSON.stringify(
       input.format === 'html5'
-        ? { ...baseOptions, htmlTheme: { themeId, options: themeOptions } }
-        : { ...baseOptions, pdfTheme: { themeId: pdfThemeId, options: pdfThemeOptions } },
+        ? { ...baseOptions, review: reviewSnapshot, htmlTheme: { themeId, options: themeOptions } }
+        : {
+            ...baseOptions,
+            review: reviewSnapshot,
+            pdfTheme: { themeId: pdfThemeId, options: pdfThemeOptions },
+          },
     );
 
     this.db
@@ -637,6 +766,7 @@ export class PublishService {
     const succeeded = row.status === 'succeeded';
     const theme = this.themeForRow(row);
     const pdfTheme = this.pdfThemeForRow(row);
+    const review = this.reviewForRow(row);
     return {
       id: row.id,
       projectId: row.projectId,
@@ -675,6 +805,36 @@ export class PublishService {
       commitHash: row.commitHash ?? null,
       isDirty: row.isDirty === 1,
       dirtyFiles: parseDirtyFiles(row.dirtyFilesJson),
+      reviewMode: review.reviewMode,
+      includeSmeComments: review.includeSmeComments,
+    };
+  }
+
+  /**
+   * Phase 24 review snapshot stored in `optionsJson.review`. Legacy rows have no such key and
+   * resolve to the pre-Phase-24 behavior: reject pending revisions, no SME comments.
+   */
+  private reviewForRow(row: PublishJobRow): {
+    reviewMode: PublishReviewMode;
+    includeSmeComments: boolean;
+  } {
+    const fallback: { reviewMode: PublishReviewMode; includeSmeComments: boolean } = {
+      reviewMode: 'clean-reject',
+      includeSmeComments: false,
+    };
+    if (!row.optionsJson) return fallback;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(row.optionsJson);
+    } catch {
+      return fallback;
+    }
+    if (typeof parsed !== 'object' || parsed === null) return fallback;
+    const review = (parsed as { review?: unknown }).review;
+    if (typeof review !== 'object' || review === null) return fallback;
+    return {
+      reviewMode: normalizeReviewMode((review as { reviewMode?: unknown }).reviewMode),
+      includeSmeComments: (review as { includeSmeComments?: unknown }).includeSmeComments === true,
     };
   }
 
@@ -817,8 +977,7 @@ export class PublishService {
       await rm(outputDir, { recursive: true, force: true });
       await mkdir(outputDir, { recursive: true });
 
-      await this.materializeSnapshot(row, snapshotDir, jobDir);
-
+      const snapshotReview = await this.materializeSnapshot(row, snapshotDir, jobDir);
       const inputAbs = resolve(snapshotDir, row.rootMap);
       if (!isInside(snapshotDir, inputAbs) || !existsSync(inputAbs)) {
         throw new Error(apiT(locale, 'publish.rootMapMissing', { path: row.rootMap }));
@@ -859,6 +1018,7 @@ export class PublishService {
           themeOptions: pdfTheme?.options ?? {},
           themesDir: this.pdfThemesDir,
           pluginDir: resolve(this.runtimeOptions.pluginDir ?? defaultPluginDir()),
+          reviewMode: snapshotReview.reviewMode,
         });
         args.push(`--customization.dir=${customization.customizationDir}`);
         args.push(...customization.extraDitaArgs);
@@ -894,6 +1054,12 @@ export class PublishService {
       };
       if (fopConfig) appendLog(`# FOP config: ${fopConfig}\n`);
       if (pdfThemeLog) appendLog(pdfThemeLog);
+      appendLog(
+        `# review: ${snapshotReview.reviewMode}` +
+          `${snapshotReview.includeSmeComments ? ' + sme comments' : ''}` +
+          ` (${snapshotReview.topicFiles} topics scanned, ${snapshotReview.changedFiles} rewritten)\n`,
+      );
+      for (const warning of snapshotReview.warnings) appendLog(`# review warning: ${warning}\n`);
       for (const warning of pdfWarnings) appendLog(`# pdf theme warning: ${warning}\n`);
       appendLog(`# snapshot: ${snapshotDir}\n\n`);
 
@@ -992,7 +1158,10 @@ export class PublishService {
         }
         artifactPath = join(jobDir, 'artifact.zip');
         artifactName = `${sanitizeFileStem(row.title)}-html5.zip`;
-        if (theme && theme.themeId !== 'vanilla') {
+        if (
+          theme &&
+          (theme.themeId !== 'vanilla' || snapshotReview.reviewMode === 'review-highlight')
+        ) {
           await this.enhanceThemeOutput({
             jobId,
             themeId: theme.themeId,
@@ -1001,6 +1170,7 @@ export class PublishService {
             snapshotDir,
             logPath,
             locale,
+            reviewMode: snapshotReview.reviewMode,
           });
         }
         const zip = await createZipFromDirectory(outputDir, artifactPath);
@@ -1134,6 +1304,32 @@ export class PublishService {
     row: PublishJobRow,
     snapshotDir: string,
     jobDir: string,
+  ): Promise<SnapshotReviewOutcome> {
+    await this.materializeSnapshotFiles(row, snapshotDir, jobDir);
+    // Phase 24: the snapshot is the only place review markup may be rewritten — the shared work
+    // dir, the caller's drafts and Git history stay untouched.
+    const { reviewMode, includeSmeComments } = this.reviewForRow(row);
+    const smeComments = includeSmeComments
+      ? this.review?.listOpenThreadsForPublish(row.projectId, row.branch)
+      : undefined;
+    const processed = await preprocessSnapshotReviewMarkup(snapshotDir, {
+      reviewMode,
+      includeSmeComments,
+      ...(smeComments ? { smeComments } : {}),
+    });
+    return {
+      reviewMode,
+      includeSmeComments,
+      topicFiles: processed.files,
+      changedFiles: processed.changed,
+      warnings: processed.warnings,
+    };
+  }
+
+  private async materializeSnapshotFiles(
+    row: PublishJobRow,
+    snapshotDir: string,
+    jobDir: string,
   ): Promise<void> {
     const sourceMode = normalizeSourceMode(row.sourceMode);
     const projectRootDir = this.projectRootDirForRow(row);
@@ -1210,6 +1406,8 @@ export class PublishService {
     snapshotDir: string;
     logPath: string;
     locale: ApiLocale;
+    /** Phase 24: `review-highlight` keeps the highlight stylesheet for the `vanilla` theme. */
+    reviewMode: PublishReviewMode;
   }): Promise<void> {
     const { themeId, logPath, locale } = params;
     let themesDir: string;
@@ -1227,6 +1425,7 @@ export class PublishService {
         themesDir,
         workspaceRoot: params.snapshotDir,
         locale,
+        reviewMode: params.reviewMode,
         onWarn: (message) => void this.handleLog(logPath, `# theme warning: ${message}`),
       });
       await this.handleLog(

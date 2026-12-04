@@ -439,6 +439,38 @@ CREATE TABLE IF NOT EXISTS glossary_translations (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS glossary_translations_term_lang_unique
   ON glossary_translations (term_id, target_lang);
+
+CREATE TABLE IF NOT EXISTS review_threads (
+  id TEXT PRIMARY KEY NOT NULL,
+  manual_id TEXT NOT NULL,
+  branch TEXT NOT NULL,
+  file_path TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  anchor_json TEXT NOT NULL,
+  body TEXT NOT NULL,
+  suggested_text TEXT,
+  mentioned_user_ids_json TEXT NOT NULL DEFAULT '[]',
+  author_id TEXT NOT NULL,
+  resolved_by TEXT,
+  resolved_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_review_threads_scope
+  ON review_threads (manual_id, branch, file_path, status);
+
+CREATE TABLE IF NOT EXISTS review_replies (
+  id TEXT PRIMARY KEY NOT NULL,
+  thread_id TEXT NOT NULL,
+  body TEXT NOT NULL,
+  suggested_text TEXT,
+  mentioned_user_ids_json TEXT NOT NULL DEFAULT '[]',
+  author_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_review_replies_thread
+  ON review_replies (thread_id, created_at);
 `;
 
 /**

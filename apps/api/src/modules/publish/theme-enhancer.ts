@@ -2,6 +2,7 @@ import { copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/pro
 import { existsSync, statSync } from 'node:fs';
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { ApiLocale } from '../../i18n/locale.js';
+import type { PublishReviewMode } from '@dita/core';
 import {
   accentScale,
   DEFAULT_HTML_FEATURES,
@@ -29,6 +30,8 @@ const THEME_LOGO_LIMIT_BYTES = 2 * 1024 * 1024;
 const THEME_CSS_LIMIT_BYTES = 512 * 1024;
 const SEARCH_TEXT_LIMIT = 4000;
 const LOGO_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.svg', '.webp']);
+/** Phase 24: the one stylesheet a `vanilla` publish gets when it highlights review markup. */
+export const REVIEW_HIGHLIGHT_CSS = 'review-highlight.css';
 
 export interface HtmlThemeSearchEntry {
   /** Output-root-relative POSIX href, e.g. `concepts/arch.html`. */
@@ -46,6 +49,12 @@ export interface EnhanceHtml5Options {
   /** Workspace/branch snapshot root used to resolve logo and custom CSS paths. */
   workspaceRoot: string;
   locale: ApiLocale;
+  /**
+   * Phase 24: `review-highlight` adds the standalone review stylesheet to `vanilla` output.
+   * Every other combination leaves `vanilla` byte-identical (themed builds get the same rules
+   * from `theme-base.css` regardless).
+   */
+  reviewMode?: PublishReviewMode;
   onWarn?: (message: string) => void;
 }
 
@@ -496,7 +505,11 @@ export async function enhanceHtml5Output(o: EnhanceHtml5Options): Promise<Html5E
   };
 
   if (o.themeId === 'vanilla') {
-    return baseResult;
+    // AGENTS.md §4.9: `vanilla` never gets theme chrome. `review-highlight` is the single
+    // exception — it adds the standalone review stylesheet plus one relative <link> per page so
+    // pending revisions stay visible in a plain DITA-OT site (and from file://).
+    if (o.reviewMode !== 'review-highlight') return baseResult;
+    return injectVanillaReviewHighlight(o, baseResult, warn);
   }
 
   const descriptor = getHtmlTheme(o.themeId, o.locale);
@@ -542,6 +555,9 @@ export async function enhanceHtml5Output(o: EnhanceHtml5Options): Promise<Html5E
       )
     : null;
   if (customCssName) assets.push(`${THEME_ASSET_DIR}/${customCssName}`);
+
+  // Phase 24: themed output carries the review rules inside `theme-base.css`; the standalone
+  // stylesheet is only copied for the `vanilla` theme, so nothing extra is written here.
 
   const rootIndexPath = join(o.outputDir, 'index.html');
   const rootTitle = existsSync(rootIndexPath)
@@ -599,4 +615,61 @@ export async function enhanceHtml5Output(o: EnhanceHtml5Options): Promise<Html5E
     logo: logoName ? `${THEME_ASSET_DIR}/${logoName}` : null,
     customCss: customCssName ? `${THEME_ASSET_DIR}/${customCssName}` : null,
   };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Phase 24: vanilla + review-highlight                                        */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Inserts a relative stylesheet `<link>` immediately before `</head>`.
+ * Returns `null` when the document has no head, so the caller can warn instead of writing
+ * a link into `<body>`.
+ */
+export function injectReviewStylesheet(html: string, href: string): string | null {
+  const headEnd = html.toLowerCase().indexOf('</head>');
+  if (headEnd < 0) return null;
+  const tag = `<link rel="stylesheet" type="text/css" href="${href}">`;
+  return `${html.slice(0, headEnd)}${tag}\n${html.slice(headEnd)}`;
+}
+
+/**
+ * `vanilla` + `review-highlight`: copy only `_ditaeditor/review-highlight.css` and link it from
+ * every generated page with a page-depth-relative href. No theme CSS, runtime, search index,
+ * branding or markup rewriting happens, so the rest of the DITA-OT output stays untouched.
+ */
+async function injectVanillaReviewHighlight(
+  o: EnhanceHtml5Options,
+  result: Html5EnhanceResult,
+  warn: (message: string) => void,
+): Promise<Html5EnhanceResult> {
+  const source = join(o.themesDir, 'shared', REVIEW_HIGHLIGHT_CSS);
+  if (!existsSync(source)) {
+    warn(`review highlight stylesheet missing: ${REVIEW_HIGHLIGHT_CSS}`);
+    return result;
+  }
+  const assetDir = join(o.outputDir, THEME_ASSET_DIR);
+  await mkdir(assetDir, { recursive: true });
+  const target = join(assetDir, REVIEW_HIGHLIGHT_CSS);
+  await copyFile(source, target);
+  result.assets.push(`${THEME_ASSET_DIR}/${REVIEW_HIGHLIGHT_CSS}`);
+
+  let pages = 0;
+  for (const file of await collectHtmlFiles(o.outputDir)) {
+    const relPath = toPosix(relative(o.outputDir, file));
+    const html = await readFile(file, 'utf8');
+    // Idempotent: a re-run (or a page that already links the sheet) is left alone.
+    if (html.includes(REVIEW_HIGHLIGHT_CSS)) continue;
+    const depth = depthOf(relPath);
+    const href = `${depth === 0 ? './' : '../'.repeat(depth)}${THEME_ASSET_DIR}/${REVIEW_HIGHLIGHT_CSS}`;
+    const injected = injectReviewStylesheet(html, href);
+    if (injected === null) {
+      warn(`${relPath}: no </head> found, review highlight stylesheet not linked`);
+      continue;
+    }
+    await writeFile(file, injected, 'utf8');
+    pages += 1;
+  }
+  result.pages = pages;
+  return result;
 }

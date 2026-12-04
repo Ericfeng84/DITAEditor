@@ -1,9 +1,10 @@
 import type { RefObject } from 'react';
-import type { Command, EditorState } from 'prosemirror-state';
+import type { Command, EditorState, Transaction } from 'prosemirror-state';
+import { TextSelection } from 'prosemirror-state';
 import type { Node as PMNode } from 'prosemirror-model';
 import { undo, redo } from 'prosemirror-history';
 import type { EditorView } from 'prosemirror-view';
-import { xmlToPmDoc, getPmNodeTagName, type RawAttrs } from '@dita/core';
+import { xmlToPmDoc, getPmNodeTagName, extractReviewAnchorFromPmSelection, resolveReviewAnchorInPmDoc, type RawAttrs, type ReviewAnchor } from '@dita/core';
 import { getCurrentLocale, translate } from '../../i18n/index.js';
 import type { OutlineDropPlacement } from '../outline/outline-dnd.js';
 import {
@@ -26,6 +27,18 @@ import { DITA_DECORATIONS_KEY } from './decorations';
 import { closeVisualFind, openVisualFind } from './find-plugin.js';
 import type { ConrefDragPayload } from './conref-drag.js';
 import { findLegalAncestorDepthForBlock, isInlineTagAllowedAtSelection } from './selection-info';
+import {
+  acceptAllReviewChanges,
+  buildOxyCommentTransaction,
+  buildTrackedEdit,
+  removeInsertPairWithContent,
+  removeReviewPiById,
+  rejectAllReviewChanges,
+  restoreDeleteContent,
+  scanReviewPis,
+} from './track-changes-plugin.js';
+import { useReviewStore } from '../../store/review-store.js';
+import { useGitStore } from '../../store/git-store.js';
 import {
   addTableColumn,
   addTableRow,
@@ -117,6 +130,37 @@ export interface VisualEditorHandle {
   replaceDocumentXml: (nextXml: string) => boolean;
   canInsertBlock: (tag: string) => boolean;
   canInsertInline: (tag: string) => boolean;
+  /** Select + flash a resolved review range (sidebar card click in the visual editor). */
+  locateReviewRange: (from: number, to: number) => boolean;
+  /**
+   * Locate a SME thread by its full anchor: re-resolves the quote against the live document so a
+   * sidebar click never has to fall back to XML Source mode. Returns false when orphaned.
+   */
+  locateReviewAnchor: (anchor: ReviewAnchor) => boolean;
+  /** Locate an Oxygen review PI (tracked change pair or XML comment pair) by its id. */
+  locateReviewPiById: (id: string) => boolean;
+  /** Accept one tracked change: insertions keep their text, deletions disappear. */
+  acceptTrackedChangeById: (id: string) => boolean;
+  /** Reject one tracked change: insertions disappear, deletions come back. */
+  rejectTrackedChangeById: (id: string) => boolean;
+  acceptAllTrackedChangesInDoc: () => boolean;
+  rejectAllTrackedChangesInDoc: () => boolean;
+  /**
+   * Apply an SME suggested replacement. Tracks the change when Track Changes is on, replaces
+   * directly otherwise; always exactly one undoable transaction.
+   */
+  applyReviewSuggestion: (anchor: ReviewAnchor, suggestedText: string) => boolean;
+  /** Wrap `[from, to)` in an Oxygen `<?oxy_comment_start?>` / `<?oxy_comment_end?>` pair. */
+  insertXmlOxyComment: (from: number, to: number, comment: string) => boolean;
+  /**
+   * Anchor + quote for the current selection (comment composer from the bubble toolbar).
+   *
+   * `fallbackToBlock` lets the Review tab's "Comment current block" create a thread from a
+   * collapsed caret: the enclosing text block becomes the quote instead of refusing the action.
+   */
+  captureCurrentSelectionAnchor: (options?: {
+    fallbackToBlock?: boolean;
+  }) => { anchor: ReviewAnchor; selectedText: string } | null;
 }
 
 /** Everything the imperative editor handle needs from the owning component's closure. */
@@ -130,6 +174,28 @@ export interface VisualEditorHandleDeps {
   setInsertMenuAnchor: (anchor: { top: number; left: number }) => void;
   setInsertIsSlash: (value: boolean) => void;
   setInsertMenuOpen: (value: boolean) => void;
+}
+
+/**
+ * Quote the text block holding the caret. Used by "Comment current block" so a reviewer can
+ * annotate a paragraph without selecting it first.
+ */
+function captureBlockAnchorAt(state: EditorState): {
+  anchor: ReviewAnchor;
+  selectedText: string;
+} | null {
+  const $from = state.selection.$from;
+  let depth = $from.depth;
+  while (depth > 0 && !$from.node(depth).isTextblock) depth -= 1;
+  if (depth === 0) return null;
+  const block = $from.node(depth);
+  const start = $from.before(depth) + 1;
+  const end = start + block.content.size;
+  const selectedText = block.textBetween(0, block.content.size, ' ');
+  return {
+    anchor: extractReviewAnchorFromPmSelection(state.doc, start, Math.max(end, start)),
+    selectedText,
+  };
 }
 
 const TABLE_ACTIONS: Record<TableAction, Command> = {
@@ -146,6 +212,35 @@ const TABLE_ACTIONS: Record<TableAction, Command> = {
 
 type MessageKey = Parameters<typeof translate>[1];
 
+/** Short highlight + smooth centering on the block that owns a review range (sidebar jump). */
+function flashReviewRange(view: EditorView, pos: number): void {
+  let dom: Node | null = null;
+  try {
+    dom = view.domAtPos(pos).node;
+  } catch {
+    dom = null;
+  }
+  const el =
+    dom instanceof HTMLElement ? dom : dom && 'parentElement' in dom ? dom.parentElement : null;
+  if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.classList.add('dita-review-locate-flash');
+  window.setTimeout(() => el.classList.remove('dita-review-locate-flash'), 900);
+}
+
+/** Best DOM element for a ProseMirror position, used by the review locators. */
+function domElementAtPos(view: EditorView, pos: number): HTMLElement | null {
+  let dom: Node | null = null;
+  try {
+    dom = view.domAtPos(pos).node;
+  } catch {
+    return null;
+  }
+  const el =
+    dom instanceof HTMLElement ? dom : dom && 'parentElement' in dom ? dom.parentElement : null;
+  return el ?? null;
+}
+
 function announce(
   deps: Pick<VisualEditorHandleDeps, 'onAnnounceRef'>,
   key: MessageKey,
@@ -154,11 +249,21 @@ function announce(
   deps.onAnnounceRef.current?.(translate(getCurrentLocale(), key, vars));
 }
 
-/** Resolve an element-index path (from the document root) to a ProseMirror position. */
+/**
+ * Resolve an element-index path to a ProseMirror position.
+ *
+ * The path convention is `@dita/core`'s `resolvePmElementPath()`: indices of *element* children
+ * starting **inside** the root DITA element (depth 1), so `[0]` is `<title>`, not `<concept>`.
+ * The walk therefore starts at `doc.firstChild`; starting at `doc` shifted every index by one and
+ * made every XML-derived path dangle.
+ */
 function resolveElementPath(doc: PMNode, elementPath: number[]): number | null {
+  const root = doc.firstChild;
+  if (!root || root.isText) return null;
   if (elementPath.length === 0) return null;
-  let basePos = -1;
-  let node: PMNode = doc;
+
+  let nodeStart = 0;
+  let node: PMNode = root;
   for (const wanted of elementPath) {
     if (!Number.isInteger(wanted) || wanted < 0) return null;
     let elementIndex = 0;
@@ -167,7 +272,7 @@ function resolveElementPath(doc: PMNode, elementPath: number[]): number | null {
     for (let index = 0; index < node.childCount; index += 1) {
       const child = node.child(index);
       if (elementIndex === wanted) {
-        basePos += 1 + offset;
+        nodeStart += 1 + offset;
         node = child;
         found = true;
         break;
@@ -178,7 +283,7 @@ function resolveElementPath(doc: PMNode, elementPath: number[]): number | null {
     }
     if (!found) return null;
   }
-  return basePos;
+  return nodeStart;
 }
 
 /** Build the imperative handle exposed through `ref` by `<VisualEditor>`. */
@@ -453,6 +558,155 @@ export function createVisualEditorHandle(deps: VisualEditorHandleDeps): VisualEd
       const view = viewRef.current;
       if (!view) return false;
       return isInlineTagAllowedAtSelection(view.state, tag);
+    },
+    locateReviewRange(from, to) {
+      const view = viewRef.current;
+      if (!view) return false;
+      const size = view.state.doc.content.size;
+      const safeFrom = Math.max(0, Math.min(from, size));
+      const safeTo = Math.max(safeFrom, Math.min(to, size));
+      const tr = view.state.tr
+        .setSelection(TextSelection.create(view.state.doc, safeFrom, safeTo))
+        .scrollIntoView();
+      view.dispatch(tr);
+      flashReviewRange(view, safeFrom);
+      return true;
+    },
+    locateReviewAnchor(anchor) {
+      const view = viewRef.current;
+      if (!view) return false;
+      const resolved = resolveReviewAnchorInPmDoc(view.state.doc, anchor);
+      if (!resolved.matched || resolved.pmFrom === undefined || resolved.pmTo === undefined) {
+        return false;
+      }
+      const from = resolved.pmFrom;
+      const to = resolved.pmTo;
+      const size = view.state.doc.content.size;
+      const safeFrom = Math.max(0, Math.min(from, size));
+      const safeTo = Math.max(safeFrom, Math.min(to, size));
+      view.dispatch(
+        view.state.tr
+          .setSelection(TextSelection.create(view.state.doc, safeFrom, safeTo))
+          .scrollIntoView(),
+      );
+      const el = domElementAtPos(view, safeFrom);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.classList.add('dita-review-locate-flash');
+        window.setTimeout(() => el.classList.remove('dita-review-locate-flash'), 1200);
+      }
+      return true;
+    },
+    locateReviewPiById(id) {
+      const view = viewRef.current;
+      if (!view) return false;
+      const { insertPairs, commentPairs, deletes } = scanReviewPis(view.state.doc);
+      const idPos =
+        insertPairs.find((pair) => pair.id === id)?.startPos ??
+        commentPairs.find((pair) => pair.id === id)?.startPos ??
+        deletes.find((entry) => entry.id === id)?.pos;
+      if (idPos === undefined) return false;
+      const el = domElementAtPos(view, idPos);
+      if (!el) return false;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.add('dita-review-locate-flash');
+      window.setTimeout(() => el.classList.remove('dita-review-locate-flash'), 1200);
+      return true;
+    },
+    acceptTrackedChangeById(id) {
+      const view = viewRef.current;
+      if (!view) return false;
+      const tr = removeReviewPiById(view.state, id);
+      if (!tr) return false;
+      pinnedPosRef.current = null;
+      view.dispatch(tr);
+      emitSnapshot(view.state);
+      return true;
+    },
+    rejectTrackedChangeById(id) {
+      const view = viewRef.current;
+      if (!view) return false;
+      const isInsert = scanReviewPis(view.state.doc).insertPairs.some((pair) => pair.id === id);
+      const tr = isInsert
+        ? removeInsertPairWithContent(view.state, id)
+        : restoreDeleteContent(view.state, id);
+      if (!tr) return false;
+      pinnedPosRef.current = null;
+      view.dispatch(tr);
+      emitSnapshot(view.state);
+      return true;
+    },
+    acceptAllTrackedChangesInDoc() {
+      const view = viewRef.current;
+      if (!view) return false;
+      const tr = acceptAllReviewChanges(view.state);
+      if (!tr) return false;
+      pinnedPosRef.current = null;
+      view.dispatch(tr);
+      emitSnapshot(view.state);
+      return true;
+    },
+    rejectAllTrackedChangesInDoc() {
+      const view = viewRef.current;
+      if (!view) return false;
+      const tr = rejectAllReviewChanges(view.state);
+      if (!tr) return false;
+      pinnedPosRef.current = null;
+      view.dispatch(tr);
+      emitSnapshot(view.state);
+      return true;
+    },
+    applyReviewSuggestion(anchor, suggestedText) {
+      const view = viewRef.current;
+      if (!view) return false;
+      const state = view.state;
+      const resolved = resolveReviewAnchorInPmDoc(state.doc, anchor);
+      if (!resolved.matched || resolved.pmFrom === undefined || resolved.pmTo === undefined) {
+        return false;
+      }
+      const author = useGitStore.getState().currentUser?.displayName ?? '';
+      const review = useReviewStore.getState();
+      const tracking = review.trackChangesEnabled && review.displayMode === 'all';
+      let tr: Transaction | null;
+      if (tracking) {
+        tr = buildTrackedEdit(state, resolved.pmFrom, resolved.pmTo, suggestedText, { author });
+      } else {
+        try {
+          tr = state.tr.insertText(suggestedText, resolved.pmFrom, resolved.pmTo);
+        } catch {
+          tr = null;
+        }
+      }
+      if (!tr) return false;
+      view.dispatch(tr);
+      view.focus();
+      emitSnapshot(view.state);
+      return true;
+    },
+    insertXmlOxyComment(from, to, comment) {
+      const view = viewRef.current;
+      if (!view) return false;
+      const author = useGitStore.getState().currentUser?.displayName ?? '';
+      const tr = buildOxyCommentTransaction(view.state, from, to, comment, author);
+      if (!tr) return false;
+      view.dispatch(tr);
+      emitSnapshot(view.state);
+      return true;
+    },
+    captureCurrentSelectionAnchor(options) {
+      const view = viewRef.current;
+      if (!view) return null;
+      const { from, to } = view.state.selection;
+      if (to <= from) {
+        if (!options?.fallbackToBlock) return null;
+        return captureBlockAnchorAt(view.state);
+      }
+      const selectedText = view.state.doc.textBetween(from, to, ' ');
+      if (!selectedText.trim()) return null;
+      return {
+        anchor: extractReviewAnchorFromPmSelection(view.state.doc, from, to),
+        selectedText,
+      };
     },
   };
 }

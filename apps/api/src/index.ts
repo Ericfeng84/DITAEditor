@@ -48,6 +48,8 @@ import { registerAssignmentRoutes } from './modules/assignments/routes.js';
 import { registerPublishRoutes } from './modules/publish/routes.js';
 import { PublishProfileService } from './modules/publish/publish-profiles.js';
 import { PublishService } from './modules/publish/publish-service.js';
+import { ReviewService } from './modules/review/review-service.js';
+import { registerReviewRoutes } from './modules/review/routes.js';
 import { defaultWebDistDir, registerWebStaticRoutes } from './modules/static/web-static.js';
 import { registerStrictValidationRoutes } from './modules/validate/routes.js';
 import { IngestService, resolveIngestRootDir } from './modules/ingest/ingest-service.js';
@@ -263,6 +265,9 @@ export function createServer(options: CreateServerOptions = {}) {
   const audit = new VersionAuditService(database.db);
   const locks = new LockService(database.db, git, drafts, audit);
   const publishProfiles = new PublishProfileService(database.db);
+  // Phase 24: SME review threads are SQLite-only discussion metadata. They never create branches,
+  // worktrees, drafts or locks — only the publish pipeline reads them (SME comments).
+  const review = new ReviewService({ db: database.db, identity });
   const publish = new PublishService({
     db: database.db,
     workspace,
@@ -276,6 +281,7 @@ export function createServer(options: CreateServerOptions = {}) {
     git,
     drafts,
     audit,
+    review,
     logger: (message, error) => {
       if (options.logger === false) return;
       app.log.warn({ err: error }, message);
@@ -577,12 +583,22 @@ export function createServer(options: CreateServerOptions = {}) {
       }
     },
     // Phase 13: a draft rename only moves topic assignments once the baseline commits it.
-    onRenameCommitted: (input: {
+    // Phase 24: review threads follow their file too.
+    onRenameCommitted: async (input: {
       manualId: string;
       branch: string;
       fromPath: string;
       toPath: string;
-    }) => assignments.syncRename(input),
+    }) => {
+      try {
+        review.syncRename(input.manualId, input.branch, input.fromPath, input.toPath);
+      } catch (error) {
+        if (options.logger !== false) {
+          app.log.warn({ err: error }, 'review thread rename sync failed');
+        }
+      }
+      return assignments.syncRename(input);
+    },
     // Soft assignment linkage: check-out starts the caller's assignment, check-in may close it.
     onCheckout: async ({
       scope,
@@ -691,6 +707,7 @@ export function createServer(options: CreateServerOptions = {}) {
   translationLinks.attachAutoTrigger(triggerAutoTranslate);
   translationReview.attachAutoTrigger(triggerAutoTranslate);
   registerLockRoutes(app, phase4);
+  registerReviewRoutes(app, { review, identity, context });
   registerGitRoutes(app, { ...phase4, merge, registry });
   registerStrictValidationRoutes(app, {
     workspace,

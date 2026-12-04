@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
 import {
+  acceptAllTrackedChanges,
   checkXmlWellFormed,
   collectTopicElementIds,
+  countPendingTrackedChanges,
   detectTaskContentModel,
   dirnamePosix,
   findDomElementByPath,
@@ -14,6 +16,9 @@ import {
   getPmNodeTagName,
   getRawAttr,
   pmDocToXml,
+  rejectAllTrackedChanges,
+  resolveReviewAnchorInPmDoc,
+  resolveReviewAnchorInXml,
   slimdomToPmDoc,
   type DitaTopicTemplateType,
   type RawAttrs,
@@ -28,6 +33,7 @@ import {
   type CheckinCandidate,
 } from './components/CheckinDialog';
 import { DiffDialog } from './components/DiffDialog';
+import { ReviewSidebarTab, type ReviewLocateTarget } from './components/ReviewSidebarTab';
 import { EditorTabBar } from './components/EditorTabBar';
 import { FileExplorerPanel } from './components/FileExplorerPanel';
 import { GitPanel } from './components/GitPanel';
@@ -136,6 +142,8 @@ import { useAssignmentStore } from './store/assignment-store';
 import { useWorkbenchStore } from './store/workbench-store';
 import { useGitStore } from './store/git-store';
 import { usePublishStore } from './store/publish-store';
+import { useReviewStore } from './store/review-store';
+import type { ReviewThreadView } from './services/review-api.js';
 import { useTranslationStore } from './store/translation-store.js';
 import { navigate, editorPath, translationCenterPath } from './router/app-router.js';
 import {
@@ -2425,6 +2433,299 @@ export function App({
   const showSourcePane = Boolean(activeTab) && (mode === 'source' || mode === 'split');
 
   /* --------------------------------------------------------------------------
+   * Phase 24 review workbench: one sidebar tab drives Track Changes, Oxygen XML
+   * comments and SME threads. Every mutation is a single editor transaction (or a
+   * single buffer replacement) so Cmd/Ctrl+Z always lands on the pre-review state.
+   * -------------------------------------------------------------------------- */
+  const applyAiPatchedXml = useEditorStore((s) => s.applyAiPatchedXml);
+  const reviewThreadsByFile = useReviewStore((s) => s.threadsByFile);
+  const reviewMembers = useMemo(() => identity?.users ?? [], [identity]);
+  const reviewThreadsActive = activeTab ? (reviewThreadsByFile[activeTab.path] ?? []) : [];
+  /** A file checked out by somebody else can only preview a suggestion (same rule as AI apply). */
+  const reviewLockHolderName = useMemo(() => {
+    const path = activeTabPath;
+    if (!path) return null;
+    const lock = locks.find((entry) => entry.filePath === path && entry.userId !== currentUser?.id);
+    return lock?.userName ?? null;
+  }, [activeTabPath, locks, currentUser?.id]);
+
+  // Review tab badge: unaccepted tracked changes + open comments (Oxygen PIs and SME threads).
+  const activeTrackedSummary = useMemo(() => {
+    if (!activeTab?.xml) return null;
+    try {
+      return countPendingTrackedChanges(activeTab.xml);
+    } catch {
+      return null;
+    }
+  }, [activeTab?.xml]);
+  const openSmeThreadsInActive = useMemo(
+    () => reviewThreadsActive.filter((thread) => thread.status === 'open').length,
+    [reviewThreadsActive],
+  );
+  const reviewBadgeCount =
+    (activeTrackedSummary?.total ?? 0) +
+    (activeTrackedSummary?.xmlCommentsOpen ?? 0) +
+    openSmeThreadsInActive;
+
+  const reviewBadges = useMemo(() => {
+    const badges: Record<string, { open: number; mentionedMe: number }> = {};
+    for (const [path, threads] of Object.entries(reviewThreadsByFile)) {
+      let open = 0;
+      let mentionedMe = 0;
+      for (const thread of threads) {
+        if (thread.status !== 'open') continue;
+        open += 1;
+        if (thread.mentionedMe) mentionedMe += 1;
+      }
+      if (open > 0) badges[path] = { open, mentionedMe };
+    }
+    return badges;
+  }, [reviewThreadsByFile]);
+
+  // Check-in carries tracked-change truth per selected draft, so CheckinDialog can warn without
+  // re-parsing anything itself (and so the accept-all decision is explicit, never silent).
+  const checkinReviewByPath = useMemo(() => {
+    const result: Record<string, { pendingChanges: number; openComments: number }> = {};
+    for (const candidate of checkinCandidates) {
+      const bufferXml =
+        openTabs.find((tab) => tab.path === candidate.path)?.xml ??
+        (isActiveMapTab || candidate.path.endsWith('.ditamap')
+          ? mapBuffers[candidate.path]?.xml
+          : undefined);
+      let pendingChanges = 0;
+      if (bufferXml) {
+        try {
+          pendingChanges = countPendingTrackedChanges(bufferXml).total;
+        } catch {
+          pendingChanges = 0;
+        }
+      }
+      const openComments = (reviewThreadsByFile[candidate.path] ?? []).filter(
+        (thread) => thread.status === 'open',
+      ).length;
+      if (pendingChanges > 0 || openComments > 0) {
+        result[candidate.path] = { pendingChanges, openComments };
+      }
+    }
+    return result;
+  }, [checkinCandidates, openTabs, mapBuffers, isActiveMapTab, reviewThreadsByFile]);
+
+  const applyReviewXml = useCallback(
+    (nextXml: string) => {
+      const path = activeTab?.path;
+      if (!path) return;
+      // `applyAiPatchedXml` is the buffer-replacement path (well-formedness check + visual reload);
+      // review XML transforms reuse it so both modes stay in lockstep.
+      applyAiPatchedXml(path, nextXml);
+    },
+    [activeTab?.path, applyAiPatchedXml],
+  );
+
+  const handleReviewLocate = useCallback(
+    (target: ReviewLocateTarget) => {
+      const path = activeTab?.path;
+      if (!path) return;
+      const handle = visualRef.current;
+      // A visual user must never be bounced into XML Source mode: try every visual locator first
+      // (anchor quote → review PI → explicit range → element path) before considering the source.
+      if (showTopicVisual && handle) {
+        if (target.anchor && handle.locateReviewAnchor(target.anchor)) return;
+        if (target.piId && handle.locateReviewPiById(target.piId)) return;
+        if (target.pmFrom !== undefined) {
+          handle.locateReviewRange(target.pmFrom, target.pmTo ?? target.pmFrom);
+          return;
+        }
+        if (target.elementPath && handle.locateByElementPath(target.elementPath)) return;
+      }
+      // Only a source/split user gets a CodeMirror jump.
+      if ((mode === 'source' || mode === 'split') && target.line) {
+        void openFileTab(path, { mode: 'source', jumpLine: target.line });
+      }
+    },
+    [activeTab?.path, showTopicVisual, mode, openFileTab],
+  );
+
+  const handleCommentCurrentBlock = useCallback(() => {
+    const path = activeTab?.path;
+    if (!path) return;
+    const captured = visualRef.current?.captureCurrentSelectionAnchor({ fallbackToBlock: true });
+    if (!captured) {
+      announce(t('review.comment.selectBlockFirst'));
+      return;
+    }
+    useReviewStore.getState().openComposer({
+      filePath: path,
+      anchor: captured.anchor,
+      selectedText: captured.selectedText,
+    });
+    setInspectorTab('review');
+    setInspectorOpen(true);
+  }, [activeTab?.path, announce, t, setInspectorTab, setInspectorOpen]);
+
+  const handleWriteXmlComment = useCallback(
+    (body: string, from: number, to: number) => {
+      const written = visualRef.current?.insertXmlOxyComment(from, to, body) ?? false;
+      if (!written) announce(t('review.comment.xmlWriteFailed', { message: '' }));
+    },
+    [announce, t],
+  );
+
+  const handleAcceptAllTracked = useCallback(() => {
+    if (visualRef.current?.acceptAllTrackedChangesInDoc()) return;
+    if (!activeTab?.xml) return;
+    applyReviewXml(acceptAllTrackedChanges(activeTab.xml).xml);
+  }, [activeTab?.xml, applyReviewXml]);
+
+  const handleRejectAllTracked = useCallback(() => {
+    if (visualRef.current?.rejectAllTrackedChangesInDoc()) return;
+    if (!activeTab?.xml) return;
+    applyReviewXml(rejectAllTrackedChanges(activeTab.xml).xml);
+  }, [activeTab?.xml, applyReviewXml]);
+
+  const [applySuggestionThreadId, setApplySuggestionThreadId] = useState<string | null>(null);
+
+  const handleApplyReviewSuggestion = useCallback(
+    async (thread: ReviewThreadView) => {
+      const path = activeTab?.path;
+      if (!path || !thread.suggestedText) return;
+      if (aiApplyMode === 'preview-only') {
+        announce(t('review.comment.lockedByOther', { name: reviewLockHolderName ?? '' }));
+        return;
+      }
+      setApplySuggestionThreadId(thread.id);
+      try {
+        if (aiApplyMode === 'checkout-and-apply') {
+          const lock = await checkoutFile(path);
+          if (!lock) {
+            announce(t('gitStatus.checkoutFailed', { message: '' }));
+            return;
+          }
+        }
+        if (showTopicVisual && visualRef.current) {
+          const applied = visualRef.current.applyReviewSuggestion(
+            thread.anchor,
+            thread.suggestedText,
+          );
+          if (applied) {
+            // The quoted text is gone now, so the anchor can no longer resolve: offer the
+            // one-click "Mark as resolved" banner instead of auto-closing the thread.
+            useReviewStore.getState().setRecentlyAppliedThreadId(thread.id);
+            return;
+          }
+        }
+        // Source-only mode: resolve the anchor in the ProseMirror projection and persist the
+        // replacement through the same buffer path (single undo step at the store level).
+        const check = checkXmlWellFormed(activeTab.xml, { position: true });
+        if (!check.ok) return;
+        const pmDoc = slimdomToPmDoc(check.parsed);
+        const resolved = resolveReviewAnchorInPmDoc(pmDoc, thread.anchor);
+        if (!resolved.matched || resolved.pmFrom === undefined || resolved.pmTo === undefined) {
+          announce(t('review.source.locateFailed'));
+          return;
+        }
+        const state = EditorState.create({ doc: pmDoc });
+        const tr = state.tr.insertText(thread.suggestedText, resolved.pmFrom, resolved.pmTo);
+        applyReviewXml(pmDocToXml(tr.doc));
+        useReviewStore.getState().setRecentlyAppliedThreadId(thread.id);
+      } catch (cause) {
+        announce(
+          t('review.comment.applyFailed', {
+            message: cause instanceof Error ? cause.message : String(cause),
+          }),
+        );
+      } finally {
+        setApplySuggestionThreadId(null);
+      }
+    },
+    [
+      activeTab,
+      aiApplyMode,
+      announce,
+      applyReviewXml,
+      checkoutFile,
+      reviewLockHolderName,
+      showTopicVisual,
+      t,
+    ],
+  );
+
+  const handleReviewAiRewrite = useCallback(
+    (thread: ReviewThreadView) => {
+      if (!activeTab) return;
+      let target: AiTargetSpec = { mode: 'full-document' };
+      // Rewrite *the commented element*, not whatever the caret happens to be on: the thread
+      // anchor is resolved against the live document (visual PM doc when possible).
+      try {
+        const check = checkXmlWellFormed(activeTab.xml, { position: true });
+        const resolved = check.ok
+          ? resolveReviewAnchorInPmDoc(slimdomToPmDoc(check.parsed), thread.anchor)
+          : resolveReviewAnchorInXml(activeTab.xml, thread.anchor);
+        if (resolved.matched) {
+          const elementPath = resolved.elementPath ?? [];
+          if (elementPath.length > 0) {
+            target = {
+              mode: 'element',
+              elementPath,
+              ...(thread.anchor.textQuote ? { selectedText: thread.anchor.textQuote } : {}),
+            };
+          }
+        }
+      } catch {
+        target = { mode: 'full-document' };
+      }
+      if (target.mode === 'full-document') {
+        try {
+          target = computeAiTarget();
+        } catch {
+          target = { mode: 'full-document' };
+        }
+      }
+      openAiPanel({
+        taskType: 'authoring',
+        target,
+        instruction: t('review.comment.aiInstruction', { body: thread.body }),
+        reviewThread: {
+          threadId: thread.id,
+          author: thread.author?.displayName ?? '',
+          body: thread.body,
+          suggestedText: thread.suggestedText,
+          textQuote: thread.anchor.textQuote,
+          replies: thread.replies.map((reply) => ({
+            author: reply.author?.displayName ?? '',
+            body: reply.body,
+          })),
+          resolved: thread.status === 'resolved',
+        },
+        autoSend: true,
+      });
+    },
+    [activeTab, computeAiTarget, openAiPanel, t],
+  );
+
+  /**
+   * The review store caches threads per file and the server stamps `mentionedMe` for the
+   * *requesting* identity, so switching user / manual / branch must drop every cached thread
+   * before reloading. Otherwise `@我` keeps the previous user's (stale) flags.
+   */
+  const reviewScopeKey = `${currentUser?.id ?? ''}::${manualId ?? ''}::${branch ?? ''}`;
+  const reviewScopeRef = useRef<string | null>(null);
+  useEffect(() => {
+    const store = useReviewStore.getState();
+    const firstLoad = reviewScopeRef.current === null;
+    const changed = reviewScopeRef.current !== reviewScopeKey;
+    reviewScopeRef.current = reviewScopeKey;
+    if (changed && !firstLoad) store.resetScope();
+    void store.loadSummary();
+    const path = activeTab?.path;
+    if (changed && path && activeTab?.kind === 'topic') {
+      void store.loadThreads(path, { force: true });
+    }
+    // `activeTab.path` is intentionally read but not depended on: a tab switch is handled by the
+    // store's own file loads, this effect is about identity / branch / manual scope changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reviewScopeKey]);
+
+  /* --------------------------------------------------------------------------
    * Document outline (topic tabs only): a ProseMirror-derived tree in Visual /
    * Split mode and a memoized XML parse in Source-only mode. Nothing here runs
    * while the panel is closed, so the workbench keeps its previous behaviour.
@@ -2895,6 +3196,7 @@ export function App({
                       canWriteWorkspace ? (path) => openFileSafeRename(path) : undefined
                     }
                     assignmentBadges={assignmentBadges}
+                    reviewBadges={reviewBadges}
                     {...(workspaceMode === 'api'
                       ? { locks, currentUserId: currentUser?.id ?? null }
                       : {})}
@@ -3191,6 +3493,11 @@ export function App({
                                             onMakeBlockReusable={handleMakeBlockReusable}
                                             onExtractBlockToReuse={handleExtractBlockToReuse}
                                             onAnnounce={announce}
+                                            filePath={activeTab.path}
+                                            onOpenReviewTab={() => {
+                                              setInspectorTab('review');
+                                              setInspectorOpen(true);
+                                            }}
                                             resolveImageSrc={resolveImageSrcForActiveTab}
                                             onEditImage={handleEditImage}
                                             semanticOverlay={documentOverlays[activeTab.path] ?? null}
@@ -3475,6 +3782,34 @@ export function App({
                                 />
                               ) : null
                             }
+                            reviewBadgeCount={reviewBadgeCount}
+                            review={
+                              activeTab ? (
+                                <ReviewSidebarTab
+                                  filePath={activeTab.path}
+                                  xml={activeTab.xml}
+                                  canManageReview={canWriteWorkspace}
+                                  canEdit={canEdit}
+                                  readOnly={!canEdit}
+                                  isAdmin={currentUser?.role === 'admin'}
+                                  needsCheckoutToApply={aiApplyMode === 'checkout-and-apply'}
+                                  members={reviewMembers}
+                                  currentUserId={currentUser?.id ?? null}
+                                  applyLockedByName={reviewLockHolderName}
+                                  applySuggestionBusyThreadId={applySuggestionThreadId}
+                                  onLocate={handleReviewLocate}
+                                  onApplyXml={applyReviewXml}
+                                  onApplySuggestion={(thread) => void handleApplyReviewSuggestion(thread)}
+                                  onAiRewrite={handleReviewAiRewrite}
+                                  onCommentCurrentBlock={handleCommentCurrentBlock}
+                                  onAcceptAll={handleAcceptAllTracked}
+                                  onRejectAll={handleRejectAllTracked}
+                                  onWriteXmlComment={handleWriteXmlComment}
+                                />
+                              ) : (
+                                <p className="p-4 text-xs text-slate-500">{t('review.comment.empty')}</p>
+                              )
+                            }
                           />
                         )}
                       </div>
@@ -3662,6 +3997,7 @@ export function App({
         open={checkinOpen}
         candidates={checkinCandidates}
         issuesByPath={checkinIssuesByPath}
+        reviewByPath={checkinReviewByPath}
         onClose={() => setCheckinOpen(false)}
         onStrictValidate={handleCheckinStrictValidate}
         assignedPaths={assignedPaths}
@@ -3683,6 +4019,16 @@ export function App({
         onConfirm={async (paths, message, options) => {
           const result = await checkinFiles(paths, message, options);
           if (result) await loadGitHistory(activeTabPath);
+          if (result && options?.acceptTrackedChanges) {
+            // The committed baseline now carries the accepted text, so every open tab for those
+            // paths drops its stale tracked-change overlay and re-reads the new bytes.
+            const openPaths = paths.filter((path) =>
+              useEditorStore.getState().openTabs.some((tab) => tab.path === path),
+            );
+            if (openPaths.length > 0) {
+              await useEditorStore.getState().reloadFilesFromDisk(openPaths);
+            }
+          }
           return result !== null;
         }}
       />

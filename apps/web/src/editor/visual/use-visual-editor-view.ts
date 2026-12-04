@@ -1,5 +1,10 @@
 import { useEffect, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import { EditorState, TextSelection } from 'prosemirror-state';
+import {
+  EditorState,
+  Selection as PmSelection,
+  TextSelection,
+  type Transaction,
+} from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import type { Node as PMNode } from 'prosemirror-model';
 import { dropCursor } from 'prosemirror-dropcursor';
@@ -23,14 +28,168 @@ import { createDitaDecorationsPlugin, type BlockGapOpenMenuPayload } from './dec
 import { createDitaStructurePlugin } from './structure-decorations';
 import { createPrologCollapsePlugin } from './prolog-collapse.js';
 import { createVisualFindPlugin, openVisualFind } from './find-plugin.js';
+import {
+  createReviewPlugin,
+  refreshReviewDecorations,
+  type ReviewRangeClickInfo,
+} from './track-changes-plugin.js';
+
+type DomPoint = { node: Node; offset: number };
+
+/** Resolve a document position to a DOM point, tolerating stale positions during teardown. */
+function domPointOf(view: EditorView, pos: number): DomPoint | null {
+  try {
+    const resolved = view.domAtPos(pos);
+    return { node: resolved.node, offset: resolved.offset };
+  } catch {
+    return null;
+  }
+}
+
+/** `true` when two DOM points resolve to the same boundary (element vs. text-node offsets). */
+function sameDomBoundary(a: DomPoint, b: DomPoint): boolean {
+  if (a.node === b.node && a.offset === b.offset) return true;
+  try {
+    const rangeA = document.createRange();
+    rangeA.setStart(a.node, a.offset);
+    rangeA.collapse(true);
+    const rangeB = document.createRange();
+    rangeB.setStart(b.node, b.offset);
+    rangeB.collapse(true);
+    return rangeA.compareBoundaryPoints(Range.START_TO_START, rangeB) === 0;
+  } catch {
+    return false;
+  }
+}
+
+function nativeSelectionMatches(native: Selection, anchor: DomPoint, head: DomPoint): boolean {
+  if (native.rangeCount === 0) return false;
+  // Compare the native *anchor/focus* pair, not the normalized start/end range: a
+  // right-to-left drag has focus before anchor, and comparing start/end would never match and
+  // re-write the selection on every transaction.
+  return (
+    sameDomBoundary({ node: native.anchorNode ?? document.body, offset: native.anchorOffset }, anchor) &&
+    sameDomBoundary({ node: native.focusNode ?? document.body, offset: native.focusOffset }, head)
+  );
+}
+
+/**
+ * Mirror a read-only ProseMirror selection into the browser's native `Selection`.
+ *
+ * `prosemirror-view` prevents the default `mousedown` behavior and sets the selection
+ * programmatically. In a non-editable view it then refuses to call `selectionToDOM()` (no native
+ * selection existed before the prevented event), so `window.getSelection()` stays empty: the
+ * floating comment bubble appears but the user sees no highlight and cannot copy. Writing the
+ * selection back through `domAtPos` restores the native highlight, the copy shortcut and the
+ * browser's own selection painting.
+ */
+function syncReadonlyNativeSelection(view: EditorView, tr: Transaction): void {
+  if (view.editable || !tr.selectionSet) return;
+  const { selection } = view.state;
+  // Only text selections are mirrored; node selections (images) have their own affordance.
+  if (!(selection instanceof TextSelection)) return;
+
+  // Never steal the selection from the review composer / any input outside the canvas.
+  const active = document.activeElement;
+  const canvasOwnsFocus =
+    !active ||
+    active === document.body ||
+    active === document.documentElement ||
+    view.dom.contains(active);
+  const pointerDriven = Boolean(tr.getMeta('pointer'));
+  if (!canvasOwnsFocus && !pointerDriven) return;
+  if (selection.empty && !pointerDriven) return;
+
+  const anchor = domPointOf(view, selection.anchor);
+  const head = domPointOf(view, selection.head);
+  if (!anchor || !head) return;
+  // `domAtPos` may resolve a boundary position onto the editable root itself (it does at the
+  // very start/end of the document). Selecting from/to the root container would paint the whole
+  // article, so such a resolution is skipped entirely.
+  if (anchor.node === view.dom || head.node === view.dom) return;
+  if (!view.dom.contains(anchor.node) || !view.dom.contains(head.node)) return;
+
+  const native = window.getSelection();
+  if (!native) return;
+  if (nativeSelectionMatches(native, anchor, head)) return;
+
+  if (selection.empty) {
+    try {
+      native.collapse(anchor.node, anchor.offset);
+    } catch {
+      // Detached node view: leave the browser selection alone.
+    }
+    return;
+  }
+
+  try {
+    native.setBaseAndExtent(anchor.node, anchor.offset, head.node, head.offset);
+  } catch {
+    // Older engines without `setBaseAndExtent`: a plain Range still paints the highlight.
+    try {
+      const range = document.createRange();
+      range.setStart(anchor.node, anchor.offset);
+      range.setEnd(head.node, head.offset);
+      native.removeAllRanges();
+      native.addRange(range);
+    } catch {
+      // Selection not addressable (detached node view): leave the browser selection alone.
+    }
+  }
+}
 import { createDitaNodeViews, type SemanticViewRegistry } from './node-views';
 import { hydrateEmptyContainerAtPos, insertReuseElementAtPos } from './commands';
 import { cdataSafeTextInputTransaction } from './cdata-input-guard.js';
 import { hasConrefDragPayload, readConrefDragPayload } from './conref-drag.js';
 import { getCurrentLocale, translate } from '../../i18n/index.js';
+import { useReviewStore } from '../../store/review-store.js';
+import { useGitStore } from '../../store/git-store.js';
 import type { InlineBubbleInfo } from './inline-selection';
 import type { BlockHandleTarget } from './block-transforms';
 import type { InsertContextGroup } from './selection-info';
+
+/**
+ * Interactive controls living inside the canvas that own their own native mouse behaviour.
+ * A read-only drag that starts on one of them must not have its anchor rewritten.
+ */
+const READONLY_DRAG_EXCLUSIONS = 'button, input, select, textarea, [contenteditable="true"]';
+
+/**
+ * Re-start a read-only drag at the mousedown point (QA defect D2).
+ *
+ * `prosemirror-view`'s `MouseDown` asks `isInSelection()` whether the press could be a drag of the
+ * *existing* selection. When the answer is yes it neither anchors a fresh selection
+ * (`select(this.startPos, true)`) nor calls `event.preventDefault()`. In an editable view the
+ * browser's own caret handling papers over that; in a read-only view nothing does, so the stale
+ * anchor survives: dragging another phrase over-extends to the whole textblock, and re-dragging the
+ * same phrase collapses to a caret (`window.getSelection()` ends up empty).
+ *
+ * Collapsing the ProseMirror selection onto the press point *before* the built-in handler runs makes
+ * `isInSelection()` return `false` (it bails out on `selection.empty`), so ProseMirror anchors and
+ * extends the drag exactly like a first drag. `syncReadonlyNativeSelection` then collapses the stale
+ * native highlight on the same transaction, and `event.shiftKey` presses (extend-selection) keep
+ * their existing anchor untouched because they never re-anchor in the first place.
+ */
+function resetReadonlyDragAnchor(view: EditorView, event: MouseEvent): void {
+  if (view.editable || event.button !== 0 || event.shiftKey) return;
+  if (view.state.selection.empty) return;
+  const target = event.target;
+  if (target instanceof Element && target.closest(READONLY_DRAG_EXCLUSIONS)) return;
+  const coords = view.posAtCoords({ left: event.clientX, top: event.clientY });
+  if (!coords) return;
+  const { doc } = view.state;
+  let selection: PmSelection;
+  try {
+    const $pos = doc.resolve(coords.pos);
+    selection = $pos.parent.inlineContent
+      ? TextSelection.create(doc, coords.pos)
+      : PmSelection.near($pos);
+  } catch {
+    // A click on the canvas padding / a detached position: leave the pressed event to ProseMirror.
+    return;
+  }
+  view.dispatch(view.state.tr.setSelection(selection).setMeta('pointer', true));
+}
 
 export interface VisualEditorViewDeps {
   xml: string;
@@ -62,6 +221,10 @@ export interface VisualEditorViewDeps {
     active: boolean;
   } | null>;
   blockDragGapRef: RefObject<number | null>;
+  /** Phase 24: path of the topic currently rendered, keyed into `reviewStore.threadsByFile`. */
+  filePathRef: RefObject<string | null>;
+  /** Phase 24: opens the inline accept/reject popover for a clicked tracked change. */
+  onReviewRangeClickRef: RefObject<((info: ReviewRangeClickInfo) => void) | undefined>;
   setInsertMenuOpen: Dispatch<SetStateAction<boolean>>;
   setGapInsertContext: Dispatch<
     SetStateAction<{ insertPos: number; groups: InsertContextGroup[] } | null>
@@ -122,6 +285,8 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
     semanticRegistryRef,
     blockDragRef,
     blockDragGapRef,
+    filePathRef,
+    onReviewRangeClickRef,
     setInsertMenuOpen,
     setGapInsertContext,
     setInsertMenuInlineOnly,
@@ -211,6 +376,35 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
           // In-document find & replace. Mounted before the keymap so `Mod-f` / `Mod-h` can
           // dispatch into its state, and kept mounted in read-only mode (finding stays usable).
           createVisualFindPlugin(),
+          // Phase 24: Oxygen PI highlighting + SME anchors + tracked-edit interception. Mounted
+          // BEFORE the keymaps: `baseKeymap`'s `deleteSelection` would otherwise delete a text
+          // selection untracked (Track Changes must see Backspace/Delete first). Always mounted:
+          // decorations stay useful in read-only mode, edits are gated internally.
+          createReviewPlugin({
+            getAuthor: () => useGitStore.getState().currentUser?.displayName ?? '',
+            getTrackChangesEnabled: () => useReviewStore.getState().trackChangesEnabled,
+            getDisplayMode: () => useReviewStore.getState().displayMode,
+            isReadOnly: () => readOnlyRef.current,
+            getThreads: () => {
+              const filePath = filePathRef.current;
+              if (!filePath) return [];
+              return useReviewStore.getState().threadsByFile[filePath] ?? [];
+            },
+            getActiveItemId: () => useReviewStore.getState().activeItemId,
+            getComposerAnchor: () => {
+              const pending = useReviewStore.getState().pendingComposer;
+              const filePath = filePathRef.current;
+              if (!pending || !filePath || pending.filePath !== filePath) return null;
+              return { pmFrom: pending.pmFrom, pmTo: pending.pmTo };
+            },
+            onStructuralBypass: () =>
+              useReviewStore
+                .getState()
+                .showStructuralNotice(
+                  translate(getCurrentLocale(), 'review.trackChanges.structuralBypassNotice'),
+                ),
+            onReviewRangeClick: (info) => onReviewRangeClickRef.current?.(info),
+          }),
           ...buildDitaKeymapPlugins({
             onOpenInsertMenu: () => {
               slashPosRef.current = null;
@@ -268,7 +462,8 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
           class: 'dita-prosemirror-doc',
           spellcheck: 'false',
         },
-        editable: () => !readOnlyRef.current,
+        editable: () =>
+          !readOnlyRef.current && useReviewStore.getState().displayMode === 'all',
         handleTextInput(editorView, from, to, text) {
           // Read-only documents never open the `/` insert menu (the view is not editable, but the
           // handler is kept honest for IME / programmatic input paths).
@@ -279,6 +474,14 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
           if (cdataTr) {
             editorView.dispatch(cdataTr);
             return true;
+          }
+          // Track Changes owns plain-text input while it is active (the review plugin wraps every
+          // keystroke in an `oxy_insert` pair); the `/` menu would otherwise bypass that wrapping.
+          if (
+            useReviewStore.getState().trackChangesEnabled &&
+            useReviewStore.getState().displayMode === 'all'
+          ) {
+            return false;
           }
           const $pos = editorView.state.doc.resolve(from);
           // Bare text directly inside an `<image>` is illegal DITA: consume the input. (Inside
@@ -340,6 +543,12 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
         // Reuse-panel drag: mark the editor as an accepting drop target so the browser shows a
         // copy cursor. `handleDrop` then inserts the element instead of the payload's XML text.
         handleDOMEvents: {
+          mousedown(editorView, event) {
+            // Read-only canvases hold a ProseMirror selection that the browser will not repair on
+            // its own; give every fresh press a fresh anchor (see `resetReadonlyDragAnchor`).
+            resetReadonlyDragAnchor(editorView, event);
+            return false;
+          },
           dragover(_editorView, event) {
             if (readOnlyRef.current) return false;
             if (!hasConrefDragPayload(event.dataTransfer)) return false;
@@ -356,10 +565,20 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
           return true;
         },
         dispatchTransaction(tr) {
-          // Readers and non-owners must never mutate XML, even via keyboard shortcuts.
-          if (readOnlyRef.current && tr.docChanged) return;
+          // Readers, non-owners and the read-only `final` / `original` previews must never mutate
+          // XML, even via keyboard shortcuts (hidden PIs would be corrupted otherwise).
+          if (
+            (readOnlyRef.current || useReviewStore.getState().displayMode !== 'all') &&
+            tr.docChanged
+          ) {
+            return;
+          }
           const nextState = view.state.apply(tr);
           view.updateState(nextState);
+
+          // Bug 1 (Phase 24): a read-only canvas must still paint the native highlight / allow
+          // `Cmd/Ctrl+C`; ProseMirror only writes the DOM selection for editable views.
+          syncReadonlyNativeSelection(view, tr);
 
           if (tr.selectionSet && !tr.getMeta('keepPinnedCrumb')) {
             pinnedPosRef.current = null;
@@ -384,6 +603,14 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
       syncInlineBubble(view);
       syncBlockHandle(view);
       syncFind(view);
+
+      // Review state (display mode, resolved threads, active item) lives outside ProseMirror, so
+      // push a decoration-only refresh when it changes instead of rebuilding the whole view.
+      const unsubscribeReview = useReviewStore.subscribe(() => {
+        const current = viewRef.current;
+        if (!current) return;
+        current.dispatch(refreshReviewDecorations(current.state));
+      });
 
       // Keep the bubble and gutter handle glued to the content while scrolling / resizing
       const handleViewportChange = () => {
@@ -435,6 +662,7 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
         container.removeEventListener('dragover', onContainerDragOver);
         container.removeEventListener('drop', onContainerDrop);
         document.removeEventListener('keydown', onFindShortcut, true);
+        unsubscribeReview();
         window.removeEventListener('scroll', handleViewportChange, true);
         window.removeEventListener('resize', handleViewportChange);
         view.destroy();

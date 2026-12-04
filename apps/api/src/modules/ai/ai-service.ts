@@ -396,6 +396,7 @@ export class AiService {
         ditavalPath: request.ditavalPath ?? null,
         extraction,
         diagnostics: request.context?.diagnostics,
+        reviewThread: request.context?.reviewThread,
         history: request.history,
         context: projectContext,
         includeProjectContext: request.includeProjectContext,

@@ -59,6 +59,29 @@ export const aiHistoryTurnSchema = z.object({
 });
 export type AiHistoryTurn = z.infer<typeof aiHistoryTurnSchema>;
 
+/**
+ * Phase 24: compact SME review thread attached to an AI request. Mirrors `@dita/core`'s
+ * `AiReviewThreadContext`; `projectPath` must point at the topic the thread is anchored to.
+ */
+export const aiReviewThreadSchema = z.object({
+  threadId: z.string().trim().min(1).max(200),
+  author: z.string().trim().max(200),
+  body: z.string().max(8000),
+  suggestedText: z.string().max(20_000).nullable().optional(),
+  textQuote: z.string().max(2000),
+  replies: z
+    .array(
+      z.object({
+        author: z.string().trim().max(200),
+        body: z.string().max(8000),
+      }),
+    )
+    .max(50)
+    .default([]),
+  resolved: z.boolean().optional(),
+});
+export type AiReviewThreadInput = z.infer<typeof aiReviewThreadSchema>;
+
 export const aiStreamRequestSchema = z.object({
   projectPath: z.string().trim().min(1).max(1000),
   xml: z.string().max(500_000).optional(),
@@ -73,6 +96,8 @@ export const aiStreamRequestSchema = z.object({
   context: z
     .object({
       diagnostics: z.array(aiDiagnosticSchema).max(50).optional(),
+      /** Phase 24: open SME review thread the assistant should address. */
+      reviewThread: aiReviewThreadSchema.optional(),
     })
     .optional(),
   history: z.array(aiHistoryTurnSchema).max(8).default([]),
