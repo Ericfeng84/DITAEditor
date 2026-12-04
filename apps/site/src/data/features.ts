@@ -9,6 +9,7 @@ export type FeatureIcon =
   | 'map'
   | 'search'
   | 'git'
+  | 'review'
   | 'publish'
   | 'ai'
   | 'translation'
@@ -24,7 +25,7 @@ export interface Capability {
   docs: DocSlug;
 }
 
-/** Eleven capabilities, each anchored in shipped code and covered by the automated suite. */
+/** Twelve capabilities, each anchored in shipped code and covered by the automated suite. */
 export const CAPABILITIES: readonly Capability[] = [
   {
     id: 'hub',
@@ -226,8 +227,40 @@ export const CAPABILITIES: readonly Capability[] = [
     docs: 'features',
   },
   {
-    id: 'publish',
+    id: 'review',
     index: '08',
+    title: {
+      zh: '审阅改稿：批注与修订都留在原文',
+      en: 'Review in place: comments and edits stay with the text',
+    },
+    summary: {
+      zh: '研发和产品不用检出文件，就能在只读稿件上留批注、@同事并给出建议替换文本；作者逐条接受或拒绝修订、一键应用建议，签入时统一收口。修订用 Oxygen 兼容的 XML 处理指令记录，别的 DITA 工具照样能打开。',
+      en: 'SMEs can comment on a read-only topic without checking it out, mention colleagues and propose replacement text; the author accepts or rejects each tracked change, applies suggestions in one click and closes the loop at check-in. Revisions are stored as Oxygen-compatible XML processing instructions, so any DITA tool still opens the file.',
+    },
+    bullets: {
+      zh: [
+        '只读稿件也能选区批注，免检出、不产生锁或 Git 改动',
+        '修订追踪逐条接受 / 拒绝，「全部修订 / 最终稿 / 原稿」三态对照',
+        '签入前汇总未决修订与未解决批注；发布可选洁净版或审阅高亮版',
+      ],
+      en: [
+        'Comment on a read-only topic with no checkout, no lock and no Git change',
+        'Accept or reject tracked changes one by one, with all / final / original previews',
+        'Check-in collects open edits and comments; publish a clean or review-highlighted copy',
+      ],
+    },
+    screenshot: {
+      src: { zh: '/images/review-track-changes.webp', en: '/images/en/review-track-changes.webp' },
+      alt: {
+        zh: 'DITAEditor 审阅面板：SME 批注、建议替换与修订追踪',
+        en: 'DITAEditor review panel with SME comments, suggested replacements and tracked changes',
+      },
+    },
+    docs: 'features',
+  },
+  {
+    id: 'publish',
+    index: '09',
     title: { zh: '一键发布网页与中文 PDF', en: 'Publish HTML and Chinese PDF in one click' },
     summary: {
       zh: '基于官方 DITA 工具链产出网页与 PDF，内置严格校验；四套成品主题，可换 logo 与品牌色，发布完就是能交付的成品。中文 PDF 所需字体已打包，不用另配 Java。',
@@ -253,7 +286,7 @@ export const CAPABILITIES: readonly Capability[] = [
   },
   {
     id: 'ai',
-    index: '09',
+    index: '10',
     title: { zh: 'AI 改写，改动你说了算', en: 'AI edits, you decide' },
     summary: {
       zh: '让 AI 起草或改写一段内容，它只会给出候选片段；写入前你会看到改了什么、影响哪几行，确认后才落到文档，一次撤销即可全部回退。密钥只保存在服务端。',
@@ -279,7 +312,7 @@ export const CAPABILITIES: readonly Capability[] = [
   },
   {
     id: 'translation',
-    index: '10',
+    index: '11',
     title: { zh: '成对翻译：每种语言都是真手册', en: 'Paired translation: every language is a real manual' },
     summary: {
       zh: '给手册加一种目标语言，系统会成对建好（或绑定）目标手册与 Git 仓库。扫描源文变更后只重译改动过的段落，其余译文原样复用；结果先进入双语审校，逐段对照、术语与行内标签实时检查，确认签入后才推进目标基线。',
@@ -308,7 +341,7 @@ export const CAPABILITIES: readonly Capability[] = [
   },
   {
     id: 'i18n',
-    index: '11',
+    index: '12',
     title: { zh: '中英文界面一键切换', en: 'Switch the whole UI between Chinese and English' },
     summary: {
       zh: '界面、对话框、提示与文档站都提供中英两套，切换即时生效并记住偏好；日期、时长与 PDF 字体也随语言调整。',

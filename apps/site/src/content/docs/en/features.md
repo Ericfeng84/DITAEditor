@@ -1,10 +1,10 @@
 ---
 title: Feature tour
-description: Manual workbench and task assignment, dual-mode editing, document outline and reordering, workspace search and safe refactoring, lossless round-trip, CALS tables, keyspaces and conref, DITAVAL projection, map trees, check-out locks, paired translation and bilingual review, DITA-OT publishing, and AI review.
-updated: '2026-12-03'
+description: Manual workbench and task assignment, dual-mode editing, document outline and reordering, workspace search and safe refactoring, lossless round-trip, CALS tables, keyspaces and conref, DITAVAL projection, map trees, comments and tracked changes, check-out locks, paired translation and bilingual review, DITA-OT publishing, and AI review.
+updated: '2026-12-04'
 ---
 
-DITAEditor's features follow one chain: **distribute → edit → semantics → organization → collaboration → translation → publish → AI assistance**. Every link operates on the same standard DITA XML, and both the UI and the docs ship in Chinese and English.
+DITAEditor's features follow one chain: **distribute → edit → semantics → organization → collaboration → review → translation → publish → AI assistance**. Every link operates on the same standard DITA XML, and both the UI and the docs ship in Chinese and English.
 
 ## Manual workbench and topic assignment
 
@@ -96,6 +96,17 @@ Shortcuts: `Cmd/Ctrl+Shift+F` focuses search; `Cmd/Ctrl+Shift+H` focuses replace
 - **Merges and rollbacks**: `git merge-tree` preflights, isolated merge commits, per-file conflict resolution in MergeView, tags, single-file restore (draft or commit mode) and commit revert, with protected branches refusing deletion.
 - **Version audit**: `version_audit_logs` records check-out, handoff, cancel, force-unlock, check-in, branch and tag operations, merges, reverts and publishes — SQLite only, never XML or Git metadata.
 - **Admin force-unlock** backs up the draft and current content as patches before releasing the lock.
+
+## Comments, tracked changes and SME review
+
+Review no longer requires an exported Word file: SMEs comment on the read-only topic and the author resolves tracked edits on the same XML, then both land together at check-in.
+
+- **Lock-free SME comments**: a `viewer` can select text, write a comment, `@`-mention a colleague and attach a suggested replacement without checking the file out. Threads live in SQLite only — no lock, no draft, no change to the shared worktree.
+- **Review sidebar**: the topic inspector gains a Review tab that unifies pending tracked changes, Oxygen XML comments and SME threads, with all / changes / comments / @me / resolved filters. File-tree and tab badges follow the count.
+- **Tracked changes**: typing, deleting and replacing text or inline elements records standard Oxygen-compatible processing instructions (`<?oxy_insert_start?>` / `<?oxy_insert_end?>` / `<?oxy_delete?>`). Each change is accepted or rejected individually, and all / final / original previews are read-only.
+- **Oxygen compatibility**: `<?oxy_comment_start?>` comments and block-level revisions written by external Oxygen show up in the editor and survive visual ↔ source round-trips byte for byte; any DITA tool can still open the file.
+- **Check-in and publish**: check-in summarises pending changes and open comments with a one-click "accept all tracked changes"; publishing defaults to rejecting pending edits (`clean-reject`), and can also accept them (`clean-accept`) or produce a review-highlighted HTML5 / PDF copy.
+- **AI on a thread**: request an AI rewrite for a specific review thread; the proposal still goes through diff confirmation, and applying it prompts you to mark the thread resolved instead of closing it silently.
 
 ## Paired translation and bilingual review
 

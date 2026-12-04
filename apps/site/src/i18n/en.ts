@@ -43,7 +43,7 @@ export const en: typeof zh = {
     stats: [
       { value: '100%', label: 'Formatting survives every edit' },
       { value: '0', label: 'Clients to install' },
-      { value: '1455', label: 'Automated tests' },
+      { value: '2232', label: 'Automated tests' },
       { value: '2', label: 'Bilingual UI' },
     ],
     showcaseLabel: 'The real workbench',
@@ -60,6 +60,12 @@ export const en: typeof zh = {
         label: 'Three-pane workbench',
         caption: 'Find a chapter on the left, write in the middle, inspect details on the right.',
         alt: 'DITAEditor three-pane workbench screenshot',
+      },
+      {
+        id: 'review',
+        label: 'Review & track changes',
+        caption: 'SME comments and tracked edits arrive as reviewable cards; accept, reject or apply a suggestion, then check the clean text in.',
+        alt: 'DITAEditor review panel with SME comments, suggested replacements and tracked changes',
       },
       {
         id: 'dual',
@@ -164,9 +170,9 @@ export const en: typeof zh = {
   },
   features: {
     eyebrow: '03 — Capabilities',
-    title: 'Eleven capabilities, one real pipeline',
+    title: 'Twelve capabilities, one real pipeline',
     description:
-      'Start from a day in the life of a manual: hand out tasks, write, restructure, search the whole manual and refactor safely, reuse, collaborate on versions, translate into target languages, ship — then add AI and a bilingual UI. All of it happens on the same document.',
+      'Start from a day in the life of a manual: hand out tasks, write, restructure, search the whole manual and refactor safely, reuse, review with tracked changes, collaborate on versions, translate into target languages, ship — then add AI and a bilingual UI. All of it happens on the same document.',
     readDocs: 'Read the feature tour',
     screenshotLabel: 'Real interface',
   },

@@ -3,6 +3,30 @@
 DITAEditor 的重要变更记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.16.0] — 2026-12-04
+
+**批注、修订追踪与 SME 审阅闭环（Phase 24）**。研发 / 产品无需检出文件即可在只读 Topic 上批注、`@` 同事并附带建议替换文本；作者在同一份 XML 上开启修订追踪、逐条接受或拒绝、一键应用建议，签入与发布时统一收口。修订以 Oxygen 兼容的 `<?oxy_*?>` 处理指令写回标准 DITA，SME 线程只落 SQLite，共享工作区始终保持干净。官网、README 与功能导览同步新增审阅场景截图与说明。
+
+### Added
+
+- **同构审阅内核（`packages/dita-core/src/review/`）**：Oxygen XML PI 编解码与 accept / reject / comment 操作；统一 `elementId + structuralPath + textQuote` 三信号锚定引擎（前后文括号、裸文本混合容器与漂移降级）；DTD 安全的发布预处理器，支持 `clean-reject` / `clean-accept` / `review-highlight`。
+- **免锁 SME 批注 API（`apps/api/src/modules/review/`）**：SQLite `review_threads` / `review_replies` 表与 `/api/review/*` 路由，支持全角色 CRUD、`@提及`、建议替换文本、摘要徽标、文件重命名迁移与手册清除钩子；`viewer` 仍不可持有写锁或修改他人草稿。
+- **修订追踪与审阅工作台（`apps/web`）**：Track Changes ProseMirror 插件与 `XmlPiNodeView`（全部 / 最终稿 / 原稿三态、连续删除合并、只读选区批注气泡）；`TopicInspector` 第 4 个「审阅」Tab 统一修订、XML 批注与 SME 线程，支持 `@我` 过滤、一键应用建议、检出后应用与 AI 定向改写。
+- **签入与发布联动**：`POST /api/locks/checkin` 新增 `acceptTrackedChanges`；`CheckinDialog` 汇总未决修订与未解决批注；`PublishDialog` 新增 `reviewMode`，HTML5 与 PDF 均输出审阅高亮样式，并可注入当前分支未解决的 SME 批注。
+- **自动化与文档**：新增 Web 全栈 E2E 13 例与真实 DITA-OT 4.2.1 发布高亮 E2E 6 例；归档 Phase 24 方案并更新活文档。
+- **官网与 README 审阅截图**：新增中英文 `review-track-changes` 真实界面截图、第十二张能力卡与「审阅与修订」首页实景 Tab，并在 `features.md` 中补充完整审阅章节。
+
+### Changed
+
+- **本地草稿与锁边界**：SME 批注不产生 `file_locks`、`working_drafts` 或 Git 改动；作者侧修订、建议应用与签入仍严格遵循 Phase 13 干净基线与个人草稿叠加层。
+- **发布预处理**：正式发布默认拒绝未决修订（`clean-reject`），也可选择 `clean-accept` 或 `review-highlight`；`vanilla` 主题在 `clean-*` 模式下保持字节不变。
+- **版本号**：全仓同步至 `1.16.0`（7 个包 / 核心常量 / `sonar-project.properties`）。
+
+### Verification
+
+- `pnpm -r build` / `pnpm -r typecheck` / `pnpm -r --workspace-concurrency=1 test` 全绿：2232 项通过（1 项跳过；`@dita/core` 527 / `@dita/web` 1139 / `@dita/api` 464 / `@dita/site` 33 / `@dita/desktop` 69）。
+- Phase 24 覆盖：Oxygen PI 无损往返、across-container 锚定漂移、SME 线程权限与重命名迁移、签入接受修订、发布三种 `reviewMode`、HTML5 / PDF 审阅高亮与 `vanilla` 字节不变。
+
 ## [1.15.0] — 2026-12-03
 
 **工作区搜索面板信息架构重构（Phase 23）**。搜索从一排 9.5px 开关改为「模式 / 范围 / 匹配 / 筛选」四层：显式文本 / 正则 / XPath 三模式、范围常驻、可读的匹配标签、独立筛选面板与可移除 chips；XPath 示例改为单行选择器。搜索表单与最近一次执行条件上提到 `App`，切换 Map / 目录后不再丢条件；结果头回显实际查询并标记 stale，替换预览锁定实际结果，避免旧结果配新条件误替换。Web 端移除不可达的 `element-attr` 模式入口（核心 / API 能力保留，XPath 覆盖元素属性检索）。

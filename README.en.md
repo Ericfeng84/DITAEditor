@@ -1,16 +1,16 @@
 # DITAEditor
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.15.0-blue.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v1.16.0-blue.svg)](CHANGELOG.md)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-339933.svg)](package.json)
-[![Download macOS](https://img.shields.io/badge/download-macOS%20arm64-1d4ed8.svg)](https://github.com/Ericfeng84/DITAEditor/releases/latest/download/DITAEditor-1.15.0-mac-arm64.dmg)
-[![Download Windows](https://img.shields.io/badge/download-Windows%20x64-1d4ed8.svg)](https://github.com/Ericfeng84/DITAEditor/releases/latest/download/DITAEditor-1.15.0-win-x64.exe)
+[![Download macOS](https://img.shields.io/badge/download-macOS%20arm64-1d4ed8.svg)](https://github.com/Ericfeng84/DITAEditor/releases/latest/download/DITAEditor-1.16.0-mac-arm64.dmg)
+[![Download Windows](https://img.shields.io/badge/download-Windows%20x64-1d4ed8.svg)](https://github.com/Ericfeng84/DITAEditor/releases/latest/download/DITAEditor-1.16.0-win-x64.exe)
 
 **English** · [简体中文](README.md)
 
-A **web-based DITA 1.3 structured authoring workbench** for technical documentation teams: ProseMirror visual editing paired with CodeMirror 6 XML source, a collapsible **document outline** with drag-and-drop reordering constrained by DITA 1.3 content models, **workspace search with Where-Used impact analysis and safe refactoring**, a visual DITA Map workbench, a single-sourcing semantic engine (keyspace key management / Conref / DITAVAL), local Git with a **clean baseline plus per-user draft overlay**, check-out locks and visual diffs, **paired translation with bilingual review**, authoritative DITA-OT 4.x validation with themed HTML5 / Chinese PDF publishing, fragment-scoped AI assistance, and manual-level topic assignment — all keeping standard DITA XML as the single source of truth with 100% lossless round-trips and minimal Git diffs.
+A **web-based DITA 1.3 structured authoring workbench** for technical documentation teams: ProseMirror visual editing paired with CodeMirror 6 XML source, a collapsible **document outline** with drag-and-drop reordering constrained by DITA 1.3 content models, **workspace search with Where-Used impact analysis and safe refactoring**, **SME comments, tracked changes and a complete review loop**, a visual DITA Map workbench, a single-sourcing semantic engine (keyspace key management / Conref / DITAVAL), local Git with a **clean baseline plus per-user draft overlay**, check-out locks and visual diffs, **paired translation with bilingual review**, authoritative DITA-OT 4.x validation with themed HTML5 / Chinese PDF publishing, fragment-scoped AI assistance, and manual-level topic assignment — all keeping standard DITA XML as the single source of truth with 100% lossless round-trips and minimal Git diffs.
 
-> **v1.15.0** (Phase 0–23) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE) · [Architecture baseline and roadmap](docs/architecture-and-plan.md) · [Engineering conventions](AGENTS.md)
+> **v1.16.0** (Phase 0–24) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE) · [Architecture baseline and roadmap](docs/architecture-and-plan.md) · [Engineering conventions](AGENTS.md)
 
 | Try it online | URL | Notes |
 | :--- | :--- | :--- |
@@ -35,7 +35,7 @@ A **web-based DITA 1.3 structured authoring workbench** for technical documentat
 
 ## Screenshots
 
-> All screenshots come from the real English UI at 1400×875. Chinese UI screenshots live in [README.md](README.md#界面预览).
+> All screenshots come from the real English UI at 1600×1000. Chinese UI screenshots live in [README.md](README.md#界面预览).
 
 **Manual workbench: distribute first, write second (Phase 10)** — The workbench opens on the manual list. Each card shows topic and map counts, the active branch, the mounted directory and how many tasks are waiting for you; the "My assignments" rail splits work assigned to me from work I delegated, surfacing status, due dates and overdue badges.
 
@@ -48,6 +48,10 @@ A **web-based DITA 1.3 structured authoring workbench** for technical documentat
 **Workspace search and safe replace (Phase 23)** — The sidebar is organised into mode, scope, match and filter layers: text, regex and XPath are an explicit three-way choice, scope stays visible, and active filters return as removable chips. Results group by file and echo the query actually executed; editing the query marks the old results stale, and replace always previews the full diff first.
 
 ![Workspace search with mode, scope, match options and results grouped by file](docs/pic/en/workspace-search.webp)
+
+**Comments, tracked changes and SME review (Phase 24)** — SMEs comment on a read-only topic without checking it out, mention colleagues and attach suggested replacement text; the author accepts or rejects each tracked change on the same XML, applies a suggestion in one click and closes the loop at check-in. Revisions are stored as Oxygen-compatible `<?oxy_*?>` processing instructions, and publishing can emit a clean or review-highlighted copy.
+
+![Review panel with SME comments, suggested replacements and tracked changes](docs/pic/en/review-track-changes.webp)
 
 **Single-sourcing semantic engine (Keyref / Conref / DITAVAL)** — Without touching the underlying XML, the visual editor expands block and inline `conref`/`conkeyref` read-only (including nested `keyref` resolution and jump-to-definition), while the map tree applies `.ditaval` rules with show / dim / hide projection and flagged highlighting.
 
@@ -307,6 +311,22 @@ The sidebar search panel is organised into four layers — mode, scope, match an
 - **Safe replace**: previews always reuse `lastExecutedQuery`, so a new condition can never rewrite against old results. Batch replace runs through `SafeRefactorDialog`, showing per-file diffs, lock conflicts and XML well-formedness before applying.
 - **Where-Used and safe refactoring**: the reference graph covers map `topicref` / `mapref`, `xref` / `link`, `conref` / `conkeyref`, `keyref`, images and DITAVAL references. Files, elements, keys and assets all expose where-used; safe rename rewrites relative paths, `#id` fragments and indirect key references, and delete impact analysis lists affected references before confirmation.
 - **Shortcuts**: `Cmd/Ctrl+Shift+F` focuses search and `Cmd/Ctrl+Shift+H` expands replace. Search and the health report remain Map-panel tools rather than a fifth sidebar tab.
+
+</details>
+
+### 15. Comments, tracked changes and SME review (Phase 24)
+
+SMEs comment on a read-only topic without checking it out, mention colleagues and attach suggested replacement text; the author turns on tracked changes on the same XML, accepts or rejects each change, applies a suggestion in one click, and closes the loop at check-in and publish.
+
+<details>
+<summary>Implementation details</summary>
+
+- **Hybrid storage**: track changes and XML comments use Oxygen-compatible PIs (`<?oxy_insert_start?>` / `<?oxy_insert_end?>` / `<?oxy_delete?>` / `<?oxy_comment_start?>` / `<?oxy_comment_end?>`) written back into standard DITA, so they pass DTD/RNG validation unchanged. SME threads live only in the SQLite `review_threads` / `review_replies` tables, isolated by `(manualId, branch, filePath)`, with no lock, draft or Git change.
+- **Anchor engine**: `elementId + structuralPath + textQuote` are combined with prefix/suffix context bracketing and graceful drift degradation, so a comment still lands on its paragraph after edits; topic renames migrate threads at check-in, and an unresolvable anchor keeps an "anchor lost" card instead of dropping the thread.
+- **Tracked changes**: typing, deleting and replacing text or inline elements emits PIs, with consecutive deletions coalesced into one delete range. The all / final / original previews are available, only "all" is editable, and block-level revisions and comments written by external Oxygen round-trip byte for byte.
+- **Review sidebar**: the fourth inspector tab unifies tracked changes, XML comments and SME threads with all / changes / comments / `@me` / resolved filters; the file tree, tab badge and check-in dialog share the same counts.
+- **Check-in and publish**: `POST /api/locks/checkin` accepts `acceptTrackedChanges`; the publish preprocessor supports `clean-reject` (default, rejects pending changes), `clean-accept` (accepts them) and `review-highlight` (marks revisions and unresolved SME comments), in both HTML5 and PDF, while the `vanilla` theme stays byte-identical under `clean-*`.
+- **AI integration**: a review thread can be passed as AI rewrite context (`context.reviewThread`); the proposal still goes through diff confirmation and, after applying, prompts you to mark the thread resolved instead of closing it silently.
 
 </details>
 
@@ -589,14 +609,14 @@ pnpm -r build && pnpm -r typecheck && pnpm -r test   # everything
 pnpm build && pnpm typecheck && pnpm test            # or the Turborepo shortcuts
 ```
 
-Current coverage (**2090 Vitest tests passing, 1 skipped**):
+Current coverage (**2232 Vitest tests passing, 1 skipped**):
 
 <details>
 <summary>Expand per-package test coverage</summary>
 
-- `@dita/core` (454): 10 golden DITA 1.3 round-trip fixtures, unknown/specialized passthrough, OASIS CALS grid math, XML parsing/XPath 3.1, element rules and templates, Phase 9 ordered/cardinality content models, lossless DITA Map operations (including in-place `<keydef>` create/edit), DITAVAL evaluation (multi-value/group/flag/conflict styling), BFS keyspace with `keyscope`, `conref`/`conkeyref`/`conrefend` expansion, DFS cycle detection, AI fragment targeting/normalization/lossless splice verification, Phase 14 Markdown outline slicing and data-URI image extraction, Phase 23 four-mode workspace search and replace planning, plus Phase 16 segment extraction, `S0 × S1 × T0` incremental alignment, glossary matching and QA, the Phase 17 map structural fingerprint, and the Phase 21 ProseMirror structural path index.
-- `@dita/web` (1092): ProseMirror ↔ XML bridge, table commands, inline bubble toolbar, block handles and transforms, sequence-guided insertion and structure decorations, CodeMirror DITA completion (including `keyref` / `conkeyref` / profiling-value semantics), map tree utilities and DITAVAL projection, visual semantic-decoration round-trip assertions, conref reuse value composition, Phase 4 identity/lock read-only projection, Phase 8 bilingual catalogue parity and hardcoded-CJK scan, Phase 10 workbench hub router & unsaved-changes guards, document outline model/DnD, keyspace key management, check-in validation gate UI, Phase 14 ingest progress stage/error rendering, desktop storage/plugin guide UI tests, Phase 16 translation center, lineage, bilingual review and glossary editing, Phase 17 map checkout status bar, lock badges and context menus, Phase 20 translation center inspector / all-tab quick reading, Phase 21–22 review workbench shell, three-tab inspector and tagless focus reading, and Phase 23 search-panel layers, removable filter chips, form persistence and the stale-replace guard.
-- `@dita/api` (442 passing / 1 skipped): zero-error validation of the demo project, a scale scan over 55 topics + 4 nested submaps with safe-path/upload/broken-link checks, `/api/semantics/*` Root Map switching and incremental cycle diagnostics, Phase 4 identities/Git/locks/branch isolation/admin force-unlock backups, Phase 5 runtime detection (including Windows `dita.bat` spawn wrapping via `resolveDitaSpawn`), DOTJ/DOTX log normalization, strict validation and HTML5/PDF publish pipeline, Phase 6 AI config/masking/usage/SSE regressions, Phase 8 `x-dita-locale` responses, Phase 10 per-manual isolation & assignment workflows, Phase 13 draft overlay/conflict-free merge/tags/revert/audit and check-in pre-check, Phase 14 dual-parser routing, multi-role agent, tool-using DITA-OT repair agent (batch repair, map repair, circuit breaker, deterministic final gate, non-tool fallback) and end-to-end ingest routes, Phase 16 pairing / scan / translation queue / glossaries / review application / check-in, Phase 17 concurrent pipeline / single-JVM batch validation / rename migration / check-in watermark alignment and stale-item cancellation, Phase 20 quick preview / change insight endpoints with LRU cache invalidation, map closure bundle and session fast path, Phase 23 search / replace / Where-Used / safe refactoring and delete-impact analysis, plus `/api/runtime/environment` environment probe tests.
+- `@dita/core` (527): 10 golden DITA 1.3 round-trip fixtures, unknown/specialized passthrough, OASIS CALS grid math, XML parsing/XPath 3.1, element rules and templates, Phase 9 ordered/cardinality content models, lossless DITA Map operations (including in-place `<keydef>` create/edit), DITAVAL evaluation (multi-value/group/flag/conflict styling), BFS keyspace with `keyscope`, `conref`/`conkeyref`/`conrefend` expansion, DFS cycle detection, AI fragment targeting/normalization/lossless splice verification, Phase 14 Markdown outline slicing and data-URI image extraction, Phase 23 four-mode workspace search and replace planning, Phase 24 Oxygen PI codec / three-signal anchoring / publish preprocessing, plus Phase 16 segment extraction, `S0 × S1 × T0` incremental alignment, glossary matching and QA, the Phase 17 map structural fingerprint, and the Phase 21 ProseMirror structural path index.
+- `@dita/web` (1139): ProseMirror ↔ XML bridge, table commands, inline bubble toolbar, block handles and transforms, sequence-guided insertion and structure decorations, CodeMirror DITA completion (including `keyref` / `conkeyref` / profiling-value semantics), map tree utilities and DITAVAL projection, visual semantic-decoration round-trip assertions, conref reuse value composition, Phase 4 identity/lock read-only projection, Phase 8 bilingual catalogue parity and hardcoded-CJK scan, Phase 10 workbench hub router & unsaved-changes guards, document outline model/DnD, keyspace key management, check-in validation gate UI, Phase 14 ingest progress stage/error rendering, desktop storage/plugin guide UI tests, Phase 16 translation center, lineage, bilingual review and glossary editing, Phase 17 map checkout status bar, lock badges and context menus, Phase 20 translation center inspector / all-tab quick reading, Phase 21–22 review workbench shell, three-tab inspector and tagless focus reading, Phase 23 search-panel layers, removable filter chips, form persistence and the stale-replace guard, and Phase 24 track-changes plugin, review sidebar and check-in/publish review integration.
+- `@dita/api` (464 passing / 1 skipped): zero-error validation of the demo project, a scale scan over 55 topics + 4 nested submaps with safe-path/upload/broken-link checks, `/api/semantics/*` Root Map switching and incremental cycle diagnostics, Phase 4 identities/Git/locks/branch isolation/admin force-unlock backups, Phase 5 runtime detection (including Windows `dita.bat` spawn wrapping via `resolveDitaSpawn`), DOTJ/DOTX log normalization, strict validation and HTML5/PDF publish pipeline, Phase 6 AI config/masking/usage/SSE regressions, Phase 8 `x-dita-locale` responses, Phase 10 per-manual isolation & assignment workflows, Phase 13 draft overlay/conflict-free merge/tags/revert/audit and check-in pre-check, Phase 14 dual-parser routing, multi-role agent, tool-using DITA-OT repair agent (batch repair, map repair, circuit breaker, deterministic final gate, non-tool fallback) and end-to-end ingest routes, Phase 16 pairing / scan / translation queue / glossaries / review application / check-in, Phase 17 concurrent pipeline / single-JVM batch validation / rename migration / check-in watermark alignment and stale-item cancellation, Phase 20 quick preview / change insight endpoints with LRU cache invalidation, map closure bundle and session fast path, Phase 23 search / replace / Where-Used / safe refactoring and delete-impact analysis, Phase 24 lock-free comments / accept-on-check-in / three publish review modes, plus `/api/runtime/environment` environment probe tests.
 - `@dita/site` (33): bilingual dictionary key parity, doc-slug symmetry, `SITE_BASE` / offline workbench route helpers, and `@dita/core` preset round-trip tests.
 - `@dita/desktop` (69): packaged vs dev resource/`userData` path resolution, idempotent first-launch demo workspace seeding (stripping `.git`, preserving user edits), release-tag semver normalization, GUI `PATH` augmentation, candidate folder inspection, atomic `desktop-settings.json` persistence, `better-sqlite3` path-rewriting data migration, and the Windows installer wizard/bootstrap component tests.
 
