@@ -736,6 +736,9 @@ describe('Phase 13 GitPanel feedback placement and version actions', () => {
         activePath,
         onOpenDiff: () => undefined,
         onOpenCheckin: () => undefined,
+        // History & recovery is an accordion that is collapsed by default; these assertions are
+        // about the version buttons inside it, so open it up front.
+        initialOpen: { history: true },
       }),
     );
 

@@ -330,6 +330,8 @@ describe('Phase 13 UI components SSR invariants', () => {
         activePath: TOPIC_PATH,
         onOpenDiff: () => undefined,
         onOpenCheckin: () => undefined,
+        // Release tags live behind a collapsed accordion; open it to assert the tag row.
+        initialOpen: { tags: true },
       }),
     );
     expect(writerHtml).toContain(ssrT('git.externalCommit'));

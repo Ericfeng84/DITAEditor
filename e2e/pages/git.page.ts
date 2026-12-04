@@ -1,7 +1,11 @@
 /**
  * Git side panel: branch switching, commit history, version diff/restore/revert and the merge
- * dialog. The panel has no dedicated testids for these controls, so the locators use the same
+ * dialog. The panel has no dedicated testids for most controls, so the locators use the same
  * accessible names a screen-reader user gets (aria-labels, `title` tooltips, i18n button text).
+ *
+ * The panel is scenario-first: "my changes" and "held by others" are always visible, while
+ * branch management, history, tags and the audit log sit behind collapsed accordions. `open()`
+ * therefore also expands History, which the versioning specs assert against.
  */
 import { expect, type Locator, type Page } from '@playwright/test';
 
@@ -33,13 +37,37 @@ export class GitPanelPage extends SidebarPage {
     return this.page.getByLabel('Switch Git branch');
   }
 
+  /** Commit rows of the History & recovery accordion only (never the change/lock lists). */
   get historyItems(): Locator {
-    return this.panel.locator('ul > li');
+    return this.page.getByTestId('git-history-list').locator('li');
+  }
+
+  get myChangesSection(): Locator {
+    return this.page.getByTestId('git-my-changes');
+  }
+
+  get othersLocksSection(): Locator {
+    return this.page.getByTestId('git-others-locks');
   }
 
   async open(): Promise<void> {
     await this.openTab('Git');
     await expect(this.panel).toBeVisible();
+    await this.expandHistory();
+  }
+
+  /** History & recovery is collapsed by default; the version specs need its rows. */
+  async expandHistory(): Promise<void> {
+    const toggle = this.page.getByTestId('git-history-toggle');
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  }
+
+  /** The new-branch form lives behind the branch-management toggle next to the branch select. */
+  async expandBranchManage(): Promise<void> {
+    const toggle = this.page.getByTestId('git-branch-toggle');
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   }
 
   /** Switch through the Git panel select and wait for the API round-trip that owns the state. */
@@ -58,6 +86,7 @@ export class GitPanelPage extends SidebarPage {
   }
 
   async createBranch(name: string, base?: string): Promise<void> {
+    await this.expandBranchManage();
     await this.page.getByLabel('New branch name').fill(name);
     if (base) await this.page.getByLabel('Choose the base branch for the new branch').selectOption(base);
     await this.page.locator('button[title="Create and switch to the new branch"]').click();
@@ -131,13 +160,5 @@ export class GitPanelPage extends SidebarPage {
     const dialog = this.page.getByRole('dialog', { name: 'Merge branches' });
     await dialog.getByRole('button', { name: /^Merge$/ }).click();
     await expect(dialog).toBeHidden({ timeout: 60_000 });
-  }
-
-  get draftsSection(): Locator {
-    return this.panel.getByText(/My drafts · \d+/);
-  }
-
-  get locksSection(): Locator {
-    return this.panel.getByText(/Check-out locks · \d+/);
   }
 }
