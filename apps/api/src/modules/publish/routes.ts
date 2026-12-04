@@ -526,7 +526,7 @@ export function registerPublishRoutes(app: FastifyInstance, options: PublishRout
       const rootMap = await resolveWorkspacePath(
         scope.workDir,
         parsed.data.rootMap,
-        ['.ditamap'],
+        ['.ditamap', '.bookmap'],
         'Root Map',
         pathExists,
       );

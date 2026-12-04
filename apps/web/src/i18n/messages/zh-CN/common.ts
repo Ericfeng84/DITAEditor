@@ -213,6 +213,8 @@ export const zhCNCommon = {
   'files.newTopicAria': '新建 Topic',
   'files.newMapTooltip': '新建 DITA Map',
   'files.newMapAria': '新建 DITA Map',
+  'files.newDitavalTooltip': '新建 .ditaval 条件过滤文件',
+  'files.newDitavalAria': '新建 .ditaval',
   'files.newFolderTooltip': '新建文件夹',
   'files.newFolderAria': '新建文件夹',
   'files.switchRoot': '切换激活 Root Map',

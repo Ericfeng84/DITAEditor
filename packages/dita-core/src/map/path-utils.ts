@@ -134,11 +134,21 @@ export function computeRelativeDitaHref(fromFilePath: string, toFilePath: string
 }
 
 /**
+ * True when `filePath` names a DITA map document — either a plain `.ditamap` or a
+ * `<bookmap>` `.bookmap` specialization (Phase 25 Stage 3). Case-insensitive.
+ */
+export function isDitaMapPath(filePath: string): boolean {
+  const lower = filePath.toLowerCase();
+  return lower.endsWith('.ditamap') || lower.endsWith('.bookmap');
+}
+
+/**
  * Classify a workspace file path into a DITA-relevant asset category.
  */
 export function classifyDitaFileKind(filePath: string): DitaFileKind {
   const lower = filePath.toLowerCase();
-  if (lower.endsWith('.ditamap')) return 'ditamap';
+  // `.bookmap` is a `<map>` specialization: both are edited, indexed and published as maps.
+  if (isDitaMapPath(lower)) return 'ditamap';
   if (lower.endsWith('.ditaval')) return 'ditaval';
   if (lower.endsWith('.dita') || lower.endsWith('.xml')) return 'topic';
 

@@ -91,11 +91,29 @@ const OCCURRENCE_SUFFIX: Readonly<Record<DitaSequenceSlot['occurrence'], string>
   oneOrMore: '+',
 };
 
-/** Four topic roots, in the order authors should consider them. */
-const TOPIC_TYPES = ['concept', 'task', 'reference', 'topic'] as const;
+/** Six topic roots, in the order authors should consider them. */
+const TOPIC_TYPES = [
+  'concept',
+  'task',
+  'reference',
+  'troubleshooting',
+  'glossentry',
+  'topic',
+] as const;
 
 /** Ordered containers worth showing: bodies that constrain layout, plus the common lists. */
-const ORDERED_CONTAINERS = ['conbody', 'taskbody', 'refbody', 'ul', 'ol', 'table'] as const;
+const ORDERED_CONTAINERS = [
+  'conbody',
+  'taskbody',
+  'refbody',
+  'troublebody',
+  'troubleSolution',
+  'remedy',
+  'glossBody',
+  'ul',
+  'ol',
+  'table',
+] as const;
 
 const BLOCK_ELEMENTS = [
   'p',
@@ -133,6 +151,7 @@ const INLINE_ELEMENTS = [
   'option',
   'apiname',
   'fn',
+  'abbreviated-form',
 ] as const;
 
 const COMMON_ATTRIBUTES = [
@@ -196,6 +215,8 @@ const TOPIC_TYPE_USE_KEY: Readonly<Record<(typeof TOPIC_TYPES)[number], MessageK
   concept: 'help.dita.typeUseConcept',
   task: 'help.dita.typeUseTask',
   reference: 'help.dita.typeUseReference',
+  troubleshooting: 'help.dita.typeUseTroubleshooting',
+  glossentry: 'help.dita.typeUseGlossentry',
   topic: 'help.dita.typeUseTopic',
 };
 

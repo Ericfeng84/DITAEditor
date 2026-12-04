@@ -17,6 +17,7 @@ import { formatStructureIssue } from '../model/dita-structure.js';
 import type { ParsedXmlDocument, XmlParseError } from '../xml/types.js';
 import { findConrefUsages, findKeyrefUsages } from '../xml/xpath.js';
 import { indexTopicElements, resolveConrefReference } from './conref.js';
+import { extractGlossaryEntrySummary, glossaryAbbreviatedFormText } from './glossary.js';
 import { buildKeyspace, resolveKeyrefInKeyspace } from './keyspace.js';
 import {
   ReferenceGraph,
@@ -28,6 +29,7 @@ import {
 import {
   makeConrefOverlayKey,
   type DocumentSemanticOverlay,
+  type GlossaryEntrySummary,
   type KeyspaceResult,
   type ResolvedConrefResult,
   type ResolvedKeyrefResult,
@@ -69,6 +71,8 @@ export class DitaSemanticIndex {
   private readonly parsedDocs = new Map<string, ParsedXmlDocument | null>();
   private readonly xmlErrors = new Map<string, XmlParseError>();
   private readonly topicIndices = new Map<string, TopicIdIndexEntry>();
+  /** `<glossentry>` summaries keyed by normalized POSIX file path (Phase 25 Stage 1). */
+  private readonly glossaryEntries = new Map<string, GlossaryEntrySummary>();
   private readonly parsedDitavals = new Map<
     string,
     { ok: true; parsed: ParsedDitaval } | { ok: false; error: XmlParseError }
@@ -97,6 +101,7 @@ export class DitaSemanticIndex {
     this.parsedDocs.clear();
     this.xmlErrors.clear();
     this.topicIndices.clear();
+    this.glossaryEntries.clear();
     this.parsedDitavals.clear();
     this.keyspaceCache.clear();
     this.referenceGraph = new ReferenceGraph();
@@ -149,6 +154,7 @@ export class DitaSemanticIndex {
     this.parsedDocs.delete(norm);
     this.xmlErrors.delete(norm);
     this.topicIndices.delete(norm);
+    this.glossaryEntries.delete(norm);
     this.parsedDitavals.delete(norm);
     this.referenceGraph.removeFile(norm);
     this.keyspaceCache.clear();
@@ -196,6 +202,9 @@ export class DitaSemanticIndex {
     }
     for (const [filePath, topicIndex] of this.topicIndices) {
       clone.topicIndices.set(filePath, topicIndex);
+    }
+    for (const [filePath, glossaryEntry] of this.glossaryEntries) {
+      clone.glossaryEntries.set(filePath, glossaryEntry);
     }
     for (const [filePath, ditaval] of this.parsedDitavals) {
       clone.parsedDitavals.set(filePath, ditaval);
@@ -259,6 +268,7 @@ export class DitaSemanticIndex {
     const kind = classifyDitaFileKind(filePath);
     if (kind !== 'ditamap' && kind !== 'topic' && kind !== 'ditaval') {
       this.referenceGraph.removeFile(filePath);
+      this.glossaryEntries.delete(filePath);
       return;
     }
 
@@ -267,6 +277,7 @@ export class DitaSemanticIndex {
       this.parsedDocs.set(filePath, null);
       this.xmlErrors.set(filePath, check.error);
       this.referenceGraph.removeFile(filePath);
+      this.glossaryEntries.delete(filePath);
       if (kind === 'topic') {
         this.topicIndices.set(filePath, {
           filePath,
@@ -295,6 +306,12 @@ export class DitaSemanticIndex {
 
     if (kind === 'topic') {
       this.topicIndices.set(filePath, indexTopicElements(filePath, check.parsed));
+      const glossaryEntry = extractGlossaryEntrySummary(filePath, check.parsed);
+      if (glossaryEntry) {
+        this.glossaryEntries.set(filePath, glossaryEntry);
+      } else {
+        this.glossaryEntries.delete(filePath);
+      }
     } else if (kind === 'ditaval') {
       try {
         const parsedVal = parseDitaval(content);
@@ -474,7 +491,41 @@ export class DitaSemanticIndex {
     scopePath?: readonly string[],
   ): ResolvedKeyrefResult {
     const keyspace = rootMapPath ? this.getKeyspace(rootMapPath) : null;
-    return resolveKeyrefInKeyspace(keyref, keyspace, scopePath, this.uiLocale);
+    const result = resolveKeyrefInKeyspace(keyref, keyspace, scopePath, this.uiLocale);
+    return this.attachGlossary(result);
+  }
+
+  /** Glossary summary of a single workspace file, or `null` when it is not a `<glossentry>`. */
+  getGlossaryEntry(filePath: string): GlossaryEntrySummary | null {
+    return this.glossaryEntries.get(normalizePosixPath(filePath)) ?? null;
+  }
+
+  /** All indexed `<glossentry>` summaries, sorted by file path for deterministic output. */
+  getGlossaryEntries(): GlossaryEntrySummary[] {
+    return Array.from(this.glossaryEntries.values()).sort((a, b) =>
+      a.filePath.localeCompare(b.filePath),
+    );
+  }
+
+  /**
+   * Attach the resolved `<glossentry>` summary to a keyref result.
+   *
+   * `abbreviatedForm` requests the `<abbreviated-form>` display-text priority
+   * (`glossSurfaceForm` > `glossAcronym` / `glossAbbreviation` > `glossterm`); plain
+   * `<term keyref>` usages keep the keyspace-resolved text untouched.
+   */
+  private attachGlossary(
+    result: ResolvedKeyrefResult,
+    abbreviatedForm = false,
+  ): ResolvedKeyrefResult {
+    const target = result.targetFilePath;
+    if (!target) return result;
+    const glossary = this.glossaryEntries.get(normalizePosixPath(target));
+    if (!glossary) return result;
+    if (abbreviatedForm) {
+      return { ...result, glossary, resolvedText: glossaryAbbreviatedFormText(glossary) };
+    }
+    return { ...result, glossary };
   }
 
   resolveConref(params: {
@@ -568,9 +619,15 @@ export class DitaSemanticIndex {
     for (const usage of keyrefUsages) {
       const rawKeyref = usage.keyref.trim();
       if (!rawKeyref) continue;
-      if (!(rawKeyref in keyrefs)) {
+      const isAbbreviatedForm = usage.tagName === 'abbreviated-form';
+      const existing = keyrefs[rawKeyref];
+      if (existing === undefined) {
         const res = resolveKeyrefInKeyspace(rawKeyref, keyspace, undefined, this.uiLocale);
-        keyrefs[rawKeyref] = res;
+        keyrefs[rawKeyref] = this.attachGlossary(res, isAbbreviatedForm);
+      } else if (isAbbreviatedForm && !existing.glossary) {
+        // An `<abbreviated-form>` usage needs the glossary display text even when the same
+        // key was first seen on a plain `<term keyref>` usage.
+        keyrefs[rawKeyref] = this.attachGlossary(existing, true);
       }
       const res = keyrefs[rawKeyref]!;
       if (keyspace && res.status === 'unresolved') {

@@ -118,6 +118,7 @@ export const apiMessagesZh = {
   'files.refTargetMissing': '目标文件不存在：{href}（解析路径：{resolved}）',
   'files.submapCycle': '检测到循环子地图引用 (<mapref>)：{from} -> {to}',
   'files.staleContent': '文件已在别处更新，请重新载入后再保存：{path}',
+  'files.bookmapTemplatePending': 'bookmap 模板将在后续阶段开放，请暂时使用 map',
 
   'search.filesRequired': '请选择要替换的文件',
   'search.duplicatePath': '同一文件在本次替换中出现了多次：{path}',
@@ -505,6 +506,7 @@ export const apiMessagesEn: Record<ApiMessageKey, string> = {
   'files.refTargetMissing': 'The target file does not exist: {href} (resolved: {resolved})',
   'files.submapCycle': 'Circular submap reference (<mapref>) detected: {from} -> {to}',
   'files.staleContent': 'The file changed since it was opened. Reload before saving: {path}',
+  'files.bookmapTemplatePending': 'The bookmap template is not available yet; use map for now',
 
   'search.filesRequired': 'Select at least one file to replace in',
   'search.duplicatePath': 'The same file appears more than once in this replacement: {path}',

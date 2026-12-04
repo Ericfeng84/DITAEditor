@@ -75,9 +75,11 @@ export function createTabsSlice(
       const fileName = filePath.split('/').pop() ?? filePath;
       const docType = detectTopicTypeFromXml(xml, kind);
       const isMapOrVal = kind === 'ditamap' || kind === 'ditaval';
+      // Phase 25 Stage 4 — a `.ditaval` opens in the visual rule editor by default; malformed XML
+      // still falls back to Source with the parse error (AGENTS.md §4.3).
       const defaultMode: EditorViewMode = !check.ok
         ? 'source'
-        : options.mode ?? (isMapOrVal ? 'source' : 'visual');
+        : options.mode ?? (kind === 'ditaval' ? 'visual' : isMapOrVal ? 'source' : 'visual');
 
       const newTab: OpenEditorTab = {
         path: filePath,

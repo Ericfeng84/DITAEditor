@@ -40,18 +40,25 @@ export function collectFileSetFromTree(nodes: readonly WorkspaceFileNode[]): Set
 export function detectTopicTypeFromXml(xml: string, fallbackKind: DitaFileKind): OpenEditorTab['docType'] {
   if (fallbackKind === 'ditamap') return 'map';
   if (fallbackKind === 'ditaval') return 'ditaval';
-  const m = /<(concept|task|reference|topic|map)\b/.exec(xml);
-  if (
-    m &&
-    (m[1] === 'concept' ||
-      m[1] === 'task' ||
-      m[1] === 'reference' ||
-      m[1] === 'topic' ||
-      m[1] === 'map')
-  ) {
-    return m[1];
+  // `troubleshooting` / `glossentry` are Stage 1 topic types: they must NOT collapse to `topic`,
+  // otherwise the breadcrumb chip and the authoring guide render the generic topic copy.
+  const m = /<(concept|task|reference|troubleshooting|glossentry|topic|map|bookmap)\b/.exec(xml);
+  if (!m) return 'topic';
+  switch (m[1]) {
+    case 'concept':
+    case 'task':
+    case 'reference':
+    case 'troubleshooting':
+    case 'glossentry':
+    case 'topic':
+    case 'map':
+    // Phase 25 Stage 3: `<bookmap>` is a first-class root, so a tab opens as `bookmap`
+    // (own glyph + badge) instead of collapsing into the plain `map` docType.
+    case 'bookmap':
+      return m[1];
+    default:
+      return 'topic';
   }
-  return 'topic';
 }
 
 export function extractTitleSafe(xml: string, fallback: string): string {

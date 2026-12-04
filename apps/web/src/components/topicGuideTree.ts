@@ -73,6 +73,12 @@ const EXPANDED_CONTAINERS: ReadonlySet<string> = new Set([
   'fig',
   'table',
   'dl',
+  // Phase 25 Stage 1: troubleshooting / glossary workflows are worth rendering as nested rows.
+  'troublebody',
+  'troubleSolution',
+  'remedy',
+  'glossBody',
+  'glossAlt',
 ]);
 
 /** Root children start at depth 1; deeper nesting stops here (task: steps -> step -> substeps). */
@@ -271,6 +277,28 @@ export const TOPIC_GUIDE_ELEMENT_RULES: Readonly<Record<string, MessageKey>> = {
   concept: 'guide.el.nestedTopic',
   task: 'guide.el.nestedTopic',
   reference: 'guide.el.nestedTopic',
+  troubleshooting: 'guide.el.troubleshooting',
+  glossentry: 'guide.el.glossentry',
+  // Phase 25 Stage 1 — troubleshooting.mod / glossentry.mod
+  troublebody: 'guide.el.troublebody',
+  condition: 'guide.el.condition',
+  troubleSolution: 'guide.el.troubleSolution',
+  cause: 'guide.el.cause',
+  remedy: 'guide.el.remedy',
+  responsibleParty: 'guide.el.responsibleParty',
+  glossterm: 'guide.el.glossterm',
+  glossdef: 'guide.el.glossdef',
+  glossBody: 'guide.el.glossBody',
+  glossPartOfSpeech: 'guide.el.glossPartOfSpeech',
+  glossStatus: 'guide.el.glossStatus',
+  glossSurfaceForm: 'guide.el.glossSurfaceForm',
+  glossUsage: 'guide.el.glossUsage',
+  glossAlt: 'guide.el.glossAlt',
+  glossAcronym: 'guide.el.glossAcronym',
+  glossAbbreviation: 'guide.el.glossAbbreviation',
+  glossShortForm: 'guide.el.glossShortForm',
+  glossSynonym: 'guide.el.glossSynonym',
+  'abbreviated-form': 'guide.el.abbreviatedForm',
 };
 
 export function getGuideElementRuleKey(tag: string): MessageKey | undefined {

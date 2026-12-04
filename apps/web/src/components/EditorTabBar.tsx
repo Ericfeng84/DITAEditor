@@ -1,9 +1,11 @@
 import { useEffect, useRef } from 'react';
 import {
   AlertCircle,
+  BookOpen,
   FileCode2,
   FileText,
   FolderKanban,
+  Wrench,
   X,
 } from 'lucide-react';
 import type { OpenEditorTab } from '../store/editor-store';
@@ -23,8 +25,18 @@ const TAB_TYPE_BADGE: Record<string, string> = {
   task: 'text-emerald-600',
   reference: 'text-amber-600',
   topic: 'text-slate-600',
+  troubleshooting: 'text-rose-600',
+  glossentry: 'text-violet-600',
   map: 'text-sky-600',
+  bookmap: 'text-indigo-600',
   ditaval: 'text-teal-600',
+};
+
+/** Phase 25: the two new topic types get a distinct tab glyph, not the generic file icon. */
+const TAB_TYPE_ICON: Record<string, typeof FileText> = {
+  troubleshooting: Wrench,
+  glossentry: BookOpen,
+  bookmap: BookOpen,
 };
 
 /**
@@ -150,11 +162,13 @@ export function EditorTabBar({
           const isActive = tab.path === activeTabPath;
           const isDirty = tab.xml !== tab.baselineXml;
           const Icon =
-            tab.kind === 'ditamap'
-              ? FolderKanban
-              : tab.kind === 'ditaval'
-                ? FileCode2
-                : FileText;
+            tab.docType === 'bookmap'
+              ? BookOpen
+              : tab.kind === 'ditamap'
+                ? FolderKanban
+                : tab.kind === 'ditaval'
+                  ? FileCode2
+                  : (TAB_TYPE_ICON[tab.docType] ?? FileText);
           const iconColor = TAB_TYPE_BADGE[tab.docType] ?? 'text-slate-500';
 
           return (

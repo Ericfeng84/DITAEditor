@@ -2,7 +2,9 @@ import {
   checkXmlWellFormed,
   classifyDitaFileKind,
   extractDitaDocumentTitleFromDocument,
+  parseDitaval,
   tryParseDitaMap,
+  type ParsedDitaval,
   type XmlParseError,
   type TaskContentModelSetting,
 } from '@dita/core';
@@ -21,6 +23,27 @@ import {
   persistTagDisplayMode,
 } from '../../../editor/visual/tag-display-mode.js';
 import type { StoreRuntime } from '../runtime.js';
+
+/**
+ * Phase 25 Stage 4 — keep the active DITAVAL preview live.
+ *
+ * The Map panel projects the tree through `activeDitaval`; when the author edits the `.ditaval`
+ * tab (visual rule editor *or* XML source) the preview must follow immediately, without a reload
+ * or a server round-trip. A malformed buffer keeps the previously parsed rules instead of blanking
+ * the preview, and a file that is not the active preview is never touched.
+ */
+function nextActiveDitaval(
+  state: Pick<EditorWorkbenchState, 'activeDitavalPath'>,
+  filePath: string,
+  xml: string,
+): { activeDitaval?: ParsedDitaval } {
+  if (state.activeDitavalPath !== filePath) return {};
+  try {
+    return { activeDitaval: parseDitaval(xml) };
+  } catch {
+    return {};
+  }
+}
 
 /** Workbench state slice: see `EditorWorkbenchState` in `../types.ts`. */
 export function createEditorSyncSlice(
@@ -123,6 +146,7 @@ export function createEditorSyncSlice(
           classifyDitaFileKind(activePath) === 'topic'
             ? { ...s.topicTitles, [activePath]: nextTitle }
             : s.topicTitles,
+        ...nextActiveDitaval(s, activePath, xml),
       }));
 
       runtime.scheduleOverlayRefresh(activePath, xml);
@@ -173,6 +197,7 @@ export function createEditorSyncSlice(
           checkOk && active?.kind === 'topic'
             ? { ...s.topicTitles, [activePath]: nextTitle }
             : s.topicTitles,
+        ...nextActiveDitaval(s, activePath, xml),
         mapBuffers:
           isMap && s.mapBuffers[activePath]
             ? {
@@ -241,6 +266,7 @@ export function createEditorSyncSlice(
           check.ok && tab.kind === 'topic'
             ? { ...s.topicTitles, [filePath]: nextTitle }
             : s.topicTitles,
+        ...nextActiveDitaval(s, filePath, xml),
         mapBuffers:
           s.mapBuffers[filePath]
             ? {

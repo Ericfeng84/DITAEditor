@@ -118,6 +118,8 @@ const OPEN_TAIL_CONTAINERS: ReadonlySet<string> = new Set([
   'example',
   'refsyn',
   'fig',
+  'condition',
+  'cause',
 ]);
 
 /**
@@ -232,6 +234,52 @@ export const DITA_SEQUENCE_MODEL: Readonly<Record<string, readonly DitaSequenceS
     many('reference'),
   ],
 
+  // OASIS DITA 1.3 troubleshooting.mod
+  troubleshooting: [
+    required('title'),
+    optional('titlealts'),
+    optional('shortdesc', 'abstract'),
+    optional('prolog'),
+    optional('troublebody'),
+    optional('related-links'),
+    many('troubleshooting'),
+  ],
+  troublebody: [optional('condition'), some('troubleSolution')],
+  troubleSolution: [many('cause'), optional('remedy')],
+  remedy: [
+    optional('title'),
+    optional('responsibleParty'),
+    required('steps', 'steps-unordered', 'steps-informal'),
+  ],
+
+  // OASIS DITA 1.3 glossentry.mod
+  glossentry: [
+    required('glossterm'),
+    optional('glossdef'),
+    optional('prolog'),
+    optional('glossBody'),
+    optional('related-links'),
+    many('glossentry'),
+  ],
+  glossBody: [
+    optional('glossPartOfSpeech'),
+    optional('glossStatus'),
+    optional('glossSurfaceForm'),
+    optional('glossUsage'),
+    optional('glossScopeNote'),
+    many('glossSymbol'),
+    many('glossAlt'),
+    many('glossProperty'),
+  ],
+  glossAlt: [
+    optional('glossAbbreviation', 'glossAcronym', 'glossShortForm', 'glossSynonym'),
+    optional('glossStatus'),
+    many('glossProperty'),
+    optional('glossUsage'),
+    optional('glossScopeNote'),
+    many('glossAlternateFor'),
+  ],
+
   // Task body — default is Strict Task (OASIS DITA 1.3 `task.dtd`, which pulls in
   // `strictTaskbodyConstraint.mod`); `GENERAL_TASK_SEQUENCE_OVERRIDES` below swaps in the
   // unconstrained `generalTask.dtd` / `ditabase.dtd` model when that shell is selected.
@@ -333,6 +381,110 @@ export const DITA_SEQUENCE_MODEL: Readonly<Record<string, readonly DitaSequenceS
   ol: [some('li')],
   dl: [optional('dlhead'), some('dlentry')],
   dlentry: [some('dt'), some('dd')],
+
+  // OASIS DITA 1.3 bookmap.mod — the book hierarchy is strictly ordered.
+  // `bookmap.content` = (booktitle?, bookmeta?, frontmatter?, (part | chapter)*,
+  //                      appendix*, backmatter?, reltable*)
+  bookmap: [
+    optional('booktitle'),
+    optional('bookmeta'),
+    optional('frontmatter'),
+    many('part', 'chapter'),
+    many('appendix'),
+    optional('backmatter'),
+    many('reltable'),
+  ],
+  booktitle: [optional('booklibrary'), required('mainbooktitle'), optional('booktitlealt')],
+  // `bookmeta.content` (OASIS `bookmap.mod`): author* comes before bookid?, and the
+  // `publisher`/`publishername` specializations of `data` come after `printlocation`/`published`.
+  bookmeta: [
+    optional('linktext'),
+    optional('searchtitle'),
+    optional('shortdesc'),
+    many('author'),
+    optional('source'),
+    many('publisherinformation'),
+    optional('critdates'),
+    optional('permissions'),
+    many('metadata'),
+    many('audience'),
+    many('category'),
+    many('keywords'),
+    many('prodinfo'),
+    many('othermeta'),
+    many('resourceid'),
+    many('ux-window'),
+    optional('bookid'),
+    many('bookchangehistory'),
+    many('bookrights'),
+    many('data'),
+  ],
+  bookid: [
+    many('bookpartno'),
+    optional('edition'),
+    optional('isbn'),
+    optional('booknumber'),
+    many('volume'),
+    optional('maintainer'),
+  ],
+  bookrights: [
+    optional('copyrfirst'),
+    optional('copyrlast'),
+    optional('bookowner'),
+    optional('bookrestriction'),
+    optional('summary'),
+  ],
+  bookowner: [optional('person'), optional('organization')],
+  publisherinformation: [
+    many('person', 'organization'),
+    many('printlocation'),
+    many('published'),
+    many('publisher', 'publishername', 'publishtype', 'data'),
+  ],
+  bookchangehistory: [some('bookevent')],
+  bookevent: [
+    optional('bookeventtype'),
+    optional('revision'),
+    optional('person', 'organization'),
+    optional('summary'),
+  ],
+  frontmatter: [
+    optional('bookabstract'),
+    optional('draftintro'),
+    optional('dedication'),
+    optional('preface'),
+    optional('notices'),
+    optional('booklists'),
+    optional('colophon'),
+  ],
+  backmatter: [
+    optional('amendments'),
+    optional('booklists'),
+    optional('colophon'),
+    optional('dedication'),
+    optional('glossarylist'),
+    optional('indexlist'),
+    optional('notices'),
+  ],
+  booklists: [
+    optional('toc'),
+    optional('figurelist'),
+    optional('tablelist'),
+    optional('glossarylist'),
+    optional('indexlist'),
+    optional('abbreviatedlist'),
+    optional('trademarklist'),
+    optional('bibliolist'),
+  ],
+  // Navigation containers: the leading `<topicmeta>` slot is ordered, the topicref tail is an
+  // unordered repeating mix (drag-and-drop reorder inside a chapter must stay free).
+  part: [optional('topicmeta'), many('chapter'), many('topicref', 'mapref', 'topichead', 'topicgroup', 'keydef', 'topicset', 'anchorref', 'ditavalref')],
+  chapter: [optional('topicmeta'), many('topicref', 'mapref', 'topichead', 'topicgroup', 'keydef', 'topicset', 'anchorref', 'ditavalref')],
+  appendix: [optional('topicmeta'), many('topicref', 'mapref', 'topichead', 'topicgroup', 'keydef', 'topicset', 'anchorref', 'ditavalref')],
+  preface: [optional('topicmeta'), many('topicref', 'mapref', 'topichead', 'topicgroup', 'keydef', 'topicset', 'anchorref', 'ditavalref')],
+  notices: [optional('topicmeta'), many('topicref', 'mapref', 'topichead', 'topicgroup', 'keydef', 'topicset', 'anchorref', 'ditavalref')],
+  glossarylist: [optional('topicmeta'), many('glossref', 'topicref', 'mapref', 'keydef', 'topichead', 'topicgroup')],
+  glossref: [optional('topicmeta')],
 };
 
 /** Rank assigned to body prose after leading slots in open-tail containers. */

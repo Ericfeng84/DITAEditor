@@ -61,6 +61,18 @@ const TOPIC_DOCTYPES: Record<DitaTopicTemplateType, XmlDoctypeInfo> = {
     systemId: 'topic.dtd',
     raw: '<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">',
   },
+  troubleshooting: {
+    name: 'troubleshooting',
+    publicId: '-//OASIS//DTD DITA Troubleshooting//EN',
+    systemId: 'troubleshooting.dtd',
+    raw: '<!DOCTYPE troubleshooting PUBLIC "-//OASIS//DTD DITA Troubleshooting//EN" "troubleshooting.dtd">',
+  },
+  glossentry: {
+    name: 'glossentry',
+    publicId: '-//OASIS//DTD DITA Glossary Entry//EN',
+    systemId: 'glossentry.dtd',
+    raw: '<!DOCTYPE glossentry PUBLIC "-//OASIS//DTD DITA Glossary Entry//EN" "glossentry.dtd">',
+  },
 };
 
 const TOPIC_TAGS = new Set<string>(['concept', 'task', 'reference', 'topic']);

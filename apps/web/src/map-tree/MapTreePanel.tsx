@@ -1,6 +1,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Tree, type TreeApi } from 'react-arborist';
 import type { DitavalDisplayMode, ParsedDitaMap, ParsedDitaval } from '@dita/core';
+import { canMapNodeAcceptChild, getAllowedMapChildTags, type DitaMapKind } from '@dita/core';
 import { useI18n } from '../i18n/index.js';
 import {
   AlertTriangle,
@@ -38,6 +39,7 @@ import { MapTargetFixPopover, type MapTargetFixTarget } from './MapTargetFixPopo
 import { RootMapSwitcher } from './RootMapSwitcher';
 import { ToolbarMenu } from './ToolbarMenu';
 import { createMapTreeNodeRenderer } from './MapTreeNodeRenderer';
+import { INSERTABLE_MAP_CHILD_TAGS, localizedMapTagLabel } from './map-tag-labels';
 
 /** Phase 23: workspace tools hosted *inside* the Map panel instead of their own sidebar tab. */
 export type MapToolView = 'search' | 'health';
@@ -59,6 +61,10 @@ export interface MapTreePanelProps {
   ditavalDisplayMode?: DitavalDisplayMode;
   onSelectDitaval: (ditavalPath: string | null) => void;
   onChangeDitavalDisplayMode: (mode: DitavalDisplayMode) => void;
+  /** Phase 25 Stage 4 — create a new `.ditaval` (omitted for viewers / read-only hosts). */
+  onNewDitaval?: () => void;
+  /** Phase 25 Stage 4 — open the selected `.ditaval` in its own editor tab. */
+  onOpenDitaval?: (ditavalPath: string) => void;
   selectedMapNode: { mapPath: string; elementPath: number[] | null } | null;
   onSelectMapNode: (ref: { mapPath: string; elementPath: number[] | null }) => void;
   /** Every map of the workspace, offered by the header dropdown (switch + set as default). */
@@ -412,6 +418,8 @@ export function MapTreePanel({
   ditavalDisplayMode = 'dim-excluded',
   onSelectDitaval,
   onChangeDitavalDisplayMode,
+  onNewDitaval,
+  onOpenDitaval,
   selectedMapNode,
   onSelectMapNode,
   maps = [],
@@ -489,6 +497,21 @@ export function MapTreePanel({
     [rootMapPath, deferredMapBuffers, fileSet, topicTitles, activeDitaval, ditavalDisplayMode, topicTypes, parsedByPath],
   );
 
+  // Phase 25 Stage 3 — the root map kind drives the guided "Add child" menu and drop validation.
+  const mapKind: DitaMapKind = treeResult.parsedRoot?.kind ?? 'map';
+  const rootTag = treeResult.parsedRoot?.rootTag ?? 'map';
+  const rootAddChildTags = useMemo(
+    () => getAllowedMapChildTags(rootTag, mapKind).filter((tag) => INSERTABLE_MAP_CHILD_TAGS.has(tag)),
+    [rootTag, mapKind],
+  );
+  const [draggingTag, setDraggingTag] = useState<string | null>(null);
+  const [dropHint, setDropHint] = useState<string | null>(null);
+  useEffect(() => {
+    if (!dropHint) return;
+    const timer = window.setTimeout(() => setDropHint(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [dropHint]);
+
   // Keys live in the Keyspace tab, never as structure rows.
   const treeNodes = useMemo(() => stripKeydefNodes(treeResult.nodes), [treeResult.nodes]);
 
@@ -546,6 +569,9 @@ export function MapTreePanel({
       createMapTreeNodeRenderer({
         ditavalActive: Boolean(activeDitaval),
         ditavalDisplayMode,
+        mapKind,
+        draggingTag,
+        onDragTagChange: (tag) => setDraggingTag((prev) => (prev === tag ? prev : tag)),
         onOpenTarget: (node) => {
           if (node.resolvedTargetPath) {
             onOpenTopicOrMap(node.resolvedTargetPath);
@@ -563,7 +589,15 @@ export function MapTreePanel({
           onOpenCreateAndMount(getMountParentForNode(node));
         },
       }),
-    [activeDitaval, ditavalDisplayMode, onOpenTopicOrMap, onOpenCreateAndMount, getMountParentForNode],
+    [
+      activeDitaval,
+      ditavalDisplayMode,
+      mapKind,
+      draggingTag,
+      onOpenTopicOrMap,
+      onOpenCreateAndMount,
+      getMountParentForNode,
+    ],
   );
 
   /**
@@ -777,38 +811,63 @@ export function MapTreePanel({
                 </>
               }
             >
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setGroupMenuOpen(false);
-                  onInsertStructure(rootMapPath, null, 'topichead');
-                }}
-              >
-                <Heading className="dita-ctx-icon text-slate-600" aria-hidden="true" />
-                <span className="flex flex-col">
-                  <span>{t('mapTree.groupMenuHeading')}</span>
-                  <span className="text-[10px] leading-tight text-slate-500">
-                    {t('mapTree.groupMenuHeadingHint')}
-                  </span>
-                </span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setGroupMenuOpen(false);
-                  onInsertStructure(rootMapPath, null, 'topicgroup');
-                }}
-              >
-                <Layers className="dita-ctx-icon text-slate-600" aria-hidden="true" />
-                <span className="flex flex-col">
-                  <span>{t('mapTree.groupMenuContainer')}</span>
-                  <span className="text-[10px] leading-tight text-slate-500">
-                    {t('mapTree.groupMenuContainerHint')}
-                  </span>
-                </span>
-              </button>
+              {mapKind === 'bookmap'
+                ? rootAddChildTags.map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      role="menuitem"
+                      data-testid={`map-root-add-${tag}`}
+                      onClick={() => {
+                        setGroupMenuOpen(false);
+                        onInsertStructure(rootMapPath, null, tag);
+                      }}
+                    >
+                      <FolderPlus className="dita-ctx-icon text-slate-600" aria-hidden="true" />
+                      <span className="flex flex-col">
+                        <span>{localizedMapTagLabel(t, tag)}</span>
+                        <span className="font-mono text-[10px] leading-tight text-slate-500">
+                          {tag}
+                        </span>
+                      </span>
+                    </button>
+                  ))
+                : (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setGroupMenuOpen(false);
+                        onInsertStructure(rootMapPath, null, 'topichead');
+                      }}
+                    >
+                      <Heading className="dita-ctx-icon text-slate-600" aria-hidden="true" />
+                      <span className="flex flex-col">
+                        <span>{t('mapTree.groupMenuHeading')}</span>
+                        <span className="text-[10px] leading-tight text-slate-500">
+                          {t('mapTree.groupMenuHeadingHint')}
+                        </span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setGroupMenuOpen(false);
+                        onInsertStructure(rootMapPath, null, 'topicgroup');
+                      }}
+                    >
+                      <Layers className="dita-ctx-icon text-slate-600" aria-hidden="true" />
+                      <span className="flex flex-col">
+                        <span>{t('mapTree.groupMenuContainer')}</span>
+                        <span className="text-[10px] leading-tight text-slate-500">
+                          {t('mapTree.groupMenuContainerHint')}
+                        </span>
+                      </span>
+                    </button>
+                  </>
+                )}
             </ToolbarMenu>
 
             <div className="ml-auto flex items-center gap-0.5">
@@ -878,7 +937,7 @@ export function MapTreePanel({
               className="w-full rounded-md border border-slate-200 bg-slate-50 py-1 pr-2 pl-6 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
             />
           </div>
-          {ditavals.length > 0 ? (
+          {ditavals.length > 0 || onNewDitaval ? (
             <button
               type="button"
               aria-expanded={showDitavalStrip}
@@ -966,6 +1025,34 @@ export function MapTreePanel({
             })}
           </div>
         </div>
+
+        {/* Phase 25 Stage 4 — author the filter next to where it is applied. */}
+        {onNewDitaval || (onOpenDitaval && activeDitavalPath) ? (
+          <div className="mt-1.5 flex min-w-0 items-center gap-1.5">
+            {onNewDitaval ? (
+              <button
+                type="button"
+                onClick={onNewDitaval}
+                data-testid="map-tree-new-ditaval"
+                title={t('mapTree.ditavalNewTooltip')}
+                className="shrink-0 rounded border border-teal-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-teal-800 hover:bg-teal-50"
+              >
+                {t('mapTree.ditavalNew')}
+              </button>
+            ) : null}
+            {onOpenDitaval && activeDitavalPath ? (
+              <button
+                type="button"
+                onClick={() => onOpenDitaval(activeDitavalPath)}
+                data-testid="map-tree-edit-ditaval"
+                title={t('mapTree.ditavalEditTooltip', { path: activeDitavalPath })}
+                className="shrink-0 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-50"
+              >
+                {t('mapTree.ditavalEdit')}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
         {activeDitaval ? (
           <span
@@ -1066,6 +1153,21 @@ export function MapTreePanel({
               }
             }}
             onMove={({ dragNodes, parentNode, index }) => {
+              // Phase 25 Stage 3 — guided drop: an OASIS-invalid container keeps the tree intact and
+              // explains why instead of writing invalid XML.
+              const parentTag = parentNode ? parentNode.data.tagName : rootTag;
+              const blocked = dragNodes.find(
+                (n) => !canMapNodeAcceptChild(parentTag, n.data.tagName, mapKind),
+              );
+              if (blocked) {
+                setDropHint(
+                  t('mapTree.dropBlocked', {
+                    child: localizedMapTagLabel(t, blocked.data.tagName),
+                    parent: localizedMapTagLabel(t, parentTag),
+                  }),
+                );
+                return;
+              }
               onMoveNodes(
                 dragNodes.map((n) => n.data),
                 parentNode ? parentNode.data : null,
@@ -1076,6 +1178,16 @@ export function MapTreePanel({
             {NodeRenderer}
           </Tree>
         )}
+        {dropHint ? (
+          <p
+            role="status"
+            data-testid="map-drop-hint"
+            aria-label={t('mapTree.dropBlockedAria')}
+            className="mx-2 mb-1 rounded bg-amber-50 px-2 py-1 text-[10.5px] text-amber-800"
+          >
+            {dropHint}
+          </p>
+        ) : null}
       </div>
 
         </>
@@ -1085,6 +1197,7 @@ export function MapTreePanel({
       <MapNodeContextMenu
         target={menuTarget}
         onClose={() => setMenuTarget(null)}
+        mapKind={mapKind}
         locks={locks}
         currentUserId={currentUser?.id ?? null}
         currentUserRole={currentUser?.role ?? null}

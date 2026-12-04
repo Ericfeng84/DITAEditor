@@ -60,6 +60,8 @@ export const zhCNSearchRefactor = {
   'sr.topicType.concept': 'Concept',
   'sr.topicType.task': 'Task',
   'sr.topicType.reference': 'Reference',
+  'sr.topicType.troubleshooting': 'Troubleshooting',
+  'sr.topicType.glossentry': 'Glossentry',
   'sr.topicType.topic': '通用 Topic',
   'sr.filter.pathGlob': '路径匹配',
   'sr.filter.globPlaceholder': '例如 topics/**/*.dita',

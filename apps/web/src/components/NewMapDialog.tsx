@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { DitaMapTemplateType } from '@dita/core';
-import { Network, X } from 'lucide-react';
+import { BookOpen, Network, X } from 'lucide-react';
 import { useI18n } from '../i18n/index.js';
 
 export interface NewMapDialogProps {
@@ -13,6 +13,8 @@ export interface NewMapDialogProps {
     title: string;
     lang: string;
     targetDir: string;
+    /** Bookmap-only `<booktitlealt>`; ignored for a plain `<map>`. */
+    subtitle?: string;
   }) => void;
 }
 
@@ -20,9 +22,11 @@ export function NewMapDialog({ open, onClose, onCreate }: NewMapDialogProps) {
   const { t, locale } = useI18n();
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const [kind, setKind] = useState<DitaMapTemplateType>('map');
   const [fileName, setFileName] = useState('');
   const [mapId, setMapId] = useState('');
   const [title, setTitle] = useState('');
+  const [subtitle, setSubtitle] = useState('');
   // The document language follows the UI language by default (still user-overridable).
   const defaultDocLang = locale === 'en' ? 'en-US' : 'zh-CN';
   const [lang, setLang] = useState(defaultDocLang);
@@ -33,9 +37,12 @@ export function NewMapDialog({ open, onClose, onCreate }: NewMapDialogProps) {
     if (!dialog) return;
     if (open) {
       const slug = `map_${Date.now().toString(36).slice(-4)}`;
+      // The default extension stays `.ditamap` for both kinds; `.bookmap` remains opt-in.
       setFileName(`${slug}.ditamap`);
       setMapId(slug);
       setTitle('');
+      setSubtitle('');
+      setKind('map');
       setLang(defaultDocLang);
       setTargetDir('');
       if (!dialog.open) dialog.showModal();
@@ -57,13 +64,15 @@ export function NewMapDialog({ open, onClose, onCreate }: NewMapDialogProps) {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedSubtitle = subtitle.trim();
     onCreate({
-      kind: 'map',
+      kind,
       fileName: fileName || `${mapId || 'manual'}.ditamap`,
       id: mapId || 'dita_map',
       title: title || t('newMap.mapDefaultTitle'),
       lang,
       targetDir,
+      ...(kind === 'bookmap' && trimmedSubtitle ? { subtitle: trimmedSubtitle } : {}),
     });
     dialogRef.current?.close('ok');
   };
@@ -95,13 +104,55 @@ export function NewMapDialog({ open, onClose, onCreate }: NewMapDialogProps) {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-3.5 p-5 text-xs">
-        <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
-          <div className="flex items-center gap-1.5 font-semibold">
-            <Network className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
-            <span>{t('newMap.standard')}</span>
+        <fieldset>
+          <legend className="mb-1 block font-medium text-slate-700">{t('newMap.kindLabel')}</legend>
+          <div className="grid grid-cols-2 gap-2">
+            {(
+              [
+                {
+                  value: 'map' as const,
+                  label: t('newMap.standard'),
+                  desc: t('newMap.standardDesc'),
+                  badge: t('newMap.kindMapBadge'),
+                  Icon: Network,
+                },
+                {
+                  value: 'bookmap' as const,
+                  label: t('newMap.kindBookmap'),
+                  desc: t('newMap.kindBookmapDesc'),
+                  badge: t('newMap.kindBookmapBadge'),
+                  Icon: BookOpen,
+                },
+              ] as const
+            ).map(({ value, label, desc, badge, Icon }) => {
+              const selected = kind === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  data-testid={`new-map-kind-${value}`}
+                  onClick={() => setKind(value)}
+                  className={`flex flex-col items-start justify-start gap-0 rounded-lg border p-3 text-left transition-colors ${
+                    selected
+                      ? 'border-blue-500 bg-blue-50/60 ring-1 ring-blue-500'
+                      : 'border-slate-200 bg-slate-50/60 hover:bg-slate-100/70'
+                  }`}
+                >
+                  <div className="flex w-full items-center gap-1.5 font-semibold">
+                    <Icon className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
+                    <span>{label}</span>
+                    <span className="ml-auto rounded bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-800">
+                      {badge}
+                    </span>
+                  </div>
+                  <p className="mt-1 w-full text-left text-[11px] leading-snug text-slate-500">{desc}</p>
+                </button>
+              );
+            })}
           </div>
-          <p className="mt-1 text-[11px] text-slate-500">{t('newMap.standardDesc')}</p>
-        </div>
+        </fieldset>
 
         <div>
           <label htmlFor="new-map-title" className="mb-1 block font-medium text-slate-700">
@@ -118,6 +169,23 @@ export function NewMapDialog({ open, onClose, onCreate }: NewMapDialogProps) {
             className="w-full rounded-lg border border-slate-200 px-3 py-1.5 focus:border-blue-500 focus:outline-none"
           />
         </div>
+
+        {kind === 'bookmap' ? (
+          <div>
+            <label htmlFor="new-map-subtitle" className="mb-1 block font-medium text-slate-700">
+              {t('newMap.subtitleLabel')}
+            </label>
+            <input
+              id="new-map-subtitle"
+              data-testid="new-map-subtitle"
+              type="text"
+              value={subtitle}
+              onChange={(e) => setSubtitle(e.target.value)}
+              placeholder={t('newMap.subtitlePlaceholder')}
+              className="w-full rounded-lg border border-slate-200 px-3 py-1.5 focus:border-blue-500 focus:outline-none"
+            />
+          </div>
+        ) : null}
 
         <div className="grid grid-cols-2 gap-3">
           <div>
@@ -191,7 +259,7 @@ export function NewMapDialog({ open, onClose, onCreate }: NewMapDialogProps) {
             type="submit"
             className="rounded-lg bg-blue-600 px-4 py-1.5 font-semibold text-white hover:bg-blue-700"
           >
-            {t('newMap.submit')}
+            {kind === 'bookmap' ? t('newMap.submitBookmap') : t('newMap.submit')}
           </button>
         </div>
       </form>

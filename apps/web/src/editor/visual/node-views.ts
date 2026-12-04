@@ -2,6 +2,8 @@ import type { Node as PMNode } from 'prosemirror-model';
 import type { EditorView, NodeView, NodeViewConstructor, ViewMutationRecord } from 'prosemirror-view';
 import { NodeSelection } from 'prosemirror-state';
 import {
+  getElementLabel,
+  getElementSpec,
   getPmNodeRawAttrs,
   getPmNodeTagName,
   getRawAttr,
@@ -9,11 +11,25 @@ import {
   plainTextFromXmlFragment,
   pmHasMultipleTgroups,
   type DocumentSemanticOverlay,
+  type GlossaryEntrySummary,
 } from '@dita/core';
 import { updateNodeRawAttr } from './commands';
 import { isPrologCollapsed, setPrologCollapsed } from './prolog-collapse.js';
 import { getCurrentLocale, translate } from '../../i18n/index.js';
 import { useReviewStore } from '../../store/review-store.js';
+
+/**
+ * Phase 25 Stage 1: payload handed to the glossary hover card when the pointer enters a
+ * `<term keyref>` / `<abbreviated-form keyref>` whose key resolves to a `<glossentry>` topic.
+ */
+export interface GlossaryHoverRequest {
+  keyref: string;
+  /** Element the card should be anchored to (viewport coordinates are read from it). */
+  anchor: HTMLElement;
+  glossary: GlossaryEntrySummary;
+  /** Workspace-relative path of the glossary topic, used by the "Open glossary entry" action. */
+  targetFilePath?: string;
+}
 
 export interface ImageAltTextInfo {
   altText: string;
@@ -579,10 +595,13 @@ class DitaImageNodeView implements NodeView {
 }
 
 /**
- * Custom NodeView for `<keyword>`, `<xref>`, `<ph>`, and `<term>`:
+ * Custom NodeView for `<keyword>`, `<xref>`, `<ph>`, `<term>`, and `<abbreviated-form>`:
  * - Resolves live `keyref` values from Root Map Keyspace with dashed underline & jump-to-definition
  * - Flags unresolved `keyref`s cleanly in red
  * - Leaves ordinary `<ph>` / `<term>` without `keyref` completely unobtrusive
+ * - For `<abbreviated-form>` shows the resolved glossary display value
+ *   (`glossSurfaceForm` > `glossAcronym`/`glossAbbreviation` > `glossterm`)
+ * - Raises `onGlossaryHover` while the pointer is over a glossary-backed `keyref`
  */
 class DitaRefInlineNodeView implements NodeView {
   dom: HTMLElement;
@@ -590,21 +609,23 @@ class DitaRefInlineNodeView implements NodeView {
   private badge: HTMLElement;
   private jumpBtn: HTMLButtonElement;
   private node: PMNode;
-  private tagName: 'keyword' | 'xref' | 'ph' | 'term';
+  private tagName: 'keyword' | 'xref' | 'ph' | 'term' | 'abbreviated-form';
   private getSemanticOverlay?: () => DocumentSemanticOverlay | null;
   private onJumpToSource?: (filePath: string, line?: number, elementId?: string) => void;
+  private onGlossaryHover?: (request: GlossaryHoverRequest | null) => void;
   private unsubscribe?: () => void;
   private jumpTarget: { filePath: string; line?: number; elementId?: string } | null = null;
 
   constructor(
     node: PMNode,
-    tagName: 'keyword' | 'xref' | 'ph' | 'term',
+    tagName: 'keyword' | 'xref' | 'ph' | 'term' | 'abbreviated-form',
     options: CreateDitaNodeViewsOptions,
   ) {
     this.node = node;
     this.tagName = tagName;
     this.getSemanticOverlay = options.getSemanticOverlay;
     this.onJumpToSource = options.onJumpToSource;
+    this.onGlossaryHover = options.onGlossaryHover;
 
     this.dom = document.createElement('span');
     this.dom.className =
@@ -647,9 +668,29 @@ class DitaRefInlineNodeView implements NodeView {
     this.dom.appendChild(this.badge);
     this.dom.appendChild(this.contentDOM);
     this.dom.appendChild(this.jumpBtn);
+    this.dom.addEventListener('mouseenter', this.handleMouseEnter);
+    this.dom.addEventListener('mouseleave', this.handleMouseLeave);
     this.syncBadge(node);
     this.unsubscribe = options.semanticRegistry?.subscribe(() => this.syncBadge(this.node));
   }
+
+  private handleMouseEnter = (): void => {
+    if (!this.onGlossaryHover) return;
+    const keyref = getRawAttr(getPmNodeRawAttrs(this.node), 'keyref')?.trim() ?? '';
+    if (!keyref) return;
+    const resolved = this.getSemanticOverlay?.()?.keyrefs[keyref];
+    if (!resolved?.glossary) return;
+    this.onGlossaryHover({
+      keyref,
+      anchor: this.dom,
+      glossary: resolved.glossary,
+      targetFilePath: resolved.targetFilePath ?? resolved.glossary.filePath,
+    });
+  };
+
+  private handleMouseLeave = (): void => {
+    this.onGlossaryHover?.(null);
+  };
 
   private syncBadge(node: PMNode) {
     const attrs = getPmNodeRawAttrs(node);
@@ -668,7 +709,19 @@ class DitaRefInlineNodeView implements NodeView {
     if (keyref) {
       if (resolvedKey?.status === 'resolved' && resolvedKey.definition) {
         this.dom.dataset.keyrefStatus = 'resolved';
+        // Phase 25: an `<abbreviated-form>` must expand to the glossary display form, so the
+        // glossary summary wins over the generic key resolution text.
+        const glossary = resolvedKey.glossary;
+        const glossaryText =
+          this.tagName === 'abbreviated-form' && glossary
+            ? (glossary.surfaceForm ||
+                glossary.acronym ||
+                glossary.abbreviation ||
+                glossary.shortForm ||
+                glossary.term)
+            : undefined;
         const displayVal =
+          glossaryText ??
           resolvedKey.resolvedText ??
           resolvedKey.targetFilePath ??
           resolvedKey.definition.href ??
@@ -730,7 +783,7 @@ class DitaRefInlineNodeView implements NodeView {
       return;
     }
 
-    // Plain <ph> / <term> without keyref
+    // Plain <ph> / <term> / <abbreviated-form> without keyref
     this.badge.hidden = true;
   }
 
@@ -746,7 +799,62 @@ class DitaRefInlineNodeView implements NodeView {
   }
 
   destroy(): void {
+    this.dom.removeEventListener('mouseenter', this.handleMouseEnter);
+    this.dom.removeEventListener('mouseleave', this.handleMouseLeave);
+    this.onGlossaryHover?.(null);
     this.unsubscribe?.();
+  }
+}
+
+/**
+ * Phase 25 Stage 1: `<glossPartOfSpeech>` / `<glossStatus>` are atom void blocks whose only
+ * payload is `@value`. The schema `toDOM` renders an empty `<span>`, so this NodeView adds a
+ * localized label plus the raw value while keeping `rawAttrs` untouched for lossless round-trip.
+ */
+class DitaAtomValueNodeView implements NodeView {
+  dom: HTMLElement;
+  private readonly tagName: 'glossPartOfSpeech' | 'glossStatus';
+  private readonly label: HTMLElement;
+  private readonly value: HTMLElement;
+
+  constructor(node: PMNode, tagName: 'glossPartOfSpeech' | 'glossStatus') {
+    this.tagName = tagName;
+    this.dom = document.createElement('span');
+    this.dom.className = `dita-nv-atom-value dita-nv-${tagName}`;
+    this.dom.dataset.ditaTag = tagName;
+    this.dom.contentEditable = 'false';
+
+    this.label = document.createElement('span');
+    this.label.className = 'dita-nv-atom-label';
+
+    this.value = document.createElement('span');
+    this.value.className = 'dita-nv-atom-value-text';
+
+    this.dom.appendChild(this.label);
+    this.dom.appendChild(this.value);
+    this.render(node);
+  }
+
+  private render(node: PMNode): void {
+    const rawValue = getRawAttr(getPmNodeRawAttrs(node), 'value')?.trim() ?? '';
+    const spec = getElementSpec(this.tagName);
+    this.label.textContent = spec ? getElementLabel(spec, getCurrentLocale()) : this.tagName;
+    this.value.textContent = rawValue || '—';
+    this.dom.dataset.empty = String(rawValue === '');
+  }
+
+  update(node: PMNode): boolean {
+    if (node.type.name !== 'dita_' + this.tagName) return false;
+    this.render(node);
+    return true;
+  }
+
+  ignoreMutation(): boolean {
+    return true;
+  }
+
+  destroy(): void {
+    /* nothing to clean up: no listeners, no subscriptions */
   }
 }
 
@@ -1078,6 +1186,11 @@ export interface CreateDitaNodeViewsOptions {
   /** True while the document is not editable (not checked out / viewer / foreign lock). */
   isReadOnly?: () => boolean;
   onJumpToSource?: (filePath: string, line?: number, elementId?: string) => void;
+  /**
+   * Phase 25 Stage 1: fired when the pointer enters/leaves a glossary-backed `keyref`
+   * (`<term keyref>` / `<abbreviated-form keyref>`). `null` means "close the card".
+   */
+  onGlossaryHover?: (request: GlossaryHoverRequest | null) => void;
   /** Opens the image-edit dialog for the `<image>` node at `nodePos`. */
   onEditImage?: (nodePos: number) => void;
 }
@@ -1116,6 +1229,9 @@ export function createDitaNodeViews(
     dita_xref: (node) => new DitaRefInlineNodeView(node, 'xref', options),
     dita_ph: (node) => new DitaRefInlineNodeView(node, 'ph', options),
     dita_term: (node) => new DitaRefInlineNodeView(node, 'term', options),
+    dita_abbreviated_form: (node) => new DitaRefInlineNodeView(node, 'abbreviated-form', options),
+    dita_glossPartOfSpeech: (node) => new DitaAtomValueNodeView(node, 'glossPartOfSpeech'),
+    dita_glossStatus: (node) => new DitaAtomValueNodeView(node, 'glossStatus'),
     cals_table: (node) => new CalsTableNodeView(node),
     cals_colspec: (node) => new CalsColspecNodeView(node),
     unknown_block: (node) => new UnknownPassthroughNodeView(node, 'block'),

@@ -28,7 +28,9 @@ const searchQuerySchema = z.object({
   currentFilePath: z.string().nullable().optional(),
   rootMapPath: z.string().nullable().optional(),
   fileKinds: z.array(z.enum(['topic', 'ditamap', 'ditaval'])).optional(),
-  topicTypes: z.array(z.enum(['concept', 'task', 'reference', 'topic'])).optional(),
+  topicTypes: z
+    .array(z.enum(['concept', 'task', 'reference', 'troubleshooting', 'glossentry', 'topic']))
+    .optional(),
   pathGlob: z.string().optional(),
   /** Hard cap mirrors `@dita/core` (`DEFAULT_WORKSPACE_MAX_MATCHES` 2000, clamped to 5000). */
   maxMatches: z.number().int().positive().max(5000).optional(),

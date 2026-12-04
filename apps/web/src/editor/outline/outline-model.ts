@@ -76,6 +76,7 @@ export interface BuildDocumentOutlineOptions {
 /** Nodes that must never become a drag source (and never receive a "before" drop). */
 export const PINNED_OUTLINE_TAGS: ReadonlySet<string> = new Set([
   'title',
+  'glossterm',
   'colspec',
   'thead',
   'tgroup',
@@ -123,6 +124,7 @@ const STRUCTURE_TAGS: ReadonlySet<string> = new Set([
   'task',
   'reference',
   'glossentry',
+  'troubleshooting',
   // Headline metadata
   'shortdesc',
   'abstract',
@@ -135,6 +137,17 @@ const STRUCTURE_TAGS: ReadonlySet<string> = new Set([
   'taskbody',
   'refbody',
   'refbodydiv',
+  // Troubleshooting workflow (Phase 25)
+  'troublebody',
+  'condition',
+  'troubleSolution',
+  'cause',
+  'remedy',
+  // Glossary body (Phase 25)
+  'glossterm',
+  'glossdef',
+  'glossBody',
+  'glossAlt',
   // Sections
   'section',
   'sectiondiv',
@@ -202,6 +215,7 @@ const STRUCTURAL_LABEL_TAGS: ReadonlySet<string> = new Set([
   'task',
   'reference',
   'glossentry',
+  'troubleshooting',
   'shortdesc',
   'abstract',
   'prolog',
@@ -212,6 +226,11 @@ const STRUCTURAL_LABEL_TAGS: ReadonlySet<string> = new Set([
   'taskbody',
   'refbody',
   'refbodydiv',
+  'troublebody',
+  'troubleSolution',
+  'glossBody',
+  'glossAlt',
+  'glossdef',
   'section',
   'sectiondiv',
   'example',
@@ -240,6 +259,7 @@ const CATEGORY_BY_TAG: Readonly<Record<string, OutlineNodeCategory>> = {
   task: 'topic',
   reference: 'topic',
   glossentry: 'topic',
+  troubleshooting: 'topic',
 
   section: 'section',
   sectiondiv: 'section',
@@ -252,6 +272,16 @@ const CATEGORY_BY_TAG: Readonly<Record<string, OutlineNodeCategory>> = {
   taskbody: 'section',
   refbody: 'section',
   refbodydiv: 'section',
+  troublebody: 'section',
+  glossBody: 'section',
+  glossAlt: 'section',
+  glossdef: 'section',
+
+  condition: 'note',
+  cause: 'task',
+  remedy: 'task',
+  troubleSolution: 'task',
+  glossterm: 'metadata',
 
   prereq: 'task',
   context: 'task',
@@ -434,6 +464,11 @@ function extractLabel(node: PMNode, tag: string, locale: UiLocale | string): str
     const keyref = getRawAttr(rawAttrs, 'keyref');
     if (keyref) return truncate(keyref);
     return localizedTagLabel(tag, locale);
+  }
+
+  if (tag === 'glossentry') {
+    const term = findDirectChildText(node, 'glossterm');
+    if (term) return truncate(term);
   }
 
   if (STRUCTURAL_LABEL_TAGS.has(tag)) return truncate(localizedTagLabel(tag, locale));

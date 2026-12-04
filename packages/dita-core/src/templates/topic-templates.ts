@@ -2,7 +2,13 @@
  * Standard DITA 1.3 topic templates and Phase 1 built-in showcase documents.
  */
 
-export type DitaTopicTemplateType = 'concept' | 'task' | 'reference' | 'topic';
+export type DitaTopicTemplateType =
+  | 'concept'
+  | 'task'
+  | 'reference'
+  | 'topic'
+  | 'troubleshooting'
+  | 'glossentry';
 
 export interface CreateTopicTemplateOptions {
   id?: string;
@@ -240,6 +246,125 @@ export function createTopicTemplate(
         '    </section>',
         '  </refbody>',
         '</reference>',
+        '',
+      ].join('\n');
+    }
+
+    case 'troubleshooting': {
+      if (english) {
+        const title = escapeText(options.title ?? 'New Troubleshooting Topic');
+        const shortdesc = escapeText(
+          options.shortdesc ??
+            'Summarize the symptom, its impact, and what the reader needs before starting to diagnose it.',
+        );
+        return [
+          '<?xml version="1.0" encoding="UTF-8"?>',
+          '<!DOCTYPE troubleshooting PUBLIC "-//OASIS//DTD DITA Troubleshooting//EN" "troubleshooting.dtd">',
+          `<troubleshooting id="${id}" xml:lang="${lang}">`,
+          `  <title>${title}</title>`,
+          `  <shortdesc>${shortdesc}</shortdesc>`,
+          '  <troublebody>',
+          '    <condition>',
+          '      <p>Describe the symptom the reader observes, such as an error message, a log excerpt, or an unexpected behaviour.</p>',
+          '    </condition>',
+          '    <troubleSolution>',
+          '      <cause>',
+          '        <p>Explain one possible cause of this symptom.</p>',
+          '      </cause>',
+          '      <remedy>',
+          '        <steps>',
+          '          <step>',
+          '            <cmd>Write the first diagnostic or corrective action here.</cmd>',
+          '          </step>',
+          '        </steps>',
+          '      </remedy>',
+          '    </troubleSolution>',
+          '  </troublebody>',
+          '</troubleshooting>',
+          '',
+        ].join('\n');
+      }
+      const title = escapeText(options.title ?? '新建故障排查主题');
+      const shortdesc = escapeText(
+        options.shortdesc ?? '简要描述故障现象、影响范围，以及读者开始排查前需要具备的前置条件。',
+      );
+      return [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<!DOCTYPE troubleshooting PUBLIC "-//OASIS//DTD DITA Troubleshooting//EN" "troubleshooting.dtd">',
+        `<troubleshooting id="${id}" xml:lang="${lang}">`,
+        `  <title>${title}</title>`,
+        `  <shortdesc>${shortdesc}</shortdesc>`,
+        '  <troublebody>',
+        '    <condition>',
+        '      <p>在此描述读者观察到的症状，例如错误提示、日志片段或异常行为。</p>',
+        '    </condition>',
+        '    <troubleSolution>',
+        '      <cause>',
+        '        <p>在此说明导致该症状的一个可能原因。</p>',
+        '      </cause>',
+        '      <remedy>',
+        '        <steps>',
+        '          <step>',
+        '            <cmd>在此填写第一步排查或修复操作。</cmd>',
+        '          </step>',
+        '        </steps>',
+        '      </remedy>',
+        '    </troubleSolution>',
+        '  </troublebody>',
+        '</troubleshooting>',
+        '',
+      ].join('\n');
+    }
+
+    case 'glossentry': {
+      // OASIS DITA 1.3 `glossentry.content` = (glossterm, glossdef?, prolog?, glossBody?,
+      // related-links?, glossentry*) — there is no <title>/<shortdesc>; `<glossterm>` is the heading.
+      if (english) {
+        const term = escapeText(options.title ?? 'New Glossary Term');
+        const definition = escapeText(
+          options.shortdesc ?? 'Write the definition of this term here.',
+        );
+        return [
+          '<?xml version="1.0" encoding="UTF-8"?>',
+          '<!DOCTYPE glossentry PUBLIC "-//OASIS//DTD DITA Glossary Entry//EN" "glossentry.dtd">',
+          `<glossentry id="${id}" xml:lang="${lang}">`,
+          `  <glossterm>${term}</glossterm>`,
+          '  <glossdef>',
+          `    <p>${definition}</p>`,
+          '  </glossdef>',
+          '  <glossBody>',
+          '    <glossPartOfSpeech value="noun"/>',
+          '    <glossStatus value="preferred"/>',
+          `    <glossSurfaceForm>${term}</glossSurfaceForm>`,
+          '    <glossUsage>Explain when and how this term should be used.</glossUsage>',
+          '    <glossAlt>',
+          '      <glossAcronym>ACRONYM</glossAcronym>',
+          '    </glossAlt>',
+          '  </glossBody>',
+          '</glossentry>',
+          '',
+        ].join('\n');
+      }
+      const term = escapeText(options.title ?? '新建术语');
+      const definition = escapeText(options.shortdesc ?? '在此撰写该术语的定义。');
+      return [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<!DOCTYPE glossentry PUBLIC "-//OASIS//DTD DITA Glossary Entry//EN" "glossentry.dtd">',
+        `<glossentry id="${id}" xml:lang="${lang}">`,
+        `  <glossterm>${term}</glossterm>`,
+        '  <glossdef>',
+        `    <p>${definition}</p>`,
+        '  </glossdef>',
+        '  <glossBody>',
+        '    <glossPartOfSpeech value="noun"/>',
+        '    <glossStatus value="preferred"/>',
+        `    <glossSurfaceForm>${term}</glossSurfaceForm>`,
+        '    <glossUsage>在此说明该术语的使用场景与注意事项。</glossUsage>',
+        '    <glossAlt>',
+        '      <glossAcronym>缩略词</glossAcronym>',
+        '    </glossAlt>',
+        '  </glossBody>',
+        '</glossentry>',
         '',
       ].join('\n');
     }

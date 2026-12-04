@@ -78,6 +78,11 @@ export interface ManualCreateInput {
   initGit?: boolean;
   /** Phase 16: authored language for a newly created/imported manual. */
   sourceLang?: string | null;
+  /**
+   * Phase 25 Stage 3: root map kind for a newly created starter manual. Defaults to `map`;
+   * `bookmap` scaffolds an OASIS `<bookmap>` root map.
+   */
+  rootMapKind?: 'map' | 'bookmap';
 }
 
 export interface ManualUpdateInput {
@@ -213,7 +218,7 @@ export async function countManualFiles(rootDir: string): Promise<ManualStats> {
       if (!entry.isFile()) continue;
       const lower = entry.name.toLowerCase();
       if (lower.endsWith('.dita')) stats.totalTopics += 1;
-      else if (lower.endsWith('.ditamap')) stats.totalMaps += 1;
+      else if (lower.endsWith('.ditamap') || lower.endsWith('.bookmap')) stats.totalMaps += 1;
     }
   };
 
@@ -771,6 +776,7 @@ export class ManualRegistryService {
         parentDir: input.parentDir?.trim() || this.importsRootDir,
         scaffold: input.scaffold ?? 'starter',
         locale,
+        ...(input.rootMapKind ? { rootMapKind: input.rootMapKind } : {}),
       });
       snapshotRoot = snapshot.rootDir;
     }
@@ -1092,7 +1098,11 @@ export async function inferSourceLangFromDirectory(
   if (defaultRootMap?.trim()) mapCandidates.push(defaultRootMap.trim());
   const rootEntries = await readdir(rootDir, { withFileTypes: true }).catch(() => []);
   for (const entry of rootEntries) {
-    if (entry.isFile() && entry.name.toLowerCase().endsWith('.ditamap')) {
+    if (
+      entry.isFile() &&
+      (entry.name.toLowerCase().endsWith('.ditamap') ||
+        entry.name.toLowerCase().endsWith('.bookmap'))
+    ) {
       mapCandidates.push(entry.name);
       continue;
     }

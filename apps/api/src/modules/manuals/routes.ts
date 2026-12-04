@@ -29,6 +29,8 @@ const createManualSchema = z.object({
   initGit: z.boolean().optional(),
   /** Phase 16: authored language (`en`, `zh-CN`, …); inferred from `xml:lang` when omitted. */
   sourceLang: z.string().trim().min(2).max(35).nullable().optional(),
+  /** Phase 25 Stage 3: starter root map kind; `bookmap` scaffolds an OASIS `<bookmap>` root. */
+  rootMapKind: z.enum(['map', 'bookmap']).optional(),
 });
 
 const updateManualSchema = z.object({
@@ -116,6 +118,7 @@ export function registerManualRoutes(app: FastifyInstance, options: ManualRouteO
         scaffold: parsed.data.scaffold as WorkspaceScaffold | undefined,
         files: parsed.data.files,
         initGit: parsed.data.initGit,
+        ...(parsed.data.rootMapKind === undefined ? {} : { rootMapKind: parsed.data.rootMapKind }),
         ...(parsed.data.sourceLang === undefined ? {} : { sourceLang: parsed.data.sourceLang }),
       },
       user,

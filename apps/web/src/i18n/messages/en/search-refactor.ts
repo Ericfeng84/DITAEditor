@@ -60,6 +60,8 @@ export const enSearchRefactor = {
   'sr.topicType.concept': 'Concept',
   'sr.topicType.task': 'Task',
   'sr.topicType.reference': 'Reference',
+  'sr.topicType.troubleshooting': 'Troubleshooting',
+  'sr.topicType.glossentry': 'Glossentry',
   'sr.topicType.topic': 'Generic topic',
   'sr.filter.pathGlob': 'Path glob',
   'sr.filter.globPlaceholder': 'e.g. topics/**/*.dita',

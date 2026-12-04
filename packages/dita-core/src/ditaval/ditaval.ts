@@ -539,6 +539,9 @@ export function createDitavalTemplate(options: { description?: string } = {}): s
     : '';
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
+    // DITA 1.3 `.ditaval` files carry the DITAVAL public identifier; without it DITA-OT has no
+    // grammar to validate the filter file and editors cannot resolve the DTD for completion.
+    '<!DOCTYPE val PUBLIC "-//OASIS//DTD DITA DITAVAL//EN" "ditaval.dtd">',
     `${comment}<val>`,
     '  <prop att="audience" val="admin" action="include"/>',
     '  <prop att="otherprops" val="internal" action="exclude"/>',

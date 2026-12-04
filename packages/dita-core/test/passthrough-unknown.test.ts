@@ -42,13 +42,20 @@ describe('Passthrough unknown_block / unknown_inline fidelity', () => {
     expect(unknownPreBlocks.map((n) => String(n.attrs.tagName))).toEqual(['screen']);
     expect(unknownPreBlocks[0]!.textContent).toContain('  Output: out/manual.pdf');
 
-    // Unknown inline tags (including empty self-closing <acme-marker/> and <abbreviated-form/>)
+    // Unknown inline tags (including empty self-closing <acme-marker/>)
     const unknownInlines = collectNodes(pmDoc, (n) => n.type.name === 'unknown_inline');
     const unknownInlineTags = unknownInlines.map((n) => String(n.attrs.tagName));
     expect(unknownInlineTags).toContain('tm');
-    expect(unknownInlineTags).toContain('abbreviated-form');
     expect(unknownInlineTags).toContain('acme-tag');
     expect(unknownInlineTags).toContain('acme-marker');
+    expect(unknownInlineTags).not.toContain('abbreviated-form');
+
+    // <abbreviated-form> is modeled as an inline node (Phase 25 Stage 1), never a Mark.
+    const abbreviatedForms = collectNodes(pmDoc, (n) => n.type.name === 'dita_abbreviated_form');
+    expect(abbreviatedForms).toHaveLength(1);
+    const abbreviatedAttrs = abbreviatedForms[0]!.attrs.rawAttrs as RawAttrs;
+    expect(abbreviatedAttrs.map((a) => [a.name, a.value])).toEqual([['keyref', 'gloss_dita']]);
+    expect(abbreviatedForms[0]!.childCount).toBe(0);
 
     // Verify rawAttrs preservation on custom unknown element
     const acmeCallout = unknownBlocks.find((n) => n.attrs.tagName === 'acme-callout')!;
@@ -67,16 +74,16 @@ describe('Passthrough unknown_block / unknown_inline fidelity', () => {
     expect(pmDocToXml(pmDoc)).toBe(xml);
   });
 
-  it('preserves specialized root topic types and XML namespaces via unknown_block', () => {
+  it('preserves a modeled specialized root topic type and XML namespaces', () => {
     const xml = readFileSync(
       join(FIXTURES_DIR, '08-namespaces-and-specialized-root.dita'),
       'utf8',
     );
     const { pmDoc } = xmlToPmDoc(xml);
 
+    // <troubleshooting> is modeled as `dita_troubleshooting` since Phase 25 Stage 1.
     const rootNode = pmDoc.firstChild!;
-    expect(rootNode.type.name).toBe('unknown_block');
-    expect(rootNode.attrs.tagName).toBe('troubleshooting');
+    expect(rootNode.type.name).toBe('dita_troubleshooting');
 
     const rootAttrs = rootNode.attrs.rawAttrs as RawAttrs;
     expect(rootAttrs.map((a) => a.name)).toEqual([

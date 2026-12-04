@@ -210,6 +210,7 @@ function isExternalScope(scope: string | null | undefined): boolean {
 }
 
 function titleOf(root: slimdom.Element): string | undefined {
+  let booktitle: slimdom.Element | null = null;
   for (const child of root.childNodes) {
     if (child.nodeType !== ELEMENT_NODE) continue;
     const el = child as slimdom.Element;
@@ -217,6 +218,25 @@ function titleOf(root: slimdom.Element): string | undefined {
       const text = normalizedText(el.textContent, 300);
       if (text) return text;
     }
+    // `<glossentry>` has no `<title>`: OASIS DITA 1.3 uses `<glossterm>` as its heading element.
+    if (el.tagName === 'glossterm') {
+      const text = normalizedText(el.textContent, 300);
+      if (text) return text;
+    }
+    if (el.tagName === 'booktitle') booktitle = el;
+  }
+  // `<bookmap>` keeps its title under `<booktitle>/<mainbooktitle>` (Stage 3 readiness).
+  if (booktitle) {
+    for (const child of booktitle.childNodes) {
+      if (child.nodeType !== ELEMENT_NODE) continue;
+      const el = child as slimdom.Element;
+      if (el.tagName === 'mainbooktitle') {
+        const text = normalizedText(el.textContent, 300);
+        if (text) return text;
+      }
+    }
+    const fallback = normalizedText(booktitle.textContent, 300);
+    if (fallback) return fallback;
   }
   return undefined;
 }
@@ -294,7 +314,12 @@ function buildEdge(params: EdgeBuilderParams): ReferenceEdge | null {
 
 function mapHrefKind(element: slimdom.Element, href: string, format: string | undefined): ReferenceKind {
   if (element.tagName === 'ditavalref') return 'ditavalref';
-  if (element.tagName === 'mapref' || format === 'ditamap' || /\.ditamap(#|$)/i.test(href)) {
+  if (
+    element.tagName === 'mapref' ||
+    format === 'ditamap' ||
+    format === 'bookmap' ||
+    /\.(?:ditamap|bookmap)(#|$)/i.test(href)
+  ) {
     return 'map-mapref';
   }
   if (element.tagName === 'keydef') return 'map-keydef';

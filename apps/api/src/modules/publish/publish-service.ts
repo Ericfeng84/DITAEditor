@@ -87,7 +87,7 @@ export const PUBLISH_REVIEW_MODES: readonly PublishReviewMode[] = [
  * files are only touched when they actually carry Oxygen markup.
  */
 const REVIEW_TOPIC_EXTENSIONS = new Set(['.dita', '.xml']);
-const REVIEW_SKIP_EXTENSIONS = new Set(['.ditamap', '.ditaval']);
+const REVIEW_SKIP_EXTENSIONS = new Set(['.ditamap', '.bookmap', '.ditaval']);
 
 /** Normalizes whatever was stored in `options_json.review` back into a known review mode. */
 export function normalizeReviewMode(value: unknown): PublishReviewMode {

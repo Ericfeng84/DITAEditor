@@ -490,7 +490,10 @@ export type OverlayCreateKind =
   | 'task'
   | 'reference'
   | 'topic'
+  | 'troubleshooting'
+  | 'glossentry'
   | 'map'
+  | 'bookmap'
   | 'ditaval';
 
 const DITAVAL_TEMPLATE = [
@@ -504,9 +507,15 @@ const DITAVAL_TEMPLATE = [
 /** Same bytes `WorkspaceManager.createFromTemplate` writes, generated without disk I/O. */
 export function buildTemplateContent(
   kind: OverlayCreateKind,
-  options: { id?: string; title?: string; lang?: string } = {},
+  options: {
+    id?: string;
+    title?: string;
+    lang?: string;
+    subtitle?: string;
+    edition?: string;
+  } = {},
 ): string {
-  if (kind === 'map') {
+  if (kind === 'map' || kind === 'bookmap') {
     return createMapTemplate(kind, options);
   }
   if (kind === 'ditaval') {

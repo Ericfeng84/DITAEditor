@@ -462,6 +462,8 @@
   font-family: var(--font-mono);
   font-size: 0.78em;
   font-weight: 600;
+  /* Keep the badge from gluing into the resolved text (`key:term_mttrmean time to repair`). */
+  margin-right: 0.25rem;
   opacity: 0.85;
 }
 
@@ -616,4 +618,126 @@
 .dita-tag-mode-tags .dita-prosemirror-doc .dita-find-match-active,
 .dita-tag-mode-all .dita-prosemirror-doc .dita-find-match-active {
   background-color: rgba(245, 158, 11, 0.42);
+}
+
+/* ---------------------------------------------------------------------------
+ * Phase 25 Stage 1 — troubleshooting (condition / cause / remedy) and glossary
+ * (glossterm / glossdef / glossBody / glossAlt) visual accents.
+ * Slate-consistent, deliberately subtle: a tinted left rail plus a quiet
+ * surface so the workflow reads at a glance without competing with callouts.
+ * ------------------------------------------------------------------------- */
+
+.dita-prosemirror-doc section[data-dita-tag="troublebody"] {
+  margin: 0.9rem 0;
+}
+
+.dita-prosemirror-doc section[data-dita-tag="condition"] {
+  margin: 0.75rem 0;
+  border-radius: 8px;
+  border: 1px solid #fde68a;
+  border-left-width: 4px;
+  border-left-color: #d97706;
+  background: #fffbeb;
+  padding: 0.55rem 0.85rem;
+}
+
+.dita-prosemirror-doc section[data-dita-tag="troubleSolution"] {
+  margin: 0.9rem 0;
+  border-left: 2px solid #e2e8f0;
+  padding-left: 0.85rem;
+}
+
+.dita-prosemirror-doc section[data-dita-tag="cause"] {
+  margin: 0.75rem 0;
+  border-radius: 8px;
+  border: 1px solid #fecdd3;
+  border-left-width: 4px;
+  border-left-color: #e11d48;
+  background: #fff1f2;
+  padding: 0.55rem 0.85rem;
+}
+
+.dita-prosemirror-doc section[data-dita-tag="remedy"] {
+  margin: 0.75rem 0;
+  border-radius: 8px;
+  border: 1px solid #a7f3d0;
+  border-left-width: 4px;
+  border-left-color: #059669;
+  background: #ecfdf5;
+  padding: 0.55rem 0.85rem;
+}
+
+.dita-prosemirror-doc p[data-dita-tag="responsibleParty"] {
+  margin: 0.35rem 0 0.6rem;
+  font-size: 0.85em;
+  color: #64748b;
+}
+
+.dita-prosemirror-doc h1[data-dita-tag="glossterm"] {
+  margin: 0.4rem 0 0.5rem;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.dita-prosemirror-doc section[data-dita-tag="glossdef"] {
+  margin: 0.6rem 0;
+  border-left: 3px solid #ddd6fe;
+  padding-left: 0.85rem;
+}
+
+.dita-prosemirror-doc section[data-dita-tag="glossBody"] {
+  margin: 0.8rem 0;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  padding: 0.55rem 0.85rem;
+}
+
+.dita-prosemirror-doc div[data-dita-tag="glossAlt"] {
+  margin: 0.5rem 0;
+  border-radius: 6px;
+  border: 1px dashed #cbd5e1;
+  padding: 0.35rem 0.6rem;
+}
+
+/* `<glossPartOfSpeech>` / `<glossStatus>` are atom void blocks: label + @value chip. */
+.dita-nv-atom-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  margin: 0.15rem 0.35rem 0.15rem 0;
+  border-radius: 4px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  padding: 0.05rem 0.4rem;
+  font-size: 0.8em;
+  user-select: none;
+}
+
+.dita-nv-atom-label {
+  color: #64748b;
+}
+
+.dita-nv-atom-value-text {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: #334155;
+}
+
+.dita-nv-atom-value[data-empty="true"] .dita-nv-atom-value-text {
+  color: #94a3b8;
+  font-weight: 400;
+}
+
+/* `<abbreviated-form>` expands to the glossary display value; keep it quiet but discoverable. */
+.dita-nv-abbreviated-form {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.2rem;
+  border-radius: 4px;
+  border-bottom: 1px dashed #a78bfa;
+  background: #f5f3ff;
+  padding: 0 0.25rem;
+  color: #6d28d9;
 }

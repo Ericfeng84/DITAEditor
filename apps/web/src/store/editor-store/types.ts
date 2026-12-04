@@ -1,4 +1,5 @@
 import type {
+  BookmapMetadata,
   DitaFileKind,
   DitaMapTemplateType,
   DitaProfilingAttrName,
@@ -63,7 +64,7 @@ export interface OpenEditorTab {
   fileName: string;
   title: string;
   kind: DitaFileKind;
-  docType: DitaTopicTemplateType | 'map' | 'ditaval' | 'other';
+  docType: DitaTopicTemplateType | DitaMapTemplateType | 'ditaval' | 'other';
   baselineXml: string;
   xml: string;
   mode: EditorViewMode;
@@ -417,6 +418,8 @@ export interface EditorWorkbenchState {
     value: string | null,
   ) => Promise<boolean>;
   updateMapRootTitle: (mapPath: string, title: string) => Promise<void>;
+  /** Phase 25 Stage 3: patch `<booktitle>` / `<bookmeta>` leaves of a `<bookmap>`. */
+  updateBookmapMetadata: (mapPath: string, patch: Partial<BookmapMetadata>) => Promise<void>;
   deleteMapTreeNode: (mapPath: string, elementPath: number[]) => Promise<void>;
   jumpToMapNodeSource: (mapPath: string, line?: number) => Promise<void>;
 
@@ -435,6 +438,20 @@ export interface EditorWorkbenchState {
     title: string;
     lang: string;
     targetDir?: string;
+    /** Bookmap-only `<booktitlealt>`. */
+    subtitle?: string;
+  }) => Promise<void>;
+  /**
+   * Phase 25 Stage 4: create a `.ditaval` profiling filter (default folder `ditaval/`) and open it
+   * straight into the visual rule editor.
+   */
+  createNewDitavalFile: (options: {
+    fileName: string;
+    targetDir?: string;
+    /** Optional `<!-- description -->` comment written into the file. */
+    description?: string;
+    /** `false` writes an empty `<val/>` instead of the starter rule set. */
+    starterRules?: boolean;
   }) => Promise<void>;
   importSingleLocalFile: (fileName: string, content: string) => Promise<void>;
   createWorkspaceFolder: (dirPath: string) => Promise<void>;

@@ -167,6 +167,10 @@ export function getPmDocTitle(doc: PMNode): string | null {
   const titleText = normalizeTitleText(findDirectPmChildByTag(root, 'title'));
   if (titleText) return titleText;
 
+  // `<glossentry>` has no `<title>`: OASIS DITA 1.3 uses `<glossterm>` as its heading element.
+  const glossTermText = normalizeTitleText(findDirectPmChildByTag(root, 'glossterm'));
+  if (glossTermText) return glossTermText;
+
   const attrTitle = getRawAttr(getPmNodeRawAttrs(root), 'title')?.trim();
   return attrTitle || null;
 }

@@ -1,24 +1,30 @@
+import { useEffect, useRef } from 'react';
 import type { NodeRendererProps } from 'react-arborist';
-import type { DitavalDisplayMode } from '@dita/core';
+import { canMapNodeAcceptChild, type DitaMapKind, type DitavalDisplayMode } from '@dita/core';
 import {
   AlertTriangle,
   BookMarked,
   BookOpen,
   BookText,
+  Bookmark,
   ChevronDown,
   ChevronRight,
   FilePlus2,
   FileText,
   Folder,
   Layers,
+  Library,
   ListChecks,
+  ListOrdered,
   MoreVertical,
   Network,
   ScrollText,
+  Wrench,
 } from 'lucide-react';
 import { profilingBadgeClasses } from '../components/profiling-badge-palette.js';
 import { sanitizeCssColor } from '../editor/visual/conref-renderer';
 import type { CompositeMapTreeNode } from './map-tree-utils';
+import { localizedMapTagLabel } from './map-tag-labels';
 import { useI18n } from '../i18n/index.js';
 
 export interface MapNodeRowActions {
@@ -41,6 +47,12 @@ export interface MapNodeRowActions {
     openedByKeyboard: boolean,
     restoreEl: HTMLElement | null,
   ) => void;
+  /** Phase 25 Stage 3 — root map kind, used for guided drop validation. */
+  mapKind?: DitaMapKind;
+  /** Tag currently being dragged (`null` when no drag is in flight). */
+  draggingTag?: string | null;
+  /** Lets the panel learn which tag started dragging, so every row can show drop validity. */
+  onDragTagChange?: (tagName: string | null) => void;
 }
 
 function NodeKindIcon({ data }: { data: CompositeMapTreeNode }) {
@@ -56,6 +68,40 @@ function NodeKindIcon({ data }: { data: CompositeMapTreeNode }) {
   if (data.tagName === 'chapter' || data.tagName === 'appendix' || data.tagName === 'preface') {
     return <BookMarked className="h-3.5 w-3.5 shrink-0 text-blue-600" aria-hidden="true" />;
   }
+  // Phase 25 Stage 3 — the rest of the Bookmap navigation vocabulary.
+  if (data.tagName === 'notices') {
+    return <ScrollText className="h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden="true" />;
+  }
+  if (data.tagName === 'booklists') {
+    return <Library className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />;
+  }
+  if (
+    data.tagName === 'toc' ||
+    data.tagName === 'figurelist' ||
+    data.tagName === 'tablelist' ||
+    data.tagName === 'glossarylist' ||
+    data.tagName === 'indexlist' ||
+    data.tagName === 'abbreviatedlist' ||
+    data.tagName === 'trademarklist' ||
+    data.tagName === 'bibliolist'
+  ) {
+    return <ListOrdered className="h-3.5 w-3.5 shrink-0 text-indigo-600" aria-hidden="true" />;
+  }
+  if (
+    data.tagName === 'colophon' ||
+    data.tagName === 'dedication' ||
+    data.tagName === 'draftintro' ||
+    data.tagName === 'bookabstract' ||
+    data.tagName === 'amendments'
+  ) {
+    return <Bookmark className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />;
+  }
+  if (data.tagName === 'glossref') {
+    return <BookOpen className="h-3.5 w-3.5 shrink-0 text-violet-600" aria-hidden="true" />;
+  }
+  if (data.tagName === 'reltable') {
+    return <ListChecks className="h-3.5 w-3.5 shrink-0 text-teal-600" aria-hidden="true" />;
+  }
   // Topic type of the referenced file (own `type=` attribute wins, else the scanned root element).
   switch (data.topicType) {
     case 'concept':
@@ -66,6 +112,10 @@ function NodeKindIcon({ data }: { data: CompositeMapTreeNode }) {
       return <BookText className="h-3.5 w-3.5 shrink-0 text-sky-600" aria-hidden="true" />;
     case 'topic':
       return <ScrollText className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />;
+    case 'troubleshooting':
+      return <Wrench className="h-3.5 w-3.5 shrink-0 text-rose-600" aria-hidden="true" />;
+    case 'glossentry':
+      return <BookOpen className="h-3.5 w-3.5 shrink-0 text-violet-600" aria-hidden="true" />;
     default:
       return <FileText className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />;
   }
@@ -78,6 +128,26 @@ const TAG_PILL_STYLES: Record<string, string> = {
   appendix: 'bg-blue-100 text-blue-800',
   topichead: 'bg-slate-200 text-slate-700',
   topicgroup: 'bg-slate-100 text-slate-500',
+  frontmatter: 'bg-indigo-100 text-indigo-800',
+  backmatter: 'bg-indigo-100 text-indigo-800',
+  preface: 'bg-blue-100 text-blue-800',
+  notices: 'bg-amber-100 text-amber-800',
+  booklists: 'bg-slate-200 text-slate-700',
+  toc: 'bg-indigo-100 text-indigo-800',
+  figurelist: 'bg-indigo-100 text-indigo-800',
+  tablelist: 'bg-indigo-100 text-indigo-800',
+  glossarylist: 'bg-violet-100 text-violet-800',
+  indexlist: 'bg-indigo-100 text-indigo-800',
+  abbreviatedlist: 'bg-indigo-100 text-indigo-800',
+  trademarklist: 'bg-indigo-100 text-indigo-800',
+  bibliolist: 'bg-indigo-100 text-indigo-800',
+  colophon: 'bg-slate-100 text-slate-600',
+  dedication: 'bg-slate-100 text-slate-600',
+  draftintro: 'bg-slate-100 text-slate-600',
+  bookabstract: 'bg-slate-100 text-slate-600',
+  amendments: 'bg-slate-100 text-slate-600',
+  glossref: 'bg-violet-100 text-violet-800',
+  reltable: 'bg-teal-100 text-teal-800',
 };
 
 export function createMapTreeNodeRenderer(actions: MapNodeRowActions) {
@@ -89,6 +159,26 @@ export function createMapTreeNodeRenderer(actions: MapNodeRowActions) {
     const { t } = useI18n();
     const data = node.data;
     const hasExpandable = Boolean(data.children && data.children.length > 0);
+    // Phase 25 Stage 3 — report the dragged tag so every row can preview drop validity. Only the
+    // row that actually started (and ended) the drag reports, so the panel state never flickers.
+    const wasDragging = useRef(false);
+    useEffect(() => {
+      if (node.isDragging) {
+        wasDragging.current = true;
+        actions.onDragTagChange?.(data.tagName);
+      } else if (wasDragging.current) {
+        wasDragging.current = false;
+        actions.onDragTagChange?.(null);
+      }
+    }, [actions, node, node.isDragging, data.tagName]);
+    const mapKind = actions.mapKind ?? 'map';
+    const draggingTag = actions.draggingTag ?? null;
+    const dropValidity =
+      draggingTag && !node.isDragging
+        ? canMapNodeAcceptChild(data.tagName, draggingTag, mapKind)
+          ? 'valid'
+          : 'invalid'
+        : null;
     // A `missing` target is a to-do (amber hint + quick fix); `escaped` / `cycle` are real errors.
     const targetStatus =
       data.targetStatus ?? (data.href && !data.targetExists ? 'missing' : undefined);
@@ -119,6 +209,24 @@ export function createMapTreeNodeRenderer(actions: MapNodeRowActions) {
         data-map-row="true"
         data-map-tag={data.tagName}
         data-map-path={data.resolvedTargetPath ?? ''}
+        {...(dropValidity ? { 'data-drop-validity': dropValidity } : {})}
+        // Phase 25 Stage 4 — additive HTML5 payload so a row can be dropped into a `<reltable>`
+        // cell. react-arborist keeps owning the tree-internal move; this only publishes the target
+        // path on the same `dragstart` and never calls `preventDefault()`.
+        onDragStart={(ev) => {
+          if (!data.resolvedTargetPath) return;
+          ev.dataTransfer.setData(
+            'application/x-dita-map-topic',
+            JSON.stringify({
+              path: data.resolvedTargetPath,
+              ownerMapPath: data.ownerMapPath,
+              tagName: data.tagName,
+              ...(data.topicType ? { topicType: data.topicType } : {}),
+              ...(data.label ? { label: data.label } : {}),
+            }),
+          );
+          ev.dataTransfer.setData('text/plain', data.resolvedTargetPath);
+        }}
         style={{
           ...style,
           ...(isFlagged && !node.isSelected && flagBg ? { backgroundColor: flagBg } : {}),
@@ -145,8 +253,14 @@ export function createMapTreeNodeRenderer(actions: MapNodeRowActions) {
           node.isSelected
             ? 'bg-blue-50 text-blue-950 ring-1 ring-blue-300/80'
             : node.willReceiveDrop
-              ? 'bg-sky-50 ring-1 ring-sky-400'
-              : 'text-slate-700 hover:bg-slate-100/90'
+              ? dropValidity === 'invalid'
+                ? 'bg-rose-50 ring-1 ring-rose-400'
+                : 'bg-sky-50 ring-1 ring-sky-400'
+              : dropValidity === 'valid'
+                ? 'ring-1 ring-emerald-300/70'
+                : dropValidity === 'invalid'
+                  ? 'opacity-60'
+                  : 'text-slate-700 hover:bg-slate-100/90'
         } ${data.isSubmapChild ? 'border-l-2 border-sky-200' : ''} ${
           isExcluded && actions.ditavalDisplayMode === 'dim-excluded'
             ? 'opacity-40 line-through'
@@ -266,8 +380,9 @@ export function createMapTreeNodeRenderer(actions: MapNodeRowActions) {
         {data.tagName !== 'topicref' ? (
           <span
             className={`shrink-0 rounded px-1 py-0.2 font-mono text-[9.5px] font-semibold ${tagPillStyle}`}
+            title={data.tagName}
           >
-            {data.tagName}
+            {localizedMapTagLabel(t, data.tagName)}
           </span>
         ) : null}
 

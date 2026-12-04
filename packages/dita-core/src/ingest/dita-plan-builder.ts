@@ -27,6 +27,8 @@ const DEFAULT_FOLDER_BY_TYPE: Record<DitaTopicTemplateType, string> = {
   task: 'tasks',
   reference: 'references',
   topic: 'topics',
+  troubleshooting: 'troubleshooting',
+  glossentry: 'glossary',
 };
 
 const MAX_TOPIC_ID_LENGTH = 64;

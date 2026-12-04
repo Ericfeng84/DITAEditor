@@ -161,6 +161,12 @@ export const DITA_CONTENT_MODEL: Readonly<Record<string, readonly string[]>> = {
   task: ['title', 'titlealts', 'shortdesc', 'abstract', 'prolog', 'taskbody', 'related-links', 'task'],
   reference: ['title', 'titlealts', 'shortdesc', 'abstract', 'prolog', 'refbody', 'related-links', 'reference'],
 
+  // Troubleshooting root (troubleshooting.mod: `%troubleshooting;` = topic shell)
+  troubleshooting: ['title', 'titlealts', 'shortdesc', 'abstract', 'prolog', 'troublebody', 'related-links', 'troubleshooting'],
+
+  // Glossary entry root (glossentry.mod: `%glossentry;` — no `<title>`, heading is `<glossterm>`)
+  glossentry: ['glossterm', 'glossdef', 'prolog', 'glossBody', 'related-links', 'glossentry'],
+
   // Topic alternate titles (topic.mod: titlealts = (navtitle?, searchtitle?))
   titlealts: ['navtitle', 'searchtitle'],
 
@@ -176,6 +182,101 @@ export const DITA_CONTENT_MODEL: Readonly<Record<string, readonly string[]>> = {
   relheader: ['relcolspec'],
   relrow: ['relcell'],
   relcell: ['topicref', 'topicgroup'],
+
+  // Bookmap root and hierarchy containers (bookmap.mod)
+  // `bookmap.content` = (booktitle?, bookmeta?, frontmatter?, (part | chapter)*,
+  //                      appendix*, backmatter?, reltable*)
+  bookmap: [
+    'booktitle',
+    'bookmeta',
+    'frontmatter',
+    'part',
+    'chapter',
+    'appendix',
+    'backmatter',
+    'reltable',
+  ],
+  booktitle: ['booklibrary', 'mainbooktitle', 'booktitlealt'],
+  // OASIS `bookmeta.content` order: author* → publisherinformation* → bookid? → bookrights*.
+  // `<publisher>` is a base-metadata element that bookmaps do not accept; the publisher's name is
+  // written to `<publisherinformation><organization>` instead.
+  bookmeta: [
+    'linktext',
+    'searchtitle',
+    'shortdesc',
+    'author',
+    'source',
+    'publisherinformation',
+    'critdates',
+    'permissions',
+    'metadata',
+    'audience',
+    'category',
+    'keywords',
+    'prodinfo',
+    'othermeta',
+    'resourceid',
+    'ux-window',
+    'bookid',
+    'bookchangehistory',
+    'bookrights',
+    'data',
+  ],
+  bookid: ['bookpartno', 'edition', 'isbn', 'booknumber', 'volume', 'maintainer'],
+  bookrights: ['copyrfirst', 'copyrlast', 'bookowner', 'bookrestriction', 'summary'],
+  bookowner: ['person', 'organization'],
+  bookchangehistory: ['bookevent'],
+  bookevent: ['bookeventtype', 'revision', 'person', 'organization', 'summary'],
+  publisherinformation: ['person', 'organization', 'printlocation', 'published', 'publishtype'],
+  frontmatter: [
+    'bookabstract',
+    'draftintro',
+    'dedication',
+    'preface',
+    'notices',
+    'booklists',
+    'colophon',
+    'topicref',
+  ],
+  backmatter: [
+    'amendments',
+    'booklists',
+    'colophon',
+    'dedication',
+    'glossarylist',
+    'indexlist',
+    'notices',
+    'topicref',
+  ],
+  booklists: [
+    'toc',
+    'figurelist',
+    'tablelist',
+    'glossarylist',
+    'indexlist',
+    'abbreviatedlist',
+    'trademarklist',
+    'bibliolist',
+  ],
+  part: ['topicmeta', 'chapter', 'topicref', 'mapref', 'topichead', 'topicgroup', 'keydef', 'topicset'],
+  chapter: ['topicmeta', 'topicref', 'mapref', 'topichead', 'topicgroup', 'keydef', 'topicset'],
+  appendix: ['topicmeta', 'topicref', 'mapref', 'topichead', 'topicgroup', 'keydef', 'topicset'],
+  preface: ['topicmeta', 'topicref', 'mapref', 'topichead', 'topicgroup', 'keydef', 'topicset'],
+  notices: ['topicmeta', 'topicref', 'mapref', 'topichead', 'topicgroup', 'keydef', 'topicset'],
+  bookabstract: ['title', 'shortdesc', ...BODY_CONTENT_BLOCKS, 'topicref'],
+  draftintro: ['title', 'shortdesc', ...BODY_CONTENT_BLOCKS, 'topicref'],
+  amendments: ['title', 'shortdesc', ...BODY_CONTENT_BLOCKS, 'topicref'],
+  dedication: ['title', 'shortdesc', ...BODY_CONTENT_BLOCKS],
+  colophon: ['title', 'shortdesc', ...BODY_CONTENT_BLOCKS],
+  toc: ['topicmeta', 'topicref', 'mapref', 'topichead', 'topicgroup'],
+  figurelist: ['topicmeta', 'topicref', 'mapref', 'topichead', 'topicgroup'],
+  tablelist: ['topicmeta', 'topicref', 'mapref', 'topichead', 'topicgroup'],
+  abbreviatedlist: ['topicmeta', 'topicref', 'mapref', 'topichead', 'topicgroup'],
+  trademarklist: ['topicmeta', 'topicref', 'mapref', 'topichead', 'topicgroup'],
+  bibliolist: ['topicmeta', 'topicref', 'mapref', 'topichead', 'topicgroup'],
+  glossarylist: ['topicmeta', 'glossref', 'topicref', 'mapref', 'keydef', 'topichead', 'topicgroup'],
+  indexlist: ['topicmeta', 'topicref', 'mapref', 'topichead', 'topicgroup'],
+  glossref: ['topicmeta'],
 
   // Bodies
   // topic.mod `body.content` = (body.cnt | bodydiv | example | section)*
@@ -337,6 +438,53 @@ export const DITA_CONTENT_MODEL: Readonly<Record<string, readonly string[]>> = {
   term: ['keyword', 'ph'],
   option: ['keyword', 'ph'],
   apiname: ['keyword', 'ph'],
+
+  // Troubleshooting structures (troubleshooting.mod)
+  // `troublebody = (condition?, troubleSolution+)` — both mandatory-ordered, but the
+  // container is only a *guide*: `DITA_SEQUENCE_MODEL` reports violations, never blocks.
+  troublebody: ['condition', 'troubleSolution'],
+  condition: BODY_CONTENT_BLOCKS,
+  troubleSolution: ['cause', 'remedy'],
+  cause: BODY_CONTENT_BLOCKS,
+  remedy: ['title', 'responsibleParty', 'steps', 'steps-unordered', 'steps-informal'],
+  responsibleParty: MIXED_CONTAINER_CHILDREN,
+
+  // Glossary entry structures (glossentry.mod)
+  glossterm: DITA_CORE_INLINE_TAGS,
+  glossdef: BODY_CONTENT_BLOCKS,
+  glossBody: [
+    'glossPartOfSpeech',
+    'glossStatus',
+    'glossSurfaceForm',
+    'glossUsage',
+    'glossScopeNote',
+    'glossSymbol',
+    'glossAlt',
+    'glossProperty',
+  ],
+  // EMPTY elements: the whole payload lives in `@value` / `@status`.
+  glossPartOfSpeech: [],
+  glossStatus: [],
+  glossSurfaceForm: DITA_CORE_INLINE_TAGS,
+  glossUsage: DITA_CORE_INLINE_TAGS,
+  glossAlt: [
+    'glossAbbreviation',
+    'glossAcronym',
+    'glossShortForm',
+    'glossSynonym',
+    'glossStatus',
+    'glossProperty',
+    'glossUsage',
+    'glossScopeNote',
+    'glossAlternateFor',
+  ],
+  glossAcronym: DITA_CORE_INLINE_TAGS,
+  glossAbbreviation: DITA_CORE_INLINE_TAGS,
+  glossShortForm: DITA_CORE_INLINE_TAGS,
+  glossSynonym: DITA_CORE_INLINE_TAGS,
+  // OASIS DITA 1.3 `<abbreviated-form>` is EMPTY: the display text comes from the
+  // `<glossentry>` referenced by `@keyref`.
+  'abbreviated-form': [],
 };
 
 const ELEMENT_SPEC_LIST: readonly DitaElementSpec[] = [
@@ -345,6 +493,8 @@ const ELEMENT_SPEC_LIST: readonly DitaElementSpec[] = [
   { tag: 'concept', label: 'Concept', labelZh: '概念主题', description: 'Conceptual overview answering "what" and "why"', category: 'topic', kind: 'block', pmNodeType: 'dita_concept' },
   { tag: 'task', label: 'Task', labelZh: '任务主题', description: 'Step-by-step procedural guide', category: 'topic', kind: 'block', pmNodeType: 'dita_task' },
   { tag: 'reference', label: 'Reference', labelZh: '参考主题', description: 'Structured specifications, parameters, and tables', category: 'topic', kind: 'block', pmNodeType: 'dita_reference' },
+  { tag: 'troubleshooting', label: 'Troubleshooting', labelZh: '故障排查主题', description: 'Symptom / condition / cause / remedy topic for diagnosing and fixing problems', descriptionZh: '用“症状/条件/原因/解决方案”结构描述故障诊断与修复的主题', category: 'topic', kind: 'block', pmNodeType: 'dita_troubleshooting', keywords: ['troubleshoot', 'symptom', 'cause', 'remedy', '故障', '排查', '解决方案'] },
+  { tag: 'glossentry', label: 'Glossary Entry', labelZh: '术语条目', description: 'Glossary topic defining a single term (<glossterm> + <glossdef>)', descriptionZh: '定义单个术语的词汇表主题（<glossterm> + <glossdef>）', category: 'topic', kind: 'block', pmNodeType: 'dita_glossentry', keywords: ['glossary', 'term', 'definition', '术语', '词汇'] },
 
   // Map elements
   { tag: 'map', label: 'DITA Map', labelZh: 'DITA 地图', description: 'Root navigation map assembling topics and sub-maps', category: 'map', kind: 'block', keywords: ['ditamap', 'toc', '目录'] },
@@ -358,6 +508,59 @@ const ELEMENT_SPEC_LIST: readonly DitaElementSpec[] = [
   { tag: 'titlealts', label: 'Title Alternatives', labelZh: '替代标题', description: 'Alternate titles for TOC (navtitle) and search results (searchtitle)', category: 'structure', kind: 'block', pmNodeType: 'dita_titlealts', keywords: ['navtitle', 'searchtitle', '替代标题'] },
   { tag: 'searchtitle', label: 'Search Title', labelZh: '检索标题', description: 'Title used by search engines and search results instead of the H1', category: 'structure', kind: 'block', pmNodeType: 'dita_searchtitle', keywords: ['search', '检索'] },
   { tag: 'reltable', label: 'Relationship Table', labelZh: '关联关系表', description: 'Defines non-hierarchical related links between topics', category: 'map', kind: 'block' },
+
+  // Bookmap elements (bookmap.mod)
+  { tag: 'bookmap', label: 'Book Map', labelZh: '书籍地图', description: 'Root navigation map for a book, with frontmatter, parts, chapters, appendices and backmatter', descriptionZh: '面向书籍的根导航 Map，包含前言、篇、章、附录与后附内容', category: 'map', kind: 'block', keywords: ['book', 'bookmap', '书籍', '图书'] },
+  { tag: 'booktitle', label: 'Book Title', labelZh: '书名', description: 'Container for the book library name, main title and alternate title', descriptionZh: '书名容器，包含丛书名、主书名与替代书名', category: 'map', kind: 'block' },
+  { tag: 'booklibrary', label: 'Book Library', labelZh: '丛书名', description: 'Name of the library or series the book belongs to', descriptionZh: '本书所属丛书或系列名称', category: 'map', kind: 'block' },
+  { tag: 'mainbooktitle', label: 'Main Book Title', labelZh: '主书名', description: 'Primary title of the book, shown on the cover and in PDF headers', descriptionZh: '书籍主标题，用于封面与 PDF 页眉', category: 'map', kind: 'block' },
+  { tag: 'booktitlealt', label: 'Alternate Book Title', labelZh: '替代书名', description: 'Subtitle or alternate form of the book title', descriptionZh: '副标题或书名的替代写法', category: 'map', kind: 'block' },
+  { tag: 'bookmeta', label: 'Book Metadata', labelZh: '书籍元数据', description: 'Book-level metadata: identifiers, rights, publication history and author', descriptionZh: '书籍级元数据：标识、版权、出版历史与作者', category: 'metadata', kind: 'block' },
+  { tag: 'bookid', label: 'Book Identifier', labelZh: '书籍标识', description: 'Container for the book part number, edition, ISBN and volume', descriptionZh: '书籍标识容器：分册号、版次、ISBN 与卷号', category: 'metadata', kind: 'block' },
+  { tag: 'bookpartno', label: 'Book Part Number', labelZh: '分册号', description: 'Part number of a multi-part book', descriptionZh: '多册书籍的分册编号', category: 'metadata', kind: 'block' },
+  { tag: 'booknumber', label: 'Book Number', labelZh: '书号', description: 'Publisher or library catalog number of the book', descriptionZh: '出版商或图书馆编目书号', category: 'metadata', kind: 'block' },
+  { tag: 'bookvolume', label: 'Book Volume', labelZh: '卷号', description: 'Volume number of the book', descriptionZh: '书籍卷号', category: 'metadata', kind: 'block' },
+  { tag: 'edition', label: 'Edition', labelZh: '版次', description: 'Edition of the book, e.g. "2nd edition"', descriptionZh: '书籍版次，例如“第 2 版”', category: 'metadata', kind: 'block' },
+  { tag: 'isbn', label: 'ISBN', labelZh: 'ISBN', description: 'International Standard Book Number', descriptionZh: '国际标准书号', category: 'metadata', kind: 'block' },
+  { tag: 'maintname', label: 'Main Title Name', labelZh: '主书名文本', description: 'Text content of a book main title', descriptionZh: '主书名的文本内容', category: 'metadata', kind: 'block' },
+  { tag: 'bookrights', label: 'Book Rights', labelZh: '版权信息', description: 'Copyright years and the rights holder of the book', descriptionZh: '书籍版权年份与版权持有人', category: 'metadata', kind: 'block' },
+  { tag: 'copyrfirst', label: 'First Copyright Year', labelZh: '首版版权年', description: 'Year the book was first published (@year)', descriptionZh: '书籍首次出版的年份（@year）', category: 'metadata', kind: 'block' },
+  { tag: 'copyrlast', label: 'Last Copyright Year', labelZh: '最新版权年', description: 'Year of the most recent edition (@year)', descriptionZh: '最新版本的版权年份（@year）', category: 'metadata', kind: 'block' },
+  { tag: 'bookowner', label: 'Book Owner', labelZh: '版权持有人', description: 'Person or organization owning the book rights', descriptionZh: '拥有书籍版权的个人或组织', category: 'metadata', kind: 'block' },
+  { tag: 'organization', label: 'Organization', labelZh: '组织', description: 'Organization name used in book rights and change history', descriptionZh: '用于版权与变更历史中的组织名称', category: 'metadata', kind: 'block' },
+  { tag: 'person', label: 'Person', labelZh: '个人', description: 'Person name used in book rights and change history', descriptionZh: '用于版权与变更历史中的个人姓名', category: 'metadata', kind: 'block' },
+  { tag: 'summary', label: 'Summary', labelZh: '概要', description: 'Short summary attached to a book rights or change event', descriptionZh: '版权或变更事件上的简要说明', category: 'metadata', kind: 'block' },
+  { tag: 'publisherinformation', label: 'Publisher Information', labelZh: '出版信息', description: 'Publisher name, print location and publication date of the book', descriptionZh: '书籍出版商、印装地与出版日期', category: 'metadata', kind: 'block' },
+  { tag: 'publisher', label: 'Publisher', labelZh: '出版商', description: 'Organization that published the book', descriptionZh: '出版本书的组织', category: 'metadata', kind: 'block' },
+  { tag: 'publishername', label: 'Publisher Name', labelZh: '出版商名称', description: 'Name of the publisher', descriptionZh: '出版商名称', category: 'metadata', kind: 'block' },
+  { tag: 'published', label: 'Published', labelZh: '出版日期', description: 'Date the book was published', descriptionZh: '书籍出版日期', category: 'metadata', kind: 'block' },
+  { tag: 'publishtype', label: 'Publish Type', labelZh: '出版类型', description: 'Form in which the book was published, e.g. print or ebook', descriptionZh: '书籍出版形式，例如纸质版或电子书', category: 'metadata', kind: 'block' },
+  { tag: 'printlocation', label: 'Print Location', labelZh: '印装地点', description: 'Location where the book was printed', descriptionZh: '书籍印装地点', category: 'metadata', kind: 'block' },
+  { tag: 'bookchangehistory', label: 'Book Change History', labelZh: '版本变更历史', description: 'Container for the sequence of book change events', descriptionZh: '书籍版本变更事件的容器', category: 'metadata', kind: 'block' },
+  { tag: 'bookevent', label: 'Book Event', labelZh: '变更事件', description: 'Single revision entry in the book change history', descriptionZh: '书籍变更历史中的单条修订记录', category: 'metadata', kind: 'block' },
+  { tag: 'bookeventtype', label: 'Book Event Type', labelZh: '变更类型', description: 'Kind of change recorded by a book event', descriptionZh: '变更事件所记录的变化类型', category: 'metadata', kind: 'block' },
+  { tag: 'frontmatter', label: 'Front Matter', labelZh: '前言部分', description: 'Book content before the main body: abstract, dedication, preface, notices, lists', descriptionZh: '正文之前的书籍内容：摘要、献词、前言、声明、各类列表', category: 'map', kind: 'block', keywords: ['front', '前言'] },
+  { tag: 'backmatter', label: 'Back Matter', labelZh: '后附部分', description: 'Book content after the main body: amendments, lists, glossary and index', descriptionZh: '正文之后的书籍内容：修订记录、各类列表、术语表与索引', category: 'map', kind: 'block', keywords: ['back', '后附'] },
+  { tag: 'part', label: 'Part', labelZh: '篇', description: 'Top-level division of a book that groups chapters', descriptionZh: '书籍的顶层分篇，用于组织章节', category: 'map', kind: 'block', keywords: ['part', '篇'] },
+  { tag: 'chapter', label: 'Chapter', labelZh: '章', description: 'Chapter of a book, containing topic references', descriptionZh: '书籍的章，包含主题引用', category: 'map', kind: 'block', keywords: ['chapter', '章'] },
+  { tag: 'appendix', label: 'Appendix', labelZh: '附录', description: 'Appendix of a book placed after the chapters', descriptionZh: '位于章节之后的书籍附录', category: 'map', kind: 'block', keywords: ['appendix', '附录'] },
+  { tag: 'preface', label: 'Preface', labelZh: '序言', description: 'Introductory chapter of a book', descriptionZh: '书籍的序言章节', category: 'map', kind: 'block', keywords: ['preface', '序'] },
+  { tag: 'notices', label: 'Notices', labelZh: '声明', description: 'Legal notices, trademark acknowledgements and disclaimers', descriptionZh: '法律声明、商标致谢与免责声明', category: 'map', kind: 'block', keywords: ['legal', '声明'] },
+  { tag: 'booklists', label: 'Book Lists', labelZh: '书籍列表', description: 'Container for generated lists such as TOC, figure list and index', descriptionZh: '目录、图目录、索引等生成列表的容器', category: 'map', kind: 'block', keywords: ['lists', '列表'] },
+  { tag: 'toc', label: 'Table of Contents', labelZh: '目录', description: 'Generated table of contents marker', descriptionZh: '生成目录的标记元素', category: 'map', kind: 'block', keywords: ['toc', '目录'] },
+  { tag: 'figurelist', label: 'Figure List', labelZh: '图目录', description: 'Generated list of figures', descriptionZh: '生成的图目录', category: 'map', kind: 'block' },
+  { tag: 'tablelist', label: 'Table List', labelZh: '表目录', description: 'Generated list of tables', descriptionZh: '生成的表目录', category: 'map', kind: 'block' },
+  { tag: 'glossarylist', label: 'Glossary List', labelZh: '术语表', description: 'Generated glossary list, usually populated with glossref entries', descriptionZh: '生成的术语表，通常由 glossref 条目组成', category: 'map', kind: 'block', keywords: ['glossary', '术语'] },
+  { tag: 'indexlist', label: 'Index List', labelZh: '索引', description: 'Generated index marker', descriptionZh: '生成索引的标记元素', category: 'map', kind: 'block', keywords: ['index', '索引'] },
+  { tag: 'abbreviatedlist', label: 'Abbreviated List', labelZh: '缩略语表', description: 'Generated list of abbreviations', descriptionZh: '生成的缩略语列表', category: 'map', kind: 'block' },
+  { tag: 'trademarklist', label: 'Trademark List', labelZh: '商标表', description: 'Generated list of trademarks', descriptionZh: '生成的商标列表', category: 'map', kind: 'block' },
+  { tag: 'bibliolist', label: 'Bibliography List', labelZh: '参考书目', description: 'Generated bibliography list', descriptionZh: '生成的参考书目列表', category: 'map', kind: 'block' },
+  { tag: 'colophon', label: 'Colophon', labelZh: '版本记录', description: 'Production notes about the book edition', descriptionZh: '关于书籍版本的制作说明', category: 'map', kind: 'block' },
+  { tag: 'dedication', label: 'Dedication', labelZh: '献词', description: 'Dedication page of a book', descriptionZh: '书籍的献词页', category: 'map', kind: 'block' },
+  { tag: 'draftintro', label: 'Draft Introduction', labelZh: '草稿引言', description: 'Draft introduction used while a book is still in progress', descriptionZh: '书籍编写过程中使用的草稿引言', category: 'map', kind: 'block' },
+  { tag: 'bookabstract', label: 'Book Abstract', labelZh: '书籍摘要', description: 'Abstract of the whole book placed in the front matter', descriptionZh: '位于前言部分的全书摘要', category: 'map', kind: 'block' },
+  { tag: 'amendments', label: 'Amendments', labelZh: '修订记录', description: 'List of amendments made to the book since the previous edition', descriptionZh: '自上一版以来对书籍所做修订的列表', category: 'map', kind: 'block' },
+  { tag: 'glossref', label: 'Glossary Reference', labelZh: '术语引用', description: 'References a glossentry topic from a glossarylist', descriptionZh: '从术语表引用一个 glossentry 主题', category: 'map', kind: 'block', keywords: ['glossary', '术语'] },
 
   // Header & metadata
   { tag: 'title', label: 'Title', labelZh: '标题', description: 'Heading for a topic, section, figure, or table', category: 'structure', kind: 'block', pmNodeType: 'dita_title', keywords: ['heading', 'h1', '标题'] },
@@ -475,6 +678,29 @@ const ELEMENT_SPEC_LIST: readonly DitaElementSpec[] = [
   { tag: 'propvalue', label: 'Property Value', labelZh: '属性值', description: 'Default or allowed value of a parameter', category: 'table', kind: 'inline', pmNodeType: 'dita_propvalue', keywords: ['value', '取值'] },
   { tag: 'propdesc', label: 'Property Description', labelZh: '属性说明', description: 'Explanation of a parameter', category: 'table', kind: 'inline', pmNodeType: 'dita_propdesc', keywords: ['description', '说明'] },
   { tag: 'image', label: 'Image', labelZh: '图片', description: 'Referenced image asset (inline or placement="break")', category: 'block', kind: 'inline', pmNodeType: 'dita_image_block', keywords: ['img', 'graphic', '图片'] },
+
+  // Troubleshooting structures (troubleshooting.mod)
+  { tag: 'troublebody', label: 'Troubleshooting Body', labelZh: '排查正文', description: 'Body of a troubleshooting topic: optional condition plus one or more solutions', descriptionZh: '故障排查主题的正文：可选的条件加一个或多个解决方案', category: 'structure', kind: 'block', pmNodeType: 'dita_troublebody', keywords: ['body', '正文'] },
+  { tag: 'condition', label: 'Condition', labelZh: '故障条件', description: 'Symptom or precondition under which the problem occurs', descriptionZh: '问题出现时的症状或前置条件', category: 'structure', kind: 'block', pmNodeType: 'dita_condition', keywords: ['symptom', 'condition', '症状', '条件'] },
+  { tag: 'troubleSolution', label: 'Trouble Solution', labelZh: '解决方案组', description: 'One candidate solution: its causes plus an optional remedy', descriptionZh: '一个候选解决方案：包含若干原因与可选的修复步骤', category: 'structure', kind: 'block', pmNodeType: 'dita_troubleSolution', keywords: ['solution', '解决方案'] },
+  { tag: 'cause', label: 'Cause', labelZh: '原因', description: 'Possible cause of the reported problem', descriptionZh: '导致该问题的可能原因', category: 'structure', kind: 'block', pmNodeType: 'dita_cause', keywords: ['cause', 'reason', '原因'] },
+  { tag: 'remedy', label: 'Remedy', labelZh: '修复措施', description: 'Steps that resolve the problem identified by the preceding causes', descriptionZh: '解决前述原因所导致问题的步骤', category: 'task', kind: 'block', pmNodeType: 'dita_remedy', keywords: ['remedy', 'fix', '修复', '措施'] },
+  { tag: 'responsibleParty', label: 'Responsible Party', labelZh: '责任方', description: 'Person or team responsible for carrying out the remedy', descriptionZh: '负责执行修复措施的人员或团队', category: 'block', kind: 'block', pmNodeType: 'dita_responsibleParty', keywords: ['owner', 'responsible', '责任方'] },
+
+  // Glossary entry structures (glossentry.mod)
+  { tag: 'glossterm', label: 'Glossary Term', labelZh: '术语', description: 'Headword of the glossary entry (acts as the topic title)', descriptionZh: '术语条目的词头（充当主题标题）', category: 'structure', kind: 'block', pmNodeType: 'dita_glossterm', keywords: ['term', 'headword', '词头'] },
+  { tag: 'glossdef', label: 'Glossary Definition', labelZh: '术语释义', description: 'Definition body of the glossary entry', descriptionZh: '术语条目的释义正文', category: 'structure', kind: 'block', pmNodeType: 'dita_glossdef', keywords: ['definition', '释义'] },
+  { tag: 'glossBody', label: 'Glossary Body', labelZh: '术语扩展信息', description: 'Optional usage, part-of-speech, status, and alternate forms of the term', descriptionZh: '术语的可选用法、词性、状态与替代形式', category: 'structure', kind: 'block', pmNodeType: 'dita_glossBody', keywords: ['glossary', 'usage', '术语信息'] },
+  { tag: 'glossPartOfSpeech', label: 'Part Of Speech', labelZh: '词性', description: 'Grammatical part of speech of the term, carried in @value (empty element)', descriptionZh: '术语的语法词性，取值存于 @value（空元素）', category: 'metadata', kind: 'block', pmNodeType: 'dita_glossPartOfSpeech', keywords: ['pos', 'noun', 'verb', '词性'] },
+  { tag: 'glossStatus', label: 'Glossary Status', labelZh: '术语状态', description: 'Usage status of the term or alternate form, carried in @value (empty element)', descriptionZh: '术语或其替代形式的使用状态，取值存于 @value（空元素）', category: 'metadata', kind: 'block', pmNodeType: 'dita_glossStatus', keywords: ['status', 'preferred', 'deprecated', '状态'] },
+  { tag: 'glossSurfaceForm', label: 'Surface Form', labelZh: '术语完整形式', description: 'Full surface form of the term as it should be displayed', descriptionZh: '术语应显示的完整形式', category: 'block', kind: 'block', pmNodeType: 'dita_glossSurfaceForm', keywords: ['surface', 'full form', '完整形式'] },
+  { tag: 'glossUsage', label: 'Glossary Usage', labelZh: '术语用法', description: 'Usage note explaining when and how to use the term', descriptionZh: '说明该术语何时、如何使用的用法注释', category: 'block', kind: 'block', pmNodeType: 'dita_glossUsage', keywords: ['usage', 'note', '用法'] },
+  { tag: 'glossAlt', label: 'Glossary Alternate', labelZh: '术语替代形式组', description: 'Groups one alternate form (acronym, abbreviation, short form, synonym) with its metadata', descriptionZh: '将一个替代形式（缩略词、缩写、简称、同义词）与其元数据分组', category: 'structure', kind: 'block', pmNodeType: 'dita_glossAlt', keywords: ['alt', 'synonym', '替代形式'] },
+  { tag: 'glossAcronym', label: 'Acronym', labelZh: '缩略词', description: 'Acronym form of the term', descriptionZh: '术语的缩略词形式', category: 'block', kind: 'block', pmNodeType: 'dita_glossAcronym', keywords: ['acronym', '缩略词'] },
+  { tag: 'glossAbbreviation', label: 'Abbreviation', labelZh: '缩写', description: 'Abbreviated form of the term', descriptionZh: '术语的缩写形式', category: 'block', kind: 'block', pmNodeType: 'dita_glossAbbreviation', keywords: ['abbreviation', '缩写'] },
+  { tag: 'glossShortForm', label: 'Short Form', labelZh: '简称', description: 'Shortened form of the term', descriptionZh: '术语的简称', category: 'block', kind: 'block', pmNodeType: 'dita_glossShortForm', keywords: ['short form', '简称'] },
+  { tag: 'glossSynonym', label: 'Synonym', labelZh: '同义词', description: 'Synonymous term', descriptionZh: '与该术语同义的词', category: 'block', kind: 'block', pmNodeType: 'dita_glossSynonym', keywords: ['synonym', '同义词'] },
+  { tag: 'abbreviated-form', label: 'Abbreviated Form', labelZh: '缩略形式引用', description: 'Empty inline element that renders the surface form of the <glossentry> referenced by @keyref', descriptionZh: '空行内元素，渲染 @keyref 所引用术语条目的完整形式', category: 'inline', kind: 'inline', pmNodeType: 'dita_abbreviated_form', keywords: ['abbreviation', 'acronym', 'keyref', '缩略', '简称'] },
 ];
 
 export const DITA_ELEMENT_SPECS: ReadonlyMap<string, DitaElementSpec> = new Map(
@@ -612,6 +838,29 @@ const ELEMENT_DESCRIPTIONS_ZH: Readonly<Record<string, string>> = {
   apiname: '端点、类或函数名',
   fn: '行内脚注注释',
   image: '引用的图片资源（行内或 placement="break"）',
+
+  troubleshooting: '用“症状/条件/原因/解决方案”结构描述故障诊断与修复的主题',
+  troublebody: '故障排查主题的正文：可选的条件加一个或多个解决方案',
+  condition: '问题出现时的症状或前置条件',
+  troubleSolution: '一个候选解决方案：包含若干原因与可选的修复步骤',
+  cause: '导致该问题的可能原因',
+  remedy: '解决前述原因所导致问题的步骤',
+  responsibleParty: '负责执行修复措施的人员或团队',
+
+  glossentry: '定义单个术语的词汇表主题（<glossterm> + <glossdef>）',
+  glossterm: '术语条目的词头（充当主题标题）',
+  glossdef: '术语条目的释义正文',
+  glossBody: '术语的可选用法、词性、状态与替代形式',
+  glossPartOfSpeech: '术语的语法词性，取值存于 @value（空元素）',
+  glossStatus: '术语或其替代形式的使用状态，取值存于 @value（空元素）',
+  glossSurfaceForm: '术语应显示的完整形式',
+  glossUsage: '说明该术语何时、如何使用的用法注释',
+  glossAlt: '将一个替代形式（缩略词、缩写、简称、同义词）与其元数据分组',
+  glossAcronym: '术语的缩略词形式',
+  glossAbbreviation: '术语的缩写形式',
+  glossShortForm: '术语的简称',
+  glossSynonym: '与该术语同义的词',
+  'abbreviated-form': '空行内元素，渲染 @keyref 所引用术语条目的完整形式',
 };
 
 export function getElementLabel(spec: DitaElementSpec, locale: UiLocale = 'zh-CN'): string {
@@ -886,7 +1135,7 @@ const MAP_ENTRY_COMMON_ATTRS: readonly DitaAttributeSpec[] = [
   { name: 'keyscope', label: 'Key Scope', group: 'element', description: 'Scoped namespace prefix for nested key definitions', placeholder: 'e.g. cloud' },
   { name: 'format', label: 'Format', group: 'element', description: 'Target document format', values: ['dita', 'ditamap', 'html', 'pdf', 'markdown', 'png', 'svg'] },
   { name: 'scope', label: 'Scope', group: 'element', description: 'Target resource scope', values: ['local', 'peer', 'external'] },
-  { name: 'type', label: 'Target Type', group: 'element', description: 'Target topic root type', values: ['topic', 'concept', 'task', 'reference', 'glossentry'] },
+  { name: 'type', label: 'Target Type', group: 'element', description: 'Target topic root type', values: ['topic', 'concept', 'task', 'reference', 'troubleshooting', 'glossentry'] },
   { name: 'processing-role', label: 'Processing Role', group: 'element', description: 'Whether entry appears in normal output or is resource-only', values: ['normal', 'resource-only'] },
   { name: 'toc', label: 'Include in TOC', group: 'element', description: 'Whether entry is included in Table of Contents', values: ['yes', 'no'] },
   { name: 'linking', label: 'Linking', group: 'element', description: 'Controls automatic related-links generation', values: ['targetonly', 'sourceonly', 'normal', 'none'] },
@@ -953,6 +1202,106 @@ const ELEMENT_SPECIFIC_ATTRS: Readonly<Record<string, readonly DitaAttributeSpec
     { name: 'id', label: 'Reference ID', group: 'element', required: true, description: 'Required reference topic identifier', descriptionZh: '参考主题必需的标识符', placeholder: 'ref_id' },
     ROOT_LANG_ATTR,
   ],
+  troubleshooting: [
+    { name: 'id', label: 'Troubleshooting ID', group: 'element', required: true, description: 'Required troubleshooting topic identifier', descriptionZh: '故障排查主题必需的标识符', placeholder: 'troubleshooting_id' },
+    ROOT_LANG_ATTR,
+  ],
+  glossentry: [
+    { name: 'id', label: 'Glossary Entry ID', group: 'element', required: true, description: 'Required glossary entry identifier', descriptionZh: '术语条目必需的标识符', placeholder: 'gloss_id' },
+    ROOT_LANG_ATTR,
+  ],
+  relcolspec: [
+    { name: 'type', label: 'Column Topic Type', group: 'element', description: 'Topic type that this relationship-table column may hold', values: ['topic', 'concept', 'task', 'reference', 'troubleshooting', 'glossentry'] },
+  ],
+  troublebody: [
+    { name: 'id', label: 'Troubleshooting Body ID', group: 'element', description: 'Identifier used as a conref/keyref target', placeholder: 'troublebody_id' },
+  ],
+  condition: [
+    { name: 'id', label: 'Condition ID', group: 'element', description: 'Identifier used as a conref/keyref target', placeholder: 'condition_id' },
+  ],
+  troubleSolution: [
+    { name: 'id', label: 'Solution ID', group: 'element', description: 'Identifier used as a conref/keyref target', placeholder: 'solution_id' },
+  ],
+  cause: [
+    { name: 'id', label: 'Cause ID', group: 'element', description: 'Identifier used as a conref/keyref target', placeholder: 'cause_id' },
+  ],
+  remedy: [
+    { name: 'id', label: 'Remedy ID', group: 'element', description: 'Identifier used as a conref/keyref target', placeholder: 'remedy_id' },
+  ],
+  responsibleParty: [
+    { name: 'id', label: 'Responsible Party ID', group: 'element', description: 'Identifier used as a conref/keyref target', placeholder: 'party_id' },
+  ],
+  glossterm: [
+    { name: 'id', label: 'Glossary Term ID', group: 'element', description: 'Identifier used as a conref/keyref target', placeholder: 'term_id' },
+    { name: 'keyref', label: 'Glossary Keyref', group: 'element', description: 'Key reference to another glossary entry', placeholder: 'key_name' },
+  ],
+  glossdef: [
+    { name: 'id', label: 'Glossary Definition ID', group: 'element', description: 'Identifier used as a conref/keyref target', placeholder: 'def_id' },
+  ],
+  glossBody: [
+    { name: 'id', label: 'Glossary Body ID', group: 'element', description: 'Identifier used as a conref/keyref target', placeholder: 'glossbody_id' },
+  ],
+  glossPartOfSpeech: [
+    {
+      name: 'value',
+      label: 'Part Of Speech',
+      group: 'element',
+      required: true,
+      description: 'Grammatical part of speech of the term (the element itself is EMPTY)',
+      descriptionZh: '术语的语法词性（元素本身为空元素）',
+      values: ['noun', 'verb', 'adjective', 'adverb', 'proper noun', 'other'],
+    },
+  ],
+  glossStatus: [
+    {
+      name: 'value',
+      label: 'Usage Status',
+      group: 'element',
+      required: true,
+      description: 'Usage status of the term or alternate form (the element itself is EMPTY)',
+      descriptionZh: '术语或其替代形式的使用状态（元素本身为空元素）',
+      values: ['preferred', 'optional', 'deprecated'],
+    },
+  ],
+  glossSurfaceForm: [
+    { name: 'keyref', label: 'Glossary Keyref', group: 'element', description: 'Key reference to the glossary entry providing the surface form' },
+  ],
+  glossUsage: [
+    { name: 'keyref', label: 'Glossary Keyref', group: 'element', description: 'Key reference to the glossary entry providing the usage note' },
+  ],
+  glossAlt: [
+    { name: 'id', label: 'Alternate Form ID', group: 'element', description: 'Identifier used as a conref/keyref target', placeholder: 'alt_id' },
+  ],
+  glossAcronym: [
+    { name: 'keyref', label: 'Glossary Keyref', group: 'element', description: 'Key reference to the glossary entry providing the acronym' },
+  ],
+  glossAbbreviation: [
+    { name: 'keyref', label: 'Glossary Keyref', group: 'element', description: 'Key reference to the glossary entry providing the abbreviation' },
+  ],
+  glossShortForm: [
+    { name: 'keyref', label: 'Glossary Keyref', group: 'element', description: 'Key reference to the glossary entry providing the short form' },
+  ],
+  glossSynonym: [
+    { name: 'keyref', label: 'Glossary Keyref', group: 'element', description: 'Key reference to the glossary entry providing the synonym' },
+  ],
+  'abbreviated-form': [
+    {
+      name: 'keyref',
+      label: 'Glossary Keyref',
+      group: 'element',
+      required: true,
+      description: 'Key name of the <glossentry> whose surface form / acronym should be rendered',
+      descriptionZh: '引用 <glossentry> 的 key 名称，用于渲染其完整形式或缩略词',
+      placeholder: 'gloss_dita',
+    },
+    {
+      name: 'outputclass',
+      label: 'Output Class',
+      group: 'presentation',
+      description: 'CSS class(es) applied to the rendered abbreviation',
+      descriptionZh: '应用于渲染结果的 CSS 类名',
+    },
+  ],
   note: [
     {
       name: 'type',
@@ -968,14 +1317,14 @@ const ELEMENT_SPECIFIC_ATTRS: Readonly<Record<string, readonly DitaAttributeSpec
     { name: 'keyref', label: 'Keyref', group: 'element', description: 'Key name resolved via Root Map keyspace', placeholder: 'key_name' },
     { name: 'scope', label: 'Scope', group: 'element', description: 'Target resource scope', values: ['local', 'peer', 'external'] },
     { name: 'format', label: 'Format', group: 'element', description: 'Target media format', values: ['dita', 'html', 'pdf', 'ditamap', 'markdown'] },
-    { name: 'type', label: 'Target Type', group: 'element', description: 'Target DITA element/topic type', values: ['topic', 'concept', 'task', 'reference', 'section', 'fig', 'table', 'li', 'fn'] },
+    { name: 'type', label: 'Target Type', group: 'element', description: 'Target DITA element/topic type', values: ['topic', 'concept', 'task', 'reference', 'troubleshooting', 'glossentry', 'section', 'fig', 'table', 'li', 'fn'] },
   ],
   link: [
     { name: 'href', label: 'Href', group: 'element', description: 'Related topic path or URL', placeholder: '../concepts/overview.dita' },
     { name: 'keyref', label: 'Keyref', group: 'element', description: 'Key name resolved via Root Map' },
     { name: 'scope', label: 'Scope', group: 'element', description: 'Target resource scope', values: ['local', 'peer', 'external'] },
     { name: 'format', label: 'Format', group: 'element', description: 'Target file format', values: ['dita', 'html', 'pdf'] },
-    { name: 'type', label: 'Target Type', group: 'element', description: 'Target topic type', values: ['topic', 'concept', 'task', 'reference'] },
+    { name: 'type', label: 'Target Type', group: 'element', description: 'Target topic type', values: ['topic', 'concept', 'task', 'reference', 'troubleshooting', 'glossentry'] },
     { name: 'role', label: 'Role', group: 'element', description: 'Relationship role', values: ['parent', 'child', 'sibling', 'friend', 'next', 'previous', 'other'] },
   ],
   image: [

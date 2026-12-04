@@ -26,6 +26,7 @@ export * from './templates/map-templates.js';
 // DITA Map tree engine & isomorphic POSIX path utils
 export * from './map/path-utils.js';
 export * from './map/dita-map.js';
+export * from './map/reltable.js';
 
 // OASIS CALS table adapter
 export * from './cals/cals-table.js';
@@ -39,11 +40,13 @@ export * from './prosemirror/structure.js';
 
 // DITAVAL conditional profiling parser & evaluator
 export * from './ditaval/ditaval.js';
+export * from './ditaval/ditaval-editor.js';
 
 // Root Map semantic engine (Keyspace, Topic ID index, Conref/Conkeyref, Diagnostics)
 export * from './semantics/types.js';
 export * from './semantics/keyspace.js';
 export * from './semantics/conref.js';
+export * from './semantics/glossary.js';
 export * from './semantics/semantic-engine.js';
 export * from './semantics/reference-graph.js';
 export * from './semantics/workspace-search.js';
@@ -62,3 +65,6 @@ export * from './translation/index.js';
 
 // Phase 24 review & track-changes kernel (Oxygen PIs, review anchors, publish preprocessing)
 export * from './review/index.js';
+
+// Phase 25 Stage 2 smart paste kernel (clipboard HTML / Markdown → context-aware DITA fragments)
+export * from './paste/index.js';

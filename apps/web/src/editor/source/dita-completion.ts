@@ -158,7 +158,16 @@ export function createDitaXmlCompletionSource(
       const taskModel = resolveTaskModelForXml(context.state.doc.toString());
       const rawAllowedTags = parentTag
         ? getAllowedChildElementTags(parentTag, taskModel)
-        : ['concept', 'task', 'reference', 'topic', 'map'];
+        : [
+            'concept',
+            'task',
+            'reference',
+            'troubleshooting',
+            'glossentry',
+            'topic',
+            'map',
+            'bookmap',
+          ];
 
       // Filter out already-filled single-occurrence slots & exclusive alternatives (e.g. steps | steps-unordered)
       const allowedTags =
@@ -181,7 +190,8 @@ export function createDitaXmlCompletionSource(
           tag === 'topicref' ||
           tag === 'mapref' ||
           tag === 'keydef' ||
-          tag === 'toc';
+          tag === 'toc' ||
+          tag === 'glossref';
         return {
           label: tag,
           type: 'type',

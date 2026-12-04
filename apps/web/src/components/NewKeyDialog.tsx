@@ -52,6 +52,7 @@ function inferFormatToken(filePath: string): string | null {
   const lower = filePath.toLowerCase();
   const ext = lower.slice(lower.lastIndexOf('.') + 1);
   if (ext === 'ditamap') return 'ditamap';
+  if (ext === 'bookmap') return 'bookmap';
   if (ext === 'dita' || ext === 'xml') return null;
   if (ext === 'htm') return 'html';
   if (['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'bmp', 'pdf', 'html', 'txt'].includes(ext)) {

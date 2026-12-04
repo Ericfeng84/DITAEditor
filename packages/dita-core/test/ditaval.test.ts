@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addDitavalRule,
   createDitavalTemplate,
   evaluateElementConditions,
   extractProfilingValuesFromDocument,
   formatProfilingAttrValue,
   parseDitaval,
+  parseEditableDitaval,
   parseProfilingAttrValue,
   parseXml,
   type XmlAttributeEntry,
@@ -138,8 +140,28 @@ describe('DITAVAL parser & conditional profiling evaluator', () => {
   });
 
   it('generates a parseable default DITAVAL template', () => {
-    const xml = createDitavalTemplate('Cloud Release');
+    const xml = createDitavalTemplate({ description: 'Cloud Release' });
     const parsed = parseDitaval(xml);
     expect(parsed.defaultAction).toBe('include');
+  });
+
+  it('gives the generated DITAVAL template the OASIS DOCTYPE and keeps it through visual edits', () => {
+    const xml = createDitavalTemplate({ description: 'Cloud Release' });
+    expect(xml).toContain(
+      '<!DOCTYPE val PUBLIC "-//OASIS//DTD DITA DITAVAL//EN" "ditaval.dtd">',
+    );
+    expect(parseEditableDitaval(xml).preservedMeta.hasDoctype).toBe(true);
+
+    const edited = addDitavalRule(xml, {
+      kind: 'prop',
+      att: 'audience',
+      val: 'internal',
+      action: 'exclude',
+    });
+    expect(edited).toContain(
+      '<!DOCTYPE val PUBLIC "-//OASIS//DTD DITA DITAVAL//EN" "ditaval.dtd">',
+    );
+    expect(edited).toContain('<!-- Cloud Release -->');
+    expect(edited).toContain('<prop att="audience" val="internal" action="exclude"/>');
   });
 });

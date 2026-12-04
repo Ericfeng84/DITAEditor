@@ -12,7 +12,9 @@ import {
   updateMapNodeAttr,
   updateMapNodeNavtitle,
   updateMapTitle,
+  updateBookmapMetadata,
   upsertMapKeyInlineText,
+  type BookmapMetadata,
   type XmlAttributeEntry,
 } from '@dita/core';
 import { planMapNodeMove } from '../../../map-tree/map-tree-utils';
@@ -389,7 +391,12 @@ export function createMapTreeSlice(
         { name: 'href', value: relativeHref, namespaceURI: null },
       ];
       if (isSubmap) {
-        attrs.push({ name: 'format', value: 'ditamap', namespaceURI: null });
+        // DITA 1.3 `@format` distinguishes a bookmap reference from a plain map reference.
+        attrs.push({
+          name: 'format',
+          value: /\.bookmap$/i.test(targetFilePath) ? 'bookmap' : 'ditamap',
+          namespaceURI: null,
+        });
       }
       const derivedTitle = navtitle?.trim() || state.topicTitles[targetFilePath];
 
@@ -669,6 +676,19 @@ export function createMapTreeSlice(
       if (!buf) return;
       const res = updateMapTitle(buf.xml, title);
       get().mutateMapXml(mapPath, res.xml, t('status.mapTitleUpdated'));
+    },
+
+    /**
+     * Phase 25 Stage 3 — patch `<booktitle>` / `<bookmeta>` leaves of a `<bookmap>` losslessly.
+     * Only the touched leaves are rewritten, so the Git diff stays one line per edited field.
+     */
+    async updateBookmapMetadata(mapPath, patch) {
+      if (!(await get().ensureMapEditable(mapPath))) return;
+      const buf = get().mapBuffers[mapPath];
+      if (!buf) return;
+      const nextXml = updateBookmapMetadata(buf.xml, patch);
+      if (nextXml === buf.xml) return;
+      get().mutateMapXml(mapPath, nextXml, t('status.mapTitleUpdated'));
     },
 
     async deleteMapTreeNode(mapPath, elementPath) {

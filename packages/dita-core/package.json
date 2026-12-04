@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "fontoxpath": "^3.30.0",
+    "parse5": "^8.1.1",
     "prosemirror-model": "^1.25.0",
     "slimdom": "^4.0.2",
     "slimdom-sax-parser": "^1.5.3"

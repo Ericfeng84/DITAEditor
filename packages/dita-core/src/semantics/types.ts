@@ -70,6 +70,26 @@ export interface TopicIdIndexEntry {
   wellFormed: boolean;
 }
 
+/**
+ * Compact, read-only summary of a `<glossentry>` topic, indexed by `DitaSemanticIndex` so the
+ * Visual Editor can render glossary hover cards and resolve `<abbreviated-form keyref>` display
+ * text without re-parsing the target file.
+ */
+export interface GlossaryEntrySummary {
+  filePath: string;
+  id?: string;
+  term: string;
+  definition?: string;
+  surfaceForm?: string;
+  acronym?: string;
+  abbreviation?: string;
+  shortForm?: string;
+  synonyms?: string[];
+  usage?: string;
+  partOfSpeech?: string;
+  status?: string;
+}
+
 export interface ResolvedKeyrefResult {
   keyref: string;
   keyName: string;
@@ -79,6 +99,8 @@ export interface ResolvedKeyrefResult {
   resolvedText?: string;
   targetFilePath?: string;
   targetFragment?: string;
+  /** Present when the key resolves to a `<glossentry>` topic (Phase 25 Stage 1). */
+  glossary?: GlossaryEntrySummary;
   errorMessage?: string;
 }
 

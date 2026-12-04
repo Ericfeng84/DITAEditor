@@ -389,6 +389,9 @@ importers:
       fontoxpath:
         specifier: ^3.30.0
         version: 3.34.0
+      parse5:
+        specifier: ^8.1.1
+        version: 8.1.1
       prosemirror-model:
         specifier: ^1.25.0
         version: 1.25.13

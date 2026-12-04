@@ -57,7 +57,7 @@ describe('tryParseDitaMap — single-parse contract', () => {
     const res = tryParseDitaMap(TOPIC_XML);
     expect(res.ok).toBe(false);
     if (res.ok) return;
-    expect(res.error.message).toBe('Expected <map> root element, got <topic>.');
+    expect(res.error.message).toBe('Expected <map> or <bookmap> root element, got <topic>.');
     expect(() => parseDitaMap(TOPIC_XML)).toThrowError(res.error.message);
   });
 });

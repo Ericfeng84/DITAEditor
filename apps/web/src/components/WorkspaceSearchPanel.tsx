@@ -42,7 +42,7 @@ export type WorkspaceSearchPanelView = 'search' | 'health';
 /** The three engines the panel exposes. `element-attr` stays an API capability, not a UI mode. */
 export type SearchUiMode = 'plain' | 'regex' | 'xpath';
 type FileKind = 'topic' | 'ditamap' | 'ditaval';
-type TopicType = 'concept' | 'task' | 'reference' | 'topic';
+type TopicType = 'concept' | 'task' | 'reference' | 'troubleshooting' | 'glossentry' | 'topic';
 
 const MODES: readonly { mode: SearchUiMode; labelKey: MessageKey; hintKey: MessageKey }[] = [
   { mode: 'plain', labelKey: 'sr.mode.plain', hintKey: 'sr.mode.plainHint' },
@@ -71,7 +71,14 @@ const SCOPES: readonly {
 const XPATH_EXAMPLES = ["//note[@type='warning']", '//*[@conref or @conkeyref]', '//image[not(alt)]'] as const;
 
 const FILE_KINDS: readonly FileKind[] = ['topic', 'ditamap', 'ditaval'];
-const TOPIC_TYPES: readonly TopicType[] = ['concept', 'task', 'reference', 'topic'];
+const TOPIC_TYPES: readonly TopicType[] = [
+  'concept',
+  'task',
+  'reference',
+  'troubleshooting',
+  'glossentry',
+  'topic',
+];
 
 export interface SearchFormState {
   mode: SearchUiMode;

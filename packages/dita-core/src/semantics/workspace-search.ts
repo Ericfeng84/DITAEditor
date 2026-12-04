@@ -68,7 +68,14 @@ export interface WorkspaceSearchQuery {
   currentFilePath?: string | null;
   rootMapPath?: string | null;
   fileKinds?: ReadonlyArray<'topic' | 'ditamap' | 'ditaval'>;
-  topicTypes?: ReadonlyArray<'concept' | 'task' | 'reference' | 'topic'>;
+  /**
+   * Topic root tags to keep. `troubleshooting` / `glossentry` are Phase 25 Stage 1 topic
+   * types; `topicTypeOf()` returns the literal root tag, so widening the union here is
+   * what makes them filterable instead of silently matching nothing.
+   */
+  topicTypes?: ReadonlyArray<
+    'concept' | 'task' | 'reference' | 'troubleshooting' | 'glossentry' | 'topic'
+  >;
   pathGlob?: string;
   maxMatches?: number;
 }

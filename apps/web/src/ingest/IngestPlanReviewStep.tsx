@@ -49,6 +49,17 @@ export interface IngestPlanReviewStepProps {
 const TOPIC_TYPES: readonly IngestTopicTypeChoice[] = ['auto', 'concept', 'task', 'reference', 'topic'];
 const EDITABLE_TYPES = ['concept', 'task', 'reference', 'topic'] as const;
 
+/**
+ * Phase 25 Stage 1: `IngestOutlinePlan.topicType` widened to the full `DitaTopicTemplateType`
+ * union, but the ingest pipeline only authors the four classic topic types. Narrow anything else
+ * back to `auto` at the replan boundary instead of widening the ingest API contract.
+ */
+function toIngestTopicTypeChoice(value: IngestOutlinePlan['topicType']): IngestTopicTypeChoice {
+  return value === 'concept' || value === 'task' || value === 'reference' || value === 'topic'
+    ? value
+    : 'auto';
+}
+
 interface FlatNode {
   node: PlannedTopicNode;
   depth: number;
@@ -161,8 +172,10 @@ export function IngestPlanReviewStep({
       return;
     }
     onReplan(markdownText, {
-      mapKind: plan.mapKind,
-      topicType: plan.topicType,
+      // Ingest only materializes a plain `<map>` root (the API enum is `['map']`), so a widened
+      // core `DitaMapTemplateType` is narrowed here instead of leaking `bookmap` into the request.
+      mapKind: plan.mapKind === 'bookmap' ? 'map' : plan.mapKind,
+      topicType: toIngestTopicTypeChoice(plan.topicType),
       ...(plan.language ? { language: plan.language } : {}),
       ...(plan.targetDir ? { targetDir: plan.targetDir } : {}),
       ...(instruction.trim() ? { instruction: instruction.trim() } : {}),

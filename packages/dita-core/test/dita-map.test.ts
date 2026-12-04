@@ -9,6 +9,7 @@ import {
   extractDitaTopicType,
   insertMapNode,
   isDitaMapXml,
+  isDitaMapPath,
   moveMapNodes,
   normalizePosixPath,
   parseDitaMap,
@@ -99,7 +100,11 @@ describe('DITA Map Lossless Engine & Path Utils', () => {
       'tasks/deploy-worker.dita',
     );
 
-    expect(classifyDitaFileKind('admin.bookmap')).toBe('other');
+    expect(classifyDitaFileKind('admin.bookmap')).toBe('ditamap');
+    expect(classifyDitaFileKind('ADMIN.BOOKMAP')).toBe('ditamap');
+    expect(isDitaMapPath('admin.bookmap')).toBe(true);
+    expect(isDitaMapPath('maps/ROOT.DITAMAP')).toBe(true);
+    expect(isDitaMapPath('intro.dita')).toBe(false);
     expect(classifyDitaFileKind('root.ditamap')).toBe('ditamap');
     expect(classifyDitaFileKind('intro.dita')).toBe('topic');
     expect(classifyDitaFileKind('cloud.ditaval')).toBe('ditaval');

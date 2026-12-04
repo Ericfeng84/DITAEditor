@@ -37,7 +37,7 @@ flowchart LR
     subgraph P0["P0：商业级日常写作与协作核心闭环（最优先）"]
         P23["Phase 23\n全库搜索替换 · Where-Used · 安全重构"]
         P24["Phase 24 ✅\n批注 · Track Changes · SME 审阅闭环"]
-        P25["Phase 25\nSmart Paste · Bookmap · DITAVAL/Reltable 可视化"]
+        P25["Phase 25 ✅\nSmart Paste · Bookmap · DITAVAL/Reltable 可视化"]
     end
 
     subgraph P1["P1：企业团队生产落地底座"]
@@ -169,6 +169,8 @@ flowchart TB
 ---
 
 ### Phase 25：高频写作体验与完整 DITA 1.3 信息架构补齐
+
+> ✅ 已实现：[plans/phase25-authoring-and-dita-ia.md](./plans/phase25-authoring-and-dita-ia.md)（Stage 1–4 全部完成，含 Web 全栈 E2E、真实 DITA-OT 4.2.1 Bookmap + `.ditaval` + `<reltable>` 发布矩阵与多轮真浏览器 QA 走查）
 
 #### 目标
 消除日常写作最大摩擦（Smart Paste），并补齐企业技术文档核心 DITA 1.3 结构化资产的可视化能力：**Bookmap**、**`<reltable>`**、**`.ditaval`** 与 **`troubleshooting` / `glossentry`**。

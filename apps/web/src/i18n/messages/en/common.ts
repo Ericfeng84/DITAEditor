@@ -215,6 +215,8 @@ export const enCommon = {
   'files.newTopicAria': 'New topic',
   'files.newMapTooltip': 'New DITA map',
   'files.newMapAria': 'New DITA map',
+  'files.newDitavalTooltip': 'New .ditaval profiling filter',
+  'files.newDitavalAria': 'New .ditaval',
   'files.newFolderTooltip': 'New folder',
   'files.newFolderAria': 'New folder',
   'files.switchRoot': 'Switch active root map',

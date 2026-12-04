@@ -86,6 +86,28 @@ function makeInlineNodeSpec(tagName: string, domTag: string): NodeSpec {
   };
 }
 
+/**
+ * Void atom block node for EMPTY DITA elements whose entire payload is an attribute
+ * (`<glossPartOfSpeech value="noun"/>`, `<glossStatus value="preferred"/>`).
+ * `rawAttrs` keeps the original attribute order; the node has no content hole, so the
+ * serializer writes a self-closing element.
+ */
+function makeAtomValueSpec(tagName: string, domTag: string): NodeSpec {
+  return {
+    group: 'any_block',
+    atom: true,
+    selectable: true,
+    attrs: baseAttrs(),
+    toDOM(node) {
+      const rawAttrs = node.attrs.rawAttrs as RawAttrs;
+      const domAttrs = attrsToDomDataset(tagName, rawAttrs);
+      const value = rawAttrs.find((attr) => attr.name === 'value')?.value;
+      if (value !== undefined) domAttrs['data-dita-value'] = value;
+      return [domTag, domAttrs];
+    },
+  };
+}
+
 const nodes: Record<string, NodeSpec> = {
   doc: {
     content: 'any_block+',
@@ -194,6 +216,37 @@ const nodes: Record<string, NodeSpec> = {
   dita_concept: makeBlockContainerSpec('concept', 'article'),
   dita_task: makeBlockContainerSpec('task', 'article'),
   dita_reference: makeBlockContainerSpec('reference', 'article'),
+  /** OASIS DITA 1.3 `<troubleshooting>` root (troubleshooting.mod). */
+  dita_troubleshooting: makeBlockContainerSpec('troubleshooting', 'article'),
+  /** OASIS DITA 1.3 `<glossentry>` root (glossentry.mod). */
+  dita_glossentry: makeBlockContainerSpec('glossentry', 'article'),
+
+  // --- Troubleshooting structures (troubleshooting.mod) ---
+  dita_troublebody: makeBlockContainerSpec('troublebody', 'section'),
+  dita_condition: makeBlockContainerSpec('condition', 'section'),
+  dita_troubleSolution: makeBlockContainerSpec('troubleSolution', 'section'),
+  dita_cause: makeBlockContainerSpec('cause', 'section'),
+  dita_remedy: makeBlockContainerSpec('remedy', 'section'),
+  dita_responsibleParty: makeTextBlockSpec('responsibleParty', 'p'),
+
+  // --- Glossary entry structures (glossentry.mod) ---
+  dita_glossterm: makeTextBlockSpec('glossterm', 'h1'),
+  dita_glossdef: makeBlockContainerSpec('glossdef', 'section'),
+  dita_glossBody: makeBlockContainerSpec('glossBody', 'section'),
+  dita_glossSurfaceForm: makeTextBlockSpec('glossSurfaceForm', 'p'),
+  dita_glossUsage: makeTextBlockSpec('glossUsage', 'p'),
+  dita_glossAlt: makeBlockContainerSpec('glossAlt', 'div'),
+  dita_glossAcronym: makeTextBlockSpec('glossAcronym', 'p'),
+  dita_glossAbbreviation: makeTextBlockSpec('glossAbbreviation', 'p'),
+  dita_glossShortForm: makeTextBlockSpec('glossShortForm', 'p'),
+  dita_glossSynonym: makeTextBlockSpec('glossSynonym', 'p'),
+  /**
+   * `<glossPartOfSpeech>` / `<glossStatus>` are EMPTY elements in OASIS DITA 1.3: the whole
+   * payload lives in `@value`. They are modeled as void atoms carrying `rawAttrs` so the
+   * attribute order survives round-trip and the visual editor can render a read-only badge.
+   */
+  dita_glossPartOfSpeech: makeAtomValueSpec('glossPartOfSpeech', 'span'),
+  dita_glossStatus: makeAtomValueSpec('glossStatus', 'span'),
 
   // --- Topic header & metadata ---
   dita_title: makeTextBlockSpec('title', 'h1'),
@@ -214,6 +267,7 @@ const nodes: Record<string, NodeSpec> = {
   dita_section: makeBlockContainerSpec('section', 'section'),
   dita_example: makeBlockContainerSpec('example', 'section'),
   dita_refsyn: makeBlockContainerSpec('refsyn', 'section'),
+  /** `<refbodydiv>` groups blocks/sections inside `<refbody>` like `<bodydiv>` does for `<body>`. */
   dita_refbodydiv: makeBlockContainerSpec('refbodydiv', 'div'),
 
   // --- Reference parameter tables (properties / prophead / property) ---
@@ -404,6 +458,12 @@ const nodes: Record<string, NodeSpec> = {
   dita_proptype: makeInlineNodeSpec('proptype', 'code'),
   dita_propvalue: makeInlineNodeSpec('propvalue', 'code'),
   dita_propdesc: makeInlineNodeSpec('propdesc', 'span'),
+  /**
+   * OASIS DITA 1.3 `<abbreviated-form>` — EMPTY inline element whose display text comes from
+   * the referenced `<glossentry>` key (`@keyref`). Modeled as an inline node (never a Mark) so
+   * `@keyref` / `@outputclass` stay in `rawAttrs` and the element can stay empty.
+   */
+  dita_abbreviated_form: makeInlineNodeSpec('abbreviated-form', 'abbr'),
 
   // --- Passthrough fallback nodes for unknown / specialized DITA elements ---
   unknown_block: {

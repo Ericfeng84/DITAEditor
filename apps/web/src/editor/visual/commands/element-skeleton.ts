@@ -123,6 +123,24 @@ export function createDitaElementSkeleton(
       tutorialinfo: 'dita_tutorialinfo',
       itemgroup: 'dita_itemgroup',
       choicetable: 'dita_choicetable',
+      troubleshooting: 'dita_troubleshooting',
+      troublebody: 'dita_troublebody',
+      condition: 'dita_condition',
+      troubleSolution: 'dita_troubleSolution',
+      cause: 'dita_cause',
+      remedy: 'dita_remedy',
+      responsibleParty: 'dita_responsibleParty',
+      glossentry: 'dita_glossentry',
+      glossterm: 'dita_glossterm',
+      glossdef: 'dita_glossdef',
+      glossBody: 'dita_glossBody',
+      glossAlt: 'dita_glossAlt',
+      glossSurfaceForm: 'dita_glossSurfaceForm',
+      glossUsage: 'dita_glossUsage',
+      glossAcronym: 'dita_glossAcronym',
+      glossAbbreviation: 'dita_glossAbbreviation',
+      glossShortForm: 'dita_glossShortForm',
+      glossSynonym: 'dita_glossSynonym',
     };
     const mappedType = blockTypeMap[tagName];
     if (mappedType) {
@@ -595,6 +613,119 @@ export function createDitaElementSkeleton(
           ),
         ],
       );
+    // ---------------------------------------------------------------------------------
+    // Phase 25 Stage 1 — OASIS DITA 1.3 troubleshooting.mod / glossentry.mod skeletons
+    // ---------------------------------------------------------------------------------
+    case 'troubleshooting':
+      return makeNode('dita_troubleshooting', initialAttrs, [
+        makeNode('dita_title'),
+        makeNode('dita_troublebody', EMPTY_ATTRS, [
+          makeNode('dita_condition', EMPTY_ATTRS, [makeNode('dita_p')]),
+          makeNode('dita_troubleSolution', EMPTY_ATTRS, [
+            makeNode('dita_cause', EMPTY_ATTRS, [makeNode('dita_p')]),
+            makeNode('dita_remedy', EMPTY_ATTRS, [
+              makeNode('dita_steps', EMPTY_ATTRS, [
+                makeNode('dita_step', EMPTY_ATTRS, [makeNode('dita_cmd')]),
+              ]),
+            ]),
+          ]),
+        ]),
+      ]);
+    // `troublebody` = `((condition)?, (troubleSolution)+)`; seed one solution so the container is
+    // immediately valid and editable.
+    case 'troublebody':
+      return makeNode('dita_troublebody', initialAttrs, [
+        makeNode('dita_condition', EMPTY_ATTRS, [makeNode('dita_p')]),
+        makeNode('dita_troubleSolution', EMPTY_ATTRS, [
+          makeNode('dita_cause', EMPTY_ATTRS, [makeNode('dita_p')]),
+          makeNode('dita_remedy', EMPTY_ATTRS, [
+            makeNode('dita_steps', EMPTY_ATTRS, [
+              makeNode('dita_step', EMPTY_ATTRS, [makeNode('dita_cmd')]),
+            ]),
+          ]),
+        ]),
+      ]);
+    case 'condition':
+      return makeNode('dita_condition', initialAttrs, [makeNode('dita_p')]);
+    // `troubleSolution` = `(cause*, remedy*)` — seed one cause and one remedy with a step list.
+    case 'troubleSolution':
+      return makeNode('dita_troubleSolution', initialAttrs, [
+        makeNode('dita_cause', EMPTY_ATTRS, [makeNode('dita_p')]),
+        makeNode('dita_remedy', EMPTY_ATTRS, [
+          makeNode('dita_steps', EMPTY_ATTRS, [
+            makeNode('dita_step', EMPTY_ATTRS, [makeNode('dita_cmd')]),
+          ]),
+        ]),
+      ]);
+    case 'cause':
+      return makeNode('dita_cause', initialAttrs, [makeNode('dita_p')]);
+    // `remedy` requires exactly one step container, so seed the minimal `<steps><step><cmd/>`.
+    case 'remedy':
+      return makeNode('dita_remedy', initialAttrs, [
+        makeNode('dita_steps', EMPTY_ATTRS, [
+          makeNode('dita_step', EMPTY_ATTRS, [makeNode('dita_cmd')]),
+        ]),
+      ]);
+    case 'responsibleParty':
+      return makeNode('dita_responsibleParty', initialAttrs);
+    case 'glossentry':
+      return makeNode('dita_glossentry', initialAttrs, [
+        makeNode('dita_glossterm'),
+        makeNode('dita_glossdef', EMPTY_ATTRS, [makeNode('dita_p')]),
+        makeNode('dita_glossBody', EMPTY_ATTRS, [
+          makeNode('dita_glossPartOfSpeech', [
+            { name: 'value', value: 'noun', namespaceURI: null },
+          ]),
+          makeNode('dita_glossStatus', [
+            { name: 'value', value: 'preferred', namespaceURI: null },
+          ]),
+        ]),
+      ]);
+    case 'glossterm':
+      return makeNode('dita_glossterm', initialAttrs);
+    case 'glossdef':
+      return makeNode('dita_glossdef', initialAttrs, [makeNode('dita_p')]);
+    case 'glossBody':
+      return makeNode('dita_glossBody', initialAttrs, [
+        makeNode('dita_glossPartOfSpeech', [
+          { name: 'value', value: 'noun', namespaceURI: null },
+        ]),
+        makeNode('dita_glossStatus', [
+          { name: 'value', value: 'preferred', namespaceURI: null },
+        ]),
+      ]);
+    // Atom void blocks: `@value` is required by the DTD, so seed a valid default.
+    case 'glossPartOfSpeech':
+      return makeNode(
+        'dita_glossPartOfSpeech',
+        initialAttrs.length > 0
+          ? initialAttrs
+          : [{ name: 'value', value: 'noun', namespaceURI: null }],
+      );
+    case 'glossStatus':
+      return makeNode(
+        'dita_glossStatus',
+        initialAttrs.length > 0
+          ? initialAttrs
+          : [{ name: 'value', value: 'preferred', namespaceURI: null }],
+      );
+    case 'glossSurfaceForm':
+      return makeNode('dita_glossSurfaceForm', initialAttrs);
+    case 'glossUsage':
+      return makeNode('dita_glossUsage', initialAttrs);
+    case 'glossAcronym':
+      return makeNode('dita_glossAcronym', initialAttrs);
+    case 'glossAbbreviation':
+      return makeNode('dita_glossAbbreviation', initialAttrs);
+    case 'glossShortForm':
+      return makeNode('dita_glossShortForm', initialAttrs);
+    case 'glossSynonym':
+      return makeNode('dita_glossSynonym', initialAttrs);
+    // `glossAlt` = one alternate form; seed an empty `<glossAcronym/>` for the author to fill in.
+    case 'glossAlt':
+      return makeNode('dita_glossAlt', initialAttrs, [
+        makeNode('dita_glossAcronym', EMPTY_ATTRS),
+      ]);
     default:
       return null;
   }

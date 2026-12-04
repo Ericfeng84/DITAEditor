@@ -3,6 +3,7 @@ import {
   classifyDitaFileKind,
   extractDitaDocumentTitle,
   findPmPosByDitaId,
+  isDitaMapPath,
   tryParseDitaMap,
   xmlToPmDoc,
   type DitavalDisplayMode,
@@ -86,7 +87,7 @@ export function createWorkspaceSlice(
             options?.rootMapPath && fSet.has(options.rootMapPath) ? options.rootMapPath : null;
           const firstMap =
             preferredMap ??
-            snapshot.maps.find((m) => m.path.endsWith('.ditamap') && !m.path.includes('/'))?.path ??
+            snapshot.maps.find((m) => isDitaMapPath(m.path) && !m.path.includes('/'))?.path ??
             snapshot.maps[0]?.path ??
             null;
 

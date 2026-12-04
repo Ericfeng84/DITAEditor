@@ -9,6 +9,7 @@ import {
   FileCode,
   ListChecks,
   TableProperties,
+  Wrench,
   XCircle,
 } from 'lucide-react';
 import { useI18n, type MessageKey } from '../i18n/index.js';
@@ -154,10 +155,73 @@ export const TOPIC_AUTHORING_GUIDES: Readonly<Record<TopicGuideType, TopicAuthor
       tokenRequired: 'border-sky-200 bg-sky-50 text-sky-800',
     },
   },
+  troubleshooting: {
+    type: 'troubleshooting',
+    rootTag: '<troubleshooting>',
+    badgeKey: 'guide.troubleshooting.badge',
+    summaryKey: 'guide.troubleshooting.summary',
+    purposeKey: 'guide.troubleshooting.purpose',
+    structureTokens: [
+      { label: '<title>', required: true },
+      { label: '<shortdesc>?' },
+      { label: '<prolog>?' },
+      { label: '<troublebody>' },
+      { label: '<condition>?' },
+      { label: '<troubleSolution>+', required: true },
+      { label: '<cause>*' },
+      { label: '<remedy>?' },
+      { label: '<related-links>?' },
+    ],
+    doKeys: ['guide.troubleshooting.do1', 'guide.troubleshooting.do2', 'guide.troubleshooting.do3'],
+    avoidKeys: ['guide.troubleshooting.avoid1', 'guide.troubleshooting.avoid2'],
+    icon: Wrench,
+    accent: {
+      barBg: 'bg-rose-50/60',
+      badgeBg: 'border-rose-200 bg-rose-100/80',
+      badgeText: 'text-rose-800',
+      iconText: 'text-rose-600',
+      tokenRequired: 'border-rose-200 bg-rose-50 text-rose-800',
+    },
+  },
+  glossentry: {
+    type: 'glossentry',
+    rootTag: '<glossentry>',
+    badgeKey: 'guide.glossentry.badge',
+    summaryKey: 'guide.glossentry.summary',
+    purposeKey: 'guide.glossentry.purpose',
+    structureTokens: [
+      { label: '<glossterm>', required: true },
+      { label: '<glossdef>?' },
+      { label: '<prolog>?' },
+      { label: '<glossBody>?' },
+      { label: '<glossPartOfSpeech>?' },
+      { label: '<glossStatus>?' },
+      { label: '<glossSurfaceForm>?' },
+      { label: '<glossAlt>*' },
+      { label: '<related-links>?' },
+    ],
+    doKeys: ['guide.glossentry.do1', 'guide.glossentry.do2', 'guide.glossentry.do3'],
+    avoidKeys: ['guide.glossentry.avoid1', 'guide.glossentry.avoid2'],
+    icon: BookOpen,
+    accent: {
+      barBg: 'bg-violet-50/60',
+      badgeBg: 'border-violet-200 bg-violet-100/80',
+      badgeText: 'text-violet-800',
+      iconText: 'text-violet-600',
+      tokenRequired: 'border-violet-200 bg-violet-50 text-violet-800',
+    },
+  },
 };
 
 export function isTopicGuideType(docType: string | null | undefined): docType is TopicGuideType {
-  return docType === 'concept' || docType === 'task' || docType === 'reference' || docType === 'topic';
+  return (
+    docType === 'concept' ||
+    docType === 'task' ||
+    docType === 'reference' ||
+    docType === 'topic' ||
+    docType === 'troubleshooting' ||
+    docType === 'glossentry'
+  );
 }
 
 const STORAGE_KEY = 'ditaeditor.authoringGuide.expanded';

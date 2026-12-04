@@ -80,7 +80,8 @@
 | [plans/phase22-bilingual-review-ui-alignment.md](./plans/phase22-bilingual-review-ui-alignment.md) | ✅ 已实现 | Phase 22：双语审校工作台 UI/UX 规范统一与场景化重构（视口锁定三栏、单行三段顶栏、3-Tab 检查器、标准签入弹窗与 CodeMirror XML 对比） |
 | [plans/phase23-search-where-used-refactor.md](./plans/phase23-search-where-used-refactor.md) | ✅ 已实现 | Phase 23：全库搜索替换（文本/正则/XPath 3.1；Web 端由 XPath 覆盖元素属性检索）、可视化编辑器查找替换、Where-Used 反向引用影响分析与安全引用重构 |
 | [plans/phase24-comments-track-changes-review.md](./plans/phase24-comments-track-changes-review.md) | ✅ 已实现 | Phase 24：批注（Comments）、修订追踪（Track Changes · Oxygen XML PI 双向互通）与 SME 免锁审阅闭环（含 Check-in 告警一键接受、Publish 洁净/审阅高亮双格式发布与 AI 按批注改写） |
-| [plans/phase25-assistant-ui-refactor.md](./plans/phase25-assistant-ui-refactor.md) | ✅ 已实现 | Phase 25：基于 `@assistant-ui/react` 重构 AI 助手 UI（Tier 1 + Tier 2：流式 Markdown 与 DITA 标签防吞、粘性滚动、Enter 发送、每轮提案历史与重新生成/编辑重发、按 Topic 独立会话、编辑器配色对齐） |
+| [plans/phase25-assistant-ui-refactor.md](./plans/phase25-assistant-ui-refactor.md) | ✅ 已实现 | AI UI 专项重构（历史文件名沿用 `phase25-*`）：基于 `@assistant-ui/react` 重构 AI 助手 UI（Tier 1 + Tier 2：流式 Markdown 与 DITA 标签防吞、粘性滚动、Enter 发送、按 Topic 独立会话、编辑器配色对齐） |
+| [plans/phase25-authoring-and-dita-ia.md](./plans/phase25-authoring-and-dita-ia.md) | ✅ 已实现 | Phase 25：高频写作体验与完整 DITA 1.3 信息架构补齐（`troubleshooting`/`glossentry` 建模与术语悬停释义、Smart Paste 智能粘贴、Bookmap 一等公民、`.ditaval` 双模与 `<reltable>` 矩阵可视化编辑器） |
 | [plans/translation-auto-incremental.md](./plans/translation-auto-incremental.md) | ✅ 已实现 | 翻译中心自动触发 AI 增量翻译：全链路自动入队（签入/基线变更/建对/扫描/打开兜底）、`doNotTranslatePaths` 同构匹配、Blob 级防死循环与按语言对开关 |
 | [plans/map-load-performance-optimization.md](./plans/map-load-performance-optimization.md) | ✅ 已实现（P0–P4） | v1.13.x 性能专项：启动编排、会话快路径、Map 闭包批量加载、解析缓存、冷索引/语义上下文 |
 | [plans/release-version-and-desktop-update.md](./plans/release-version-and-desktop-update.md) | ✅ 已实现 | Release 版本号展示、发版自动同步（CI + 脚本）与桌面端更新下载提醒 |

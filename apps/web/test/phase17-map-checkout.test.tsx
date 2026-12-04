@@ -606,6 +606,54 @@ describe('MapOverviewPane: read-only map title (Phase 17)', () => {
 });
 
 /* -------------------------------------------------------------------------- */
+/* MapOverviewPane — header + metric layout (Phase 25 QA)                      */
+/* -------------------------------------------------------------------------- */
+
+describe('MapOverviewPane: header and metric layout (Phase 25 QA)', () => {
+  const LONG_TITLE = 'Platform reliability handbook';
+  const LONG_TITLE_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE map PUBLIC "-//OASIS//DTD DITA Map//EN" "map.dtd">
+<map>
+  <title>${LONG_TITLE}</title>
+  <topicref href="${TOPIC_PATH}" type="topic" />
+</map>`;
+
+  it('gives the map title its own full-width row below the badge and actions', () => {
+    render(<MapOverviewPane {...overviewProps({ xml: LONG_TITLE_XML })} />);
+
+    const input = screen.getByDisplayValue(LONG_TITLE) as HTMLInputElement;
+    const titleBlock = input.parentElement as HTMLElement;
+    expect(input.className).toContain('w-full');
+    expect(titleBlock.className).toContain('min-w-0');
+    // The action buttons stay in the row above, never squeezed into the title column.
+    expect(
+      titleBlock.contains(screen.getByRole('button', { name: t('mapOverview.openInTree') })),
+    ).toBe(false);
+    expect(
+      titleBlock.contains(screen.getByRole('button', { name: t('mapOverview.editSource') })),
+    ).toBe(false);
+    // The badge/map-path row is a sibling of the title row, so the title gets the full width.
+    const header = titleBlock.parentElement as HTMLElement;
+    expect(header.className).toContain('border-b');
+    expect(header.firstElementChild?.contains(input)).toBe(false);
+  });
+
+  it('bottom-aligns the four metric tiles', () => {
+    render(<MapOverviewPane {...overviewProps({ xml: LONG_TITLE_XML })} />);
+
+    for (const label of [
+      'mapOverview.topNavNodes',
+      'mapOverview.totalRefs',
+      'mapOverview.submaps',
+      'mapOverview.brokenLinks',
+    ] as const) {
+      const tile = screen.getByText(t(label)).parentElement as HTMLElement;
+      expect(tile.className).toContain('justify-between');
+    }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
 /* App document bar — map overview hosts LockStatusBar + SaveControls          */
 /* -------------------------------------------------------------------------- */
 

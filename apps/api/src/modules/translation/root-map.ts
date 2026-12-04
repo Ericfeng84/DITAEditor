@@ -1,5 +1,7 @@
+import { isDitaMapPath } from '@dita/core';
+
 /** `keys.ditamap` / `*-keys.ditamap` are supporting maps, never a manual root map. */
-const KEYDEF_MAP_PATTERN = /(^|\/)(keys\.ditamap|[^/]*-keys\.ditamap)$/i;
+const KEYDEF_MAP_PATTERN = /(^|\/)(keys\.(?:ditamap|bookmap)|[^/]*-keys\.(?:ditamap|bookmap))$/i;
 
 /**
  * Resolves the root map of a manual from its file tree: explicit default → root-level map →
@@ -14,7 +16,7 @@ export function pickSourceRootMap(
   if (declared && paths.includes(declared)) return declared;
 
   const maps = paths
-    .filter((entry) => entry.toLowerCase().endsWith('.ditamap'))
+    .filter((entry) => isDitaMapPath(entry))
     .sort((a, b) => a.localeCompare(b));
   const preferred = maps.filter((entry) => !KEYDEF_MAP_PATTERN.test(entry));
   const candidates = preferred.length > 0 ? preferred : maps;

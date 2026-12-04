@@ -46,6 +46,8 @@ import { DITA_DECORATIONS_KEY, type BlockGapOpenMenuPayload } from './decoration
 import { DITA_STRUCTURE_KEY } from './structure-decorations';
 import { resolveTaskModelForDocument } from '../structure-options';
 import { SemanticViewRegistry } from './node-views';
+import type { GlossaryHoverRequest } from './node-views';
+import { GlossaryHoverCard } from './GlossaryHoverCard';
 import { InsertElementMenu, type InsertElementChoice, type InsertMenuSpecialAction } from './InsertElementMenu';
 import { InlineBubbleToolbar } from './InlineBubbleToolbar';
 import { BlockHandle } from './BlockHandle';
@@ -64,6 +66,8 @@ import {
   type VisualFindState,
 } from './find-plugin';
 import { useVisualEditorView } from './use-visual-editor-view';
+import { SmartPasteToast } from './SmartPasteToast';
+import type { SmartPasteAppliedInfo } from './smart-paste-plugin';
 import { summarizeDitavalTopics } from './ditaval-summary';
 import { VisualEditorSubHeader, type VisualEditorSubHeaderProps } from './VisualEditorSubHeader';
 import { TagModeSwitch } from './TagModeSwitch';
@@ -117,11 +121,21 @@ export interface VisualEditorProps {
   activeDitavalPath?: string | null;
   ditavalDisplayMode?: DitavalDisplayMode;
   onJumpToSource?: (filePath: string, line?: number, elementId?: string) => void;
+  /**
+   * Phase 25 Stage 1: opens a glossary topic from the hover card. The host must open the file
+   * **without** changing the current editor view mode.
+   */
+  onOpenGlossaryEntry?: (filePath: string) => void;
   pendingJumpPos: number | null;
   onJumpHandled: () => void;
   onXmlChange: (nextXml: string, nextTitle: string | null) => void;
   /** Called once when the view initializes and on every transaction that changes the doc. */
   onDocChange?: (doc: PMNode) => void;
+  /**
+   * Phase 25 Stage 2: uploads a smart-pasted image into the caller's Phase 13 draft overlay and
+   * returns the workspace-relative href. Omitted in offline `memory` mode.
+   */
+  onUploadImage?: (file: File) => Promise<{ relativeHref: string } | null>;
   onSnapshotChange: (
     snapshot: EditorSelectionSnapshot,
     historyFlags: { canUndo: boolean; canRedo: boolean },
@@ -185,6 +199,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
       activeDitavalPath = null,
       ditavalDisplayMode = 'dim-excluded',
       onJumpToSource,
+      onOpenGlossaryEntry,
       pendingJumpPos,
       onJumpHandled,
       onXmlChange,
@@ -206,12 +221,19 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
       onReadOnlyEditAttempt,
       filePath = null,
       onOpenReviewTab,
+      onUploadImage,
     },
     ref,
   ) {
     const { t, locale } = useI18n();
     const mountRef = useRef<HTMLDivElement | null>(null);
     const viewRef = useRef<EditorView | null>(null);
+    const onUploadImageRef = useRef<typeof onUploadImage>(onUploadImage);
+    onUploadImageRef.current = onUploadImage;
+    const [smartPasteInfo, setSmartPasteInfo] = useState<SmartPasteAppliedInfo | null>(null);
+    const onSmartPasteAppliedRef = useRef<((info: SmartPasteAppliedInfo) => void) | undefined>(
+      (info) => setSmartPasteInfo(info),
+    );
     const localeRef = useRef(locale);
     localeRef.current = locale;
     const pinnedPosRef = useRef<number | null>(null);
@@ -228,6 +250,13 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
     const ditavalModeRef = useRef<DitavalDisplayMode>(ditavalDisplayMode);
     const onJumpToSourceRef = useRef(onJumpToSource);
     const semanticRegistryRef = useRef<SemanticViewRegistry>(new SemanticViewRegistry());
+    // Phase 25 Stage 1: glossary hover card state. The node views only see a ref, so the React
+    // state setter is published through it (same pattern as `onJumpToSourceRef`).
+    const [glossaryHover, setGlossaryHover] = useState<GlossaryHoverRequest | null>(null);
+    const onGlossaryHoverRef = useRef<((request: GlossaryHoverRequest | null) => void) | undefined>(
+      undefined,
+    );
+    onGlossaryHoverRef.current = setGlossaryHover;
     semanticOverlayRef.current = semanticOverlay;
     activeDitavalRef.current = activeDitaval;
     ditavalModeRef.current = ditavalDisplayMode;
@@ -911,6 +940,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
       activeDitavalRef,
       ditavalModeRef,
       onJumpToSourceRef,
+      onGlossaryHoverRef,
       onXrefRef,
       onXmlChangeRef,
       onDocChangeRef,
@@ -939,6 +969,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
       syncInlineBubble,
       syncBlockHandle,
       syncFind,
+      onUploadImageRef,
+      onSmartPasteAppliedRef,
     });
 
     // Toggle editability in place when the check-out state, identity or review display mode
@@ -1487,6 +1519,9 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
               <div ref={mountRef} />
             </div>
 
+            {/* Phase 25 Stage 2: non-blocking Smart Paste summary + "switch to plain text". */}
+            <SmartPasteToast info={smartPasteInfo} onDismiss={() => setSmartPasteInfo(null)} />
+
             <InsertElementMenu
               open={!readOnly && insertMenuOpen}
               groups={activeMenuGroups}
@@ -1653,6 +1688,13 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
             ) : null}
           </div>
         </div>
+
+        {/* Phase 25 Stage 1: fixed-position glossary hover card (never clipped by the canvas). */}
+        <GlossaryHoverCard
+          request={glossaryHover}
+          onClose={() => setGlossaryHover(null)}
+          {...(onOpenGlossaryEntry ? { onOpenEntry: onOpenGlossaryEntry } : {})}
+        />
       </div>
     );
   },

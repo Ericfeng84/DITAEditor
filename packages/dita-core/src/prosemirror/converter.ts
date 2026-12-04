@@ -105,6 +105,28 @@ const MODELED_BLOCK_CONTAINERS: ReadonlyMap<string, string> = new Map([
   ['thead', 'cals_thead'],
   ['tbody', 'cals_tbody'],
   ['row', 'cals_row'],
+  // Troubleshooting containers (troubleshooting.mod)
+  ['troubleshooting', 'dita_troubleshooting'],
+  ['troublebody', 'dita_troublebody'],
+  ['condition', 'dita_condition'],
+  ['troubleSolution', 'dita_troubleSolution'],
+  ['cause', 'dita_cause'],
+  ['remedy', 'dita_remedy'],
+  // Glossary entry containers (glossentry.mod)
+  ['glossentry', 'dita_glossentry'],
+  ['glossdef', 'dita_glossdef'],
+  ['glossBody', 'dita_glossBody'],
+  ['glossAlt', 'dita_glossAlt'],
+]);
+
+/**
+ * EMPTY block elements whose entire payload is an attribute (`<glossPartOfSpeech value="noun"/>`,
+ * `<glossStatus value="preferred"/>`). They map to void atom ProseMirror nodes so `@value` and the
+ * original attribute order in `rawAttrs` survive round-trip untouched.
+ */
+const MODELED_ATOM_BLOCKS: ReadonlyMap<string, string> = new Map([
+  ['glossPartOfSpeech', 'dita_glossPartOfSpeech'],
+  ['glossStatus', 'dita_glossStatus'],
 ]);
 
 /**
@@ -119,6 +141,16 @@ const MODELED_TEXTBLOCKS: ReadonlyMap<string, string> = new Map([
   ['desc', 'dita_desc'],
   ['codeblock', 'dita_codeblock'],
   ['pre', 'dita_pre'],
+  // Troubleshooting textblocks (troubleshooting.mod)
+  ['responsibleParty', 'dita_responsibleParty'],
+  // Glossary entry textblocks (glossentry.mod)
+  ['glossterm', 'dita_glossterm'],
+  ['glossSurfaceForm', 'dita_glossSurfaceForm'],
+  ['glossUsage', 'dita_glossUsage'],
+  ['glossAcronym', 'dita_glossAcronym'],
+  ['glossAbbreviation', 'dita_glossAbbreviation'],
+  ['glossShortForm', 'dita_glossShortForm'],
+  ['glossSynonym', 'dita_glossSynonym'],
 ]);
 
 function isBlockChildElement(el: slimdom.Element, parentTagName?: string | null): boolean {
@@ -555,6 +587,12 @@ function convertBlockElement(el: slimdom.Element, ctx: DomToPmContext): PMNode {
       { rawAttrs, namespaceURI },
       convertImageBlockChildren(el, ctx),
     );
+  }
+
+  // 4b. Modeled EMPTY elements (attribute-only payload, e.g. <glossPartOfSpeech value="noun"/>)
+  const atomBlockType = MODELED_ATOM_BLOCKS.get(tagName);
+  if (atomBlockType) {
+    return ditaSchema.nodes[atomBlockType]!.create({ rawAttrs, namespaceURI });
   }
 
   // 5. Modeled textblocks (<p>, <title>, <shortdesc>, <cmd>, <dt>, <desc>, <codeblock>, <pre>)

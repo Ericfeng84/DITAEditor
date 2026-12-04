@@ -28,8 +28,13 @@ const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
 const MAX_CONREF_DEPTH = 16;
 
 const CONREF_SPECIALIZATION_PARENT: Readonly<Record<string, readonly string[]>> = {
-  topic: ['concept', 'task', 'reference'],
-  body: ['conbody', 'taskbody', 'refbody'],
+  // `<troubleshooting>` and `<glossentry>` are OASIS DITA 1.3 specializations of `<topic>`:
+  // a generic `<topic>` may conref them, and they are recorded explicitly so the specialization
+  // relationship is discoverable from either side.
+  topic: ['concept', 'task', 'reference', 'troubleshooting', 'glossentry'],
+  troubleshooting: ['topic'],
+  glossentry: ['topic'],
+  body: ['conbody', 'taskbody', 'refbody', 'troublebody'],
   ph: [
     'codeph',
     'uicontrol',
@@ -106,7 +111,21 @@ export function indexTopicElements(
   }
 
   const titleEl = findDirectChild(root, 'title');
-  const title = getNormalizedText(titleEl) || undefined;
+  let title = getNormalizedText(titleEl) || undefined;
+  // `<glossentry>` has no `<title>`: OASIS DITA 1.3 uses `<glossterm>` as its heading element.
+  if (!title && root.tagName === 'glossentry') {
+    title = getNormalizedText(findDirectChild(root, 'glossterm')) || undefined;
+  }
+  // `<bookmap>` keeps its title under `<booktitle>/<mainbooktitle>` (Stage 3 readiness).
+  if (!title && root.tagName === 'bookmap') {
+    const booktitle = findDirectChild(root, 'booktitle');
+    if (booktitle) {
+      title =
+        getNormalizedText(findDirectChild(booktitle, 'mainbooktitle')) ||
+        getNormalizedText(booktitle) ||
+        undefined;
+    }
+  }
   const rootTopicId = root.getAttribute('id')?.trim() || undefined;
   const elements: IndexedTopicElement[] = [];
 

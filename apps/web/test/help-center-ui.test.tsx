@@ -76,9 +76,12 @@ describe('help center content', () => {
 
   it('derives topic-type structure from @dita/core instead of hardcoding it', () => {
     const types = tableRows(t('help.dita.typesLabel'));
-    expect(types).toHaveLength(4);
+    // Phase 25 Stage 1 added the troubleshooting and glossentry topic types.
+    expect(types).toHaveLength(6);
     expect(types[0]).toContain('<concept>');
     expect(types.join('\n')).toMatch(/<task>.*<title>/);
+    expect(types.join('\n')).toContain('<troubleshooting>');
+    expect(types.join('\n')).toContain('<glossentry>');
     // Concept bodies require at least one body-level child, task bodies do not.
     expect(types[0]).toContain(t('help.dita.typesRequired'));
   });
@@ -86,6 +89,9 @@ describe('help center content', () => {
   it('keeps ordered containers and the required-id note in sync with the registry', () => {
     const ordered = tableRows(t('help.dita.typesOrder'));
     expect(ordered.length).toBeGreaterThanOrEqual(4);
+    expect(ordered.join('\n')).toContain('<troublebody>');
+    expect(ordered.join('\n')).toContain('<remedy>');
+    expect(ordered.join('\n')).toContain('<glossBody>');
     expect(ordered[0]).toMatch(/^<conbody> :: <p>/);
     expect(ordered[0]).toContain('*');
 

@@ -1,7 +1,9 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useI18n } from '../i18n/index.js';
-import { tryParseDitaMap, type ParsedDitaMap } from '@dita/core';
+import { parseMapReltables, tryParseDitaMap, type BookmapMetadata, type ParsedDitaMap } from '@dita/core';
 import { resolveMapTargetStatus } from './map-tree-utils';
+import { BookmapMetadataCard } from './BookmapMetadataCard';
+import { ReltableEditorPane } from './ReltableEditorPane';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -36,6 +38,22 @@ export interface MapOverviewPaneProps {
    */
   readOnly?: boolean;
   onReadOnlyEditAttempt?: () => void;
+  /**
+   * Phase 25 Stage 3: writes `<booktitle>` / `<bookmeta>` leaves of a `<bookmap>`. Only supplied
+   * by hosts that can write the map; the card is not rendered without it.
+   */
+  onUpdateBookmapMetadata?: (mapPath: string, patch: Partial<BookmapMetadata>) => void;
+  /**
+   * Phase 25 Stage 4 — writes the whole map buffer back (used by the `<reltable>` matrix editor).
+   * The pane is only rendered when this is supplied, so read-only embeds keep the overview only.
+   */
+  onUpdateMapXml?: (mapPath: string, nextXml: string) => void;
+  /** Workspace-relative topic paths offered by the `<reltable>` cell picker. */
+  topicFiles?: readonly string[];
+  /** Workspace-relative path → resolved topic title. */
+  topicTitles?: Record<string, string>;
+  /** Workspace-relative path → topic type (`concept` / `task` / `reference` / …). */
+  topicTypes?: Record<string, string>;
 }
 
 export function MapOverviewPane({
@@ -53,8 +71,22 @@ export function MapOverviewPane({
   onInspectNode,
   readOnly = false,
   onReadOnlyEditAttempt,
+  onUpdateBookmapMetadata,
+  onUpdateMapXml,
+  topicFiles = [],
+  topicTitles = {},
+  topicTypes = {},
 }: MapOverviewPaneProps) {
   const { t } = useI18n();
+  const [activeView, setActiveView] = useState<'overview' | 'reltable'>('overview');
+  // `<reltable>` count for the tab label; a map that fails to parse here simply reports zero.
+  const reltableCount = useMemo(() => {
+    try {
+      return parseMapReltables(xml).length;
+    } catch {
+      return 0;
+    }
+  }, [xml]);
   const parsed = useMemo(() => {
     if (parsedMap) return { ok: true as const, data: parsedMap };
     const res = tryParseDitaMap(xml);
@@ -116,51 +148,16 @@ export function MapOverviewPane({
   return (
     <div className="dita-scroller h-full overflow-y-auto bg-slate-100/80 p-6">
       <div className="mx-auto max-w-3xl space-y-5 rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
+        <div className="space-y-3 border-b border-slate-100 pb-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1 rounded bg-sky-100 px-2 py-0.5 font-mono text-[11px] font-bold text-sky-800 uppercase">
                 <Network className="h-3 w-3" aria-hidden="true" />
                 &lt;{map.rootTag}&gt;
               </span>
               <span className="font-mono text-xs text-slate-500">{mapPath}</span>
             </div>
-
-            <label htmlFor="map-overview-title" className="mt-3 block text-[11px] font-medium text-slate-500">
-              {t('mapOverview.mapTitle')}
-            </label>
-            <input
-              id="map-overview-title"
-              type="text"
-              value={map.title}
-              readOnly={readOnly}
-              aria-readonly={readOnly || undefined}
-              title={readOnly ? t('mapOverview.readOnlyTitle') : undefined}
-              onBeforeInput={
-                readOnly
-                  ? (e) => {
-                      e.preventDefault();
-                      onReadOnlyEditAttempt?.();
-                    }
-                  : undefined
-              }
-              onChange={(e) => {
-                if (readOnly) {
-                  onReadOnlyEditAttempt?.();
-                  return;
-                }
-                onUpdateRootTitle(mapPath, e.target.value);
-              }}
-              className={`mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-base font-bold text-slate-900 focus:border-blue-500 focus:outline-none ${
-                readOnly ? 'cursor-default bg-slate-50 text-slate-600' : ''
-              }`}
-            />
-            {readOnly ? (
-              <p className="mt-1 text-[11px] text-slate-500">{t('mapOverview.readOnlyTitle')}</p>
-            ) : null}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => onActivateRootMap(mapPath)}
@@ -194,24 +191,124 @@ export function MapOverviewPane({
               <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
               {t('mapOverview.editSource')}
             </button>
+            </div>
+          </div>
+          <div className="min-w-0">
+            <label htmlFor="map-overview-title" className="block text-[11px] font-medium text-slate-500">
+              {t('mapOverview.mapTitle')}
+            </label>
+            <input
+              id="map-overview-title"
+              type="text"
+              value={map.title}
+              readOnly={readOnly}
+              aria-readonly={readOnly || undefined}
+              title={readOnly ? t('mapOverview.readOnlyTitle') : undefined}
+              onBeforeInput={
+                readOnly
+                  ? (e) => {
+                      e.preventDefault();
+                      onReadOnlyEditAttempt?.();
+                    }
+                  : undefined
+              }
+              onChange={(e) => {
+                if (readOnly) {
+                  onReadOnlyEditAttempt?.();
+                  return;
+                }
+                onUpdateRootTitle(mapPath, e.target.value);
+              }}
+              className={`mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-base font-bold text-slate-900 focus:border-blue-500 focus:outline-none ${
+                readOnly ? 'cursor-default bg-slate-50 text-slate-600' : ''
+              }`}
+            />
+            {readOnly ? (
+              <p className="mt-1 text-[11px] text-slate-500">{t('mapOverview.readOnlyTitle')}</p>
+            ) : null}
           </div>
         </div>
 
+        {/* Phase 25 Stage 4 — Overview vs. `<reltable>` matrix. */}
+        <div
+          role="tablist"
+          aria-label={t('mapOverview.viewAria')}
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-100/90 p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeView === 'overview'}
+            data-testid="map-overview-tab-overview"
+            onClick={() => setActiveView('overview')}
+            className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+              activeView === 'overview'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            {t('mapOverview.tab.overview')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeView === 'reltable'}
+            data-testid="map-overview-tab-reltable"
+            onClick={() => setActiveView('reltable')}
+            className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+              activeView === 'reltable'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            {t('mapOverview.tab.reltable', { count: reltableCount })}
+          </button>
+        </div>
+
+        {activeView === 'reltable' ? (
+          <ReltableEditorPane
+            mapPath={mapPath}
+            xml={xml}
+            readOnly={readOnly}
+            topicFiles={topicFiles}
+            topicTitles={topicTitles}
+            topicTypes={topicTypes}
+            onOpenTopic={onOpenTopic}
+            {...(onReadOnlyEditAttempt ? { onReadOnlyEditAttempt } : {})}
+            {...(onUpdateMapXml
+              ? { onUpdateMapXml: (nextXml: string) => onUpdateMapXml(mapPath, nextXml) }
+              : {})}
+          />
+        ) : (
+          <>
+        {/* Phase 25 Stage 3 — a `<bookmap>` carries its title and publication metadata in
+            `<booktitle>` / `<bookmeta>` rather than a plain `<title>`, so it gets its own form. */}
+        {map.kind === 'bookmap' ? (
+          <BookmapMetadataCard
+            metadata={map.bookMeta ?? {}}
+            readOnly={readOnly}
+            {...(onReadOnlyEditAttempt ? { onReadOnlyEditAttempt } : {})}
+            {...(onUpdateBookmapMetadata
+              ? { onChange: (patch) => onUpdateBookmapMetadata(mapPath, patch) }
+              : {})}
+          />
+        ) : null}
+
         {/* Summary Metrics */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <div className="flex flex-col justify-between gap-1 rounded-lg border border-slate-200 bg-slate-50 p-3">
             <div className="text-[11px] text-slate-500">{t('mapOverview.topNavNodes')}</div>
             <div className="mt-0.5 text-lg font-bold text-slate-900">{map.nodes.length}</div>
           </div>
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <div className="flex flex-col justify-between gap-1 rounded-lg border border-slate-200 bg-slate-50 p-3">
             <div className="text-[11px] text-slate-500">{t('mapOverview.totalRefs')}</div>
             <div className="mt-0.5 text-lg font-bold text-slate-900">{map.references.length}</div>
           </div>
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <div className="flex flex-col justify-between gap-1 rounded-lg border border-slate-200 bg-slate-50 p-3">
             <div className="text-[11px] text-slate-500">{t('mapOverview.submaps')}</div>
             <div className="mt-0.5 text-lg font-bold text-sky-700">{submapCount}</div>
           </div>
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <div className="flex flex-col justify-between gap-1 rounded-lg border border-slate-200 bg-slate-50 p-3">
             <div className="text-[11px] text-slate-500">{t('mapOverview.brokenLinks')}</div>
             <div className="mt-0.5 flex items-baseline gap-1.5">
               <span
@@ -366,6 +463,8 @@ export function MapOverviewPane({
             </div>
           )}
         </div>
+          </>
+        )}
       </div>
     </div>
   );

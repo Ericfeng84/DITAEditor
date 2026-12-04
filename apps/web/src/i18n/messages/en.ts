@@ -19,6 +19,7 @@ import { enHelp } from './en/help.js';
 import { enTranslation } from './en/translation.js';
 import { enSearchRefactor } from './en/search-refactor.js';
 import { enReview } from './en/review.js';
+import { enSmartPaste } from './en/smart-paste.js';
 
 export const en: Record<MessageKey, string> = {
   ...enCommon,
@@ -35,4 +36,5 @@ export const en: Record<MessageKey, string> = {
   ...enTranslation,
   ...enSearchRefactor,
   ...enReview,
+  ...enSmartPaste,
 };

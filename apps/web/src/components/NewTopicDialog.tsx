@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { DitaTopicTemplateType } from '@dita/core';
-import { BookOpen, FileCode, FileUp, ListChecks, Network, TableProperties, X } from 'lucide-react';
+import { BookOpen, FileCode, FileUp, ListChecks, Network, TableProperties, Wrench, X } from 'lucide-react';
 import { useI18n, type MessageKey } from '../i18n/index.js';
 import { TopicStructurePreview } from './TopicAuthoringGuide';
 
@@ -63,6 +63,20 @@ const TOPIC_OPTIONS: {
     descKey: 'newTopic.topic.desc',
     icon: FileCode,
   },
+  {
+    type: 'troubleshooting',
+    labelKey: 'newTopic.troubleshooting.label',
+    subtitle: '<troubleshooting>',
+    descKey: 'newTopic.troubleshooting.desc',
+    icon: Wrench,
+  },
+  {
+    type: 'glossentry',
+    labelKey: 'newTopic.glossentry.label',
+    subtitle: '<glossentry>',
+    descKey: 'newTopic.glossentry.desc',
+    icon: BookOpen,
+  },
 ];
 
 const DEFAULT_DIR_FOR_TYPE: Record<DitaTopicTemplateType, string> = {
@@ -70,12 +84,14 @@ const DEFAULT_DIR_FOR_TYPE: Record<DitaTopicTemplateType, string> = {
   task: 'tasks',
   reference: 'references',
   topic: 'topics',
+  troubleshooting: 'troubleshooting',
+  glossentry: 'glossary',
 };
 
 export function NewTopicDialog({
   open,
   mountContext,
-  directories = ['', 'concepts', 'tasks', 'references', 'topics'],
+  directories = ['', 'concepts', 'tasks', 'references', 'topics', 'troubleshooting', 'glossary'],
   onClose,
   onImportFromDocument,
   onCreate,

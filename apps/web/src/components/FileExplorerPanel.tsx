@@ -39,6 +39,8 @@ export interface FileExplorerPanelProps {
   onSelectRootMap: (mapPath: string) => void;
   onNewTopic: () => void;
   onNewMap: () => void;
+  /** Phase 25 Stage 4 — create a `.ditaval` profiling filter (omitted in read-only embeds). */
+  onNewDitaval?: () => void;
   /** Phase 14 — import a document and materialize DITA topics (hidden for viewers / offline). */
   onImportFromDocument?: () => void;
   onCreateFolder: (dirPath: string) => void;
@@ -128,6 +130,7 @@ export function FileExplorerPanel({
   onSelectRootMap,
   onNewTopic,
   onNewMap,
+  onNewDitaval,
   onImportFromDocument,
   onCreateFolder,
   onRenameFile,
@@ -207,8 +210,10 @@ export function FileExplorerPanel({
     const isRootMap = activeRootMapPath === node.path;
     const isMap = node.kind === 'ditamap';
     const titleHint = topicTitles[node.path];
-    // Only lockable documents get a badge: folders, images and `.ditaval` are not checked out.
-    const lockable = isMap || node.kind === 'topic';
+    // Only lockable documents get a badge: folders and images are never checked out. A `.ditaval`
+    // is an authored document, so it takes part in the Phase 13 check-out / draft overlay exactly
+    // like a topic (Phase 25 Stage 4).
+    const lockable = isMap || node.kind === 'topic' || node.kind === 'ditaval';
     const lock = lockable ? (locks?.find((item) => item.filePath === node.path) ?? null) : null;
     const lockOwnedByMe = lock !== null && lock.userId === currentUserId;
 
@@ -246,6 +251,13 @@ export function FileExplorerPanel({
         data-file-path={node.path}
         data-file-kind={node.kind}
         style={{ paddingLeft: `${padLeft + 14}px` }}
+        // Phase 25 Stage 4 — a file row can be dropped into a `<reltable>` cell.
+        draggable={node.kind !== 'image'}
+        onDragStart={(ev) => {
+          ev.dataTransfer.setData('application/x-dita-file-path', node.path);
+          ev.dataTransfer.setData('text/plain', node.path);
+          ev.dataTransfer.effectAllowed = 'copy';
+        }}
         className={`group flex items-center gap-1.5 rounded px-2 py-1 text-xs ${
           isActive
             ? 'bg-blue-50 text-blue-800 font-medium'
@@ -427,6 +439,18 @@ export function FileExplorerPanel({
             >
               <Network className="h-3 w-3 text-sky-600" aria-hidden="true" />
             </button>
+            {onNewDitaval ? (
+              <button
+                type="button"
+                onClick={onNewDitaval}
+                title={t('files.newDitavalTooltip')}
+                aria-label={t('files.newDitavalAria')}
+                data-testid="files-new-ditaval"
+                className="dita-mini-btn shrink-0 p-1"
+              >
+                <Filter className="h-3 w-3 text-teal-600" aria-hidden="true" />
+              </button>
+            ) : null}
             {onImportFromDocument ? (
               <button
                 type="button"

@@ -2,9 +2,11 @@ import {
   DITA_KEY_NAME_PATTERN,
   appendReusableFragmentToTopicXml,
   classifyDitaFileKind,
+  createDitavalTemplate,
   createMapTemplate,
   createTopicTemplate,
   createWarehouseTopicTemplate,
+  isDitaMapPath,
 } from '@dita/core';
 import { getCurrentLocale, t } from '../../../i18n/index.js';
 import {
@@ -89,12 +91,19 @@ export function createFilesSlice(
       set({ statusMessage: t('status.created', { path: relPath }) });
     },
 
-    async createNewMapFile({ kind, fileName, id, title, lang, targetDir = '' }) {
+    async createNewMapFile({ kind, fileName, id, title, lang, targetDir = '', subtitle }) {
       const rawName = fileName.trim() || id.trim() || `${kind}-${Date.now().toString(36).slice(-4)}`;
-      const withExt = rawName.endsWith('.ditamap') ? rawName : `${rawName}.ditamap`;
+      // `.ditamap` stays the default; an explicit `.bookmap` is kept so a `<bookmap>` can live in
+      // a file that announces itself as one.
+      const withExt = isDitaMapPath(rawName) ? rawName : `${rawName}.ditamap`;
       const dir = targetDir.trim().replace(/^\/+|\/+$/g, '');
       const relPath = dir ? `${dir}/${withExt}` : withExt;
-      const xml = createMapTemplate(kind, { id, title, lang });
+      const xml = createMapTemplate(kind, {
+        id,
+        title,
+        lang,
+        ...(subtitle ? { subtitle } : {}),
+      });
 
       if (get().workspaceMode === 'api') {
         await createWorkspaceFile({ path: relPath, kind, id, title, lang, content: xml });
@@ -106,6 +115,50 @@ export function createFilesSlice(
       await get().selectRootMap(relPath);
       await get().openFileTab(relPath, { mode: 'source' });
       set({ statusMessage: t('status.createdActive', { path: relPath }) });
+    },
+
+    /**
+     * Phase 25 Stage 4 — create a `.ditaval` profiling filter and open it in the visual editor.
+     *
+     * `starterRules: false` writes an empty `<val/>` so an author who already knows the rule set
+     * they want is not forced to delete the template rules first.
+     */
+    async createNewDitavalFile({ fileName, targetDir = 'ditaval', description, starterRules = true }) {
+      const rawName = fileName.trim() || `filter_${Date.now().toString(36).slice(-4)}`;
+      const withExt = rawName.toLowerCase().endsWith('.ditaval') ? rawName : `${rawName}.ditaval`;
+      const dir = targetDir.trim().replace(/^\/+|\/+$/g, '');
+      const stem = withExt.slice(0, -'.ditaval'.length) || 'filter';
+      let relPath = dir ? `${dir}/${withExt}` : withExt;
+      let counter = 2;
+      while (get().fileSet.has(relPath)) {
+        relPath = dir ? `${dir}/${stem}-${counter}.ditaval` : `${stem}-${counter}.ditaval`;
+        counter += 1;
+      }
+
+      // `--` would terminate an XML comment early; neutralize it instead of emitting invalid XML.
+      const safeDescription = description?.trim().replace(/--+/g, '- -') ?? '';
+      const xml = starterRules
+        ? createDitavalTemplate(safeDescription ? { description: safeDescription } : {})
+        : [
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            safeDescription ? `<!-- ${safeDescription} -->` : null,
+            '<val>',
+            '</val>',
+            '',
+          ]
+            .filter((line): line is string => line !== null)
+            .join('\n');
+
+      if (get().workspaceMode === 'api') {
+        await createWorkspaceFile({ path: relPath, kind: 'ditaval', content: xml });
+      } else {
+        set((s) => ({ memoryFiles: { ...s.memoryFiles, [relPath]: xml } }));
+      }
+
+      await get().refreshWorkspaceTree();
+      await get().refreshSemantics();
+      await get().openFileTab(relPath, { mode: 'visual' });
+      set({ statusMessage: t('status.created', { path: relPath }) });
     },
 
     async importSingleLocalFile(fileName, content) {

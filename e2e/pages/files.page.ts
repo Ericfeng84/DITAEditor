@@ -9,7 +9,16 @@ import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { SidebarPage } from './map-tree.page';
 
-export type NewTopicType = 'Concept' | 'Task' | 'Reference' | 'Topic';
+/** Phase 25 added the `troubleshooting` and `glossentry` specializations to the same dialog. */
+export type NewTopicType =
+  | 'Concept'
+  | 'Task'
+  | 'Reference'
+  | 'Topic'
+  | 'Troubleshooting'
+  | 'Glossary entry';
+
+export type NewMapKind = 'map' | 'bookmap';
 
 export class FilesPage extends SidebarPage {
   constructor(page: Page) {
@@ -31,6 +40,11 @@ export class FilesPage extends SidebarPage {
 
   get newFolderButton(): Locator {
     return this.page.getByRole('button', { name: 'New folder' });
+  }
+
+  /** Phase 25 Stage 4: `.ditaval` creation entry point in the Files toolbar. */
+  get newDitavalButton(): Locator {
+    return this.page.getByTestId('files-new-ditaval');
   }
 
   get rootMapSelect(): Locator {
@@ -78,15 +92,53 @@ export class FilesPage extends SidebarPage {
     await expect(dialog).toBeHidden();
   }
 
-  async newMap(options: { title: string; file: string; id: string; dir?: string }): Promise<void> {
+  async newMap(options: {
+    title: string;
+    file: string;
+    id: string;
+    dir?: string;
+    kind?: NewMapKind;
+    subtitle?: string;
+  }): Promise<void> {
     await this.newMapButton.click();
     const dialog = this.page.getByRole('dialog', { name: /New DITA Map/i });
     await expect(dialog).toBeVisible();
+    if (options.kind) {
+      const kindButton = dialog.getByTestId(`new-map-kind-${options.kind}`);
+      await kindButton.click();
+      await expect(kindButton).toHaveAttribute('aria-checked', 'true');
+    }
     await dialog.locator('#new-map-title').fill(options.title);
+    if (options.subtitle !== undefined) {
+      await dialog.getByTestId('new-map-subtitle').fill(options.subtitle);
+    }
     await dialog.locator('#new-map-file').fill(options.file);
     await dialog.locator('#new-map-id').fill(options.id);
     if (options.dir) await dialog.locator('#new-map-dir').fill(options.dir);
-    await dialog.getByRole('button', { name: 'Create Map' }).click();
+    const submitLabel = options.kind === 'bookmap' ? 'Create Bookmap' : 'Create Map';
+    await dialog.getByRole('button', { name: submitLabel }).click();
+    await expect(dialog).toBeHidden();
+  }
+
+  /** Phase 25 Stage 4: creates a `.ditaval` through `NewDitavalDialog` and stays on the tab it opens. */
+  async newDitaval(options: {
+    fileName: string;
+    dir?: string;
+    description?: string;
+    starterRules?: boolean;
+  }): Promise<void> {
+    await this.newDitavalButton.click();
+    const dialog = this.page.getByRole('dialog', { name: /New \.ditaval/i });
+    await expect(dialog).toBeVisible();
+    await dialog.getByTestId('new-ditaval-file').fill(options.fileName);
+    if (options.dir !== undefined) await dialog.getByTestId('new-ditaval-dir').fill(options.dir);
+    if (options.description !== undefined) {
+      await dialog.getByTestId('new-ditaval-desc').fill(options.description);
+    }
+    if (options.starterRules === false) {
+      await dialog.getByTestId('new-ditaval-starter').uncheck();
+    }
+    await dialog.getByTestId('new-ditaval-submit').click();
     await expect(dialog).toBeHidden();
   }
 

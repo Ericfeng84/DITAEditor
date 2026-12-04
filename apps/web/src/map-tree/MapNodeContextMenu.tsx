@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef } from 'react';
 import {
+  getAllowedMapChildTags,
+  type DitaMapKind,
+} from '@dita/core';
+import {
   BookOpen,
   Code2,
   FilePlus2,
@@ -20,6 +24,7 @@ import type { FileLock } from '../services/git-api';
 import type { IdentityRole } from '../services/identity-api';
 import { resolveFileEditability } from '../services/lock-helpers';
 import { useI18n } from '../i18n/index.js';
+import { INSERTABLE_MAP_CHILD_TAGS, localizedMapTagLabel } from './map-tag-labels';
 
 export interface MapNodeMenuTarget {
   node: CompositeMapTreeNode;
@@ -39,6 +44,11 @@ export interface MapNodeContextMenuProps {
   /** Omitted when the caller may not write (viewer / offline demo). */
   onImportTopics?: (node: CompositeMapTreeNode) => void;
   onInsertStructure: (node: CompositeMapTreeNode, tagName: string) => void;
+  /**
+   * Phase 25 Stage 3 — root map kind, so the "Add child" list follows the OASIS content model of a
+   * `<bookmap>` instead of the flat `<map>` one. Defaults to `'map'`.
+   */
+  mapKind?: DitaMapKind;
   onInspectNode: (node: CompositeMapTreeNode) => void;
   onRemoveNode: (node: CompositeMapTreeNode) => void;
   /** Phase 23: Where-Used for the node's resolved local file (omitted for read-only hosts). */
@@ -80,6 +90,7 @@ export function MapNodeContextMenu({
   onMountExisting,
   onImportTopics,
   onInsertStructure,
+  mapKind = 'map',
   onInspectNode,
   onRemoveNode,
   onShowWhereUsed,
@@ -278,9 +289,16 @@ export function MapNodeContextMenu({
   };
 
   const node = target?.node ?? null;
+  // Phase 25 Stage 3 — context-aware "Add child" list. A parent without a modelled content model
+  // yields no guidance, so the legacy topichead / topicgroup buttons stay in place for it.
+  const allowedChildTags = node ? getAllowedMapChildTags(node.tagName, mapKind) : [];
+  const addChildTags = allowedChildTags.filter((tag) => INSERTABLE_MAP_CHILD_TAGS.has(tag));
+  const hasChildGuidance = allowedChildTags.length > 0;
   const canNestChildren =
     node !== null &&
-    (node.isSubmapRef || ['topicref', 'topichead', 'topicgroup'].includes(node.tagName));
+    (node.isSubmapRef ||
+      ['topicref', 'topichead', 'topicgroup'].includes(node.tagName) ||
+      addChildTags.length > 0);
 
   // Sub-map lock section: only for a `mapref` that actually resolves to a map, and only when the
   // host supplied lock plumbing (API mode).
@@ -407,24 +425,43 @@ export function MapNodeContextMenu({
 
           <hr />
 
-          <button
-            type="button"
-            disabled={!canNestChildren}
-            onPointerMove={handlePointerMoveItem}
-            onClick={(ev) => runAction(ev, (n) => onInsertStructure(n, 'topichead'))}
-          >
-            <FolderPlus className="dita-ctx-icon text-slate-600" aria-hidden="true" />
-            <span>{t('mapMenu.insertGroup')}</span>
-          </button>
-          <button
-            type="button"
-            disabled={!canNestChildren}
-            onPointerMove={handlePointerMoveItem}
-            onClick={(ev) => runAction(ev, (n) => onInsertStructure(n, 'topicgroup'))}
-          >
-            <Layers className="dita-ctx-icon text-slate-600" aria-hidden="true" />
-            <span>{t('mapMenu.insertTopicgroup')}</span>
-          </button>
+          {hasChildGuidance ? (
+            addChildTags.map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                data-testid={`map-menu-add-${tag}`}
+                onPointerMove={handlePointerMoveItem}
+                onClick={(ev) => runAction(ev, (n) => onInsertStructure(n, tag))}
+              >
+                <FolderPlus className="dita-ctx-icon text-slate-600" aria-hidden="true" />
+                <span>
+                  {t('mapMenu.addChildTag', { tag: localizedMapTagLabel(t, tag) })}
+                </span>
+              </button>
+            ))
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={!canNestChildren}
+                onPointerMove={handlePointerMoveItem}
+                onClick={(ev) => runAction(ev, (n) => onInsertStructure(n, 'topichead'))}
+              >
+                <FolderPlus className="dita-ctx-icon text-slate-600" aria-hidden="true" />
+                <span>{t('mapMenu.insertGroup')}</span>
+              </button>
+              <button
+                type="button"
+                disabled={!canNestChildren}
+                onPointerMove={handlePointerMoveItem}
+                onClick={(ev) => runAction(ev, (n) => onInsertStructure(n, 'topicgroup'))}
+              >
+                <Layers className="dita-ctx-icon text-slate-600" aria-hidden="true" />
+                <span>{t('mapMenu.insertTopicgroup')}</span>
+              </button>
+            </>
+          )}
 
           <hr />
 

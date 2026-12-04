@@ -154,6 +154,7 @@ export const DITA_ATTR_USAGE_ZH: Readonly<Record<string, string>> = {
   morerows: '声明纵向合并的额外行数（rowspan - 1），用于跨行表头或多行合一的说明单元格。',
   valign: '设置单元格内容的垂直对齐（top、middle、bottom），HTML5 转为 vertical-align，PDF 由 CALS 表格排版应用。',
   callout: '为脚注指定自定义标记符号（*、a、1），使正文与脚注编号一一对应，常用于代码行标注。',
+  value: '空元素的全部内容都存放在该属性里：<glossPartOfSpeech value="noun"/> 声明术语词性，<glossStatus value="preferred"/> 声明使用状态；发布时用于术语表渲染与缩写展开。',
 };
 
 export const DITA_ATTR_USAGE_EN: Readonly<Record<string, string>> = {
@@ -215,6 +216,7 @@ export const DITA_ATTR_USAGE_EN: Readonly<Record<string, string>> = {
   morerows: 'Declares how many additional rows a cell spans vertically (rowspan - 1), used for grouped header cells and multi-row descriptions.',
   valign: 'Sets vertical alignment of cell content (top, middle, bottom); HTML5 maps it to vertical-align and PDF CALS layout applies it.',
   callout: 'Assigns a custom footnote marker (*, a, 1) so an inline marker and its footnote match, a common pattern for annotating code lines.',
+  value: 'Carries the whole payload of an EMPTY element: <glossPartOfSpeech value="noun"/> declares the grammatical part of speech and <glossStatus value="preferred"/> the usage status, both used when rendering glossary entries and expanding abbreviations.',
 };
 
 // ---------------------------------------------------------------------------
@@ -223,6 +225,7 @@ export const DITA_ATTR_USAGE_EN: Readonly<Record<string, string>> = {
 
 export const DITA_ATTR_EXAMPLE_ZH: Readonly<Record<string, string>> = {
   id: 'id="port_table"',
+  value: 'value="noun"',
   outputclass: 'outputclass="language-bash"',
   'xml:lang': 'xml:lang="zh-CN"',
   translate: 'translate="no"',
@@ -284,6 +287,7 @@ export const DITA_ATTR_EXAMPLE_ZH: Readonly<Record<string, string>> = {
 
 export const DITA_ATTR_EXAMPLE_EN: Readonly<Record<string, string>> = {
   id: 'id="port_table"',
+  value: 'value="noun"',
   outputclass: 'outputclass="language-bash"',
   'xml:lang': 'xml:lang="en-US"',
   translate: 'translate="no"',
@@ -412,6 +416,7 @@ export const DITA_ATTR_VALUE_LABELS: Readonly<
     concept: { label: 'Concept topic', labelZh: '概念主题' },
     task: { label: 'Task topic', labelZh: '任务主题' },
     reference: { label: 'Reference topic', labelZh: '参考主题' },
+    troubleshooting: { label: 'Troubleshooting topic', labelZh: '故障排查主题' },
     glossentry: { label: 'Glossary entry', labelZh: '术语条目' },
     section: { label: 'Section element', labelZh: '章节元素' },
     fig: { label: 'Figure element', labelZh: '插图元素' },
@@ -531,6 +536,17 @@ export const DITA_ATTR_VALUE_LABELS: Readonly<
     'language-yaml': { label: 'YAML syntax highlighting', labelZh: 'YAML 语法高亮' },
     'language-java': { label: 'Java syntax highlighting', labelZh: 'Java 语法高亮' },
     'language-sql': { label: 'SQL syntax highlighting', labelZh: 'SQL 语法高亮' },
+  },
+  value: {
+    noun: { label: 'Noun', labelZh: '名词' },
+    verb: { label: 'Verb', labelZh: '动词' },
+    adjective: { label: 'Adjective', labelZh: '形容词' },
+    adverb: { label: 'Adverb', labelZh: '副词' },
+    'proper noun': { label: 'Proper noun', labelZh: '专有名词' },
+    other: { label: 'Other', labelZh: '其他' },
+    preferred: { label: 'Preferred form', labelZh: '推荐形式' },
+    optional: { label: 'Optional form', labelZh: '可选形式' },
+    deprecated: { label: 'Deprecated form', labelZh: '已弃用形式' },
   },
 };
 

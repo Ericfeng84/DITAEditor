@@ -188,6 +188,15 @@ export class MapTreePage extends SidebarPage {
     await row.getByRole('button', { name: 'Create and mount a child topic' }).click();
   }
 
+  /**
+   * The toolbar "Group" menu inserts structure directly under the root map. Inside a `<bookmap>`
+   * it lists the Bookmap-legal children (`map-root-add-<tag>`), not `<topichead>`/`<topicgroup>`.
+   */
+  async openGroupMenu(): Promise<void> {
+    await this.page.getByRole('button', { name: 'Group', exact: true }).click();
+    await expect(this.page.getByRole('menu', { name: 'Choose the group type' })).toBeVisible();
+  }
+
   async openRowContextMenu(name: string | RegExp): Promise<void> {
     const row = this.page.locator('[data-map-row]').filter({ hasText: name }).first();
     await row.click({ button: 'right' });

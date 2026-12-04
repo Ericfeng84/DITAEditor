@@ -488,3 +488,95 @@ describe('Phase 2 Fastify Workspace, Map Persistence & Asset API', () => {
     await restarted.close();
   });
 });
+
+describe('Phase 25 Stage 1: troubleshooting / glossentry file creation', () => {
+  it('creates a troubleshooting topic from the OASIS template', async () => {
+    const workspaceDir = createTempDir('dita-ts-');
+    const importsDir = createTempDir('dita-imports-');
+    const app = createServer({ workspaceDir, importsRootDir: importsDir, logger: false });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/files/create',
+      payload: {
+        path: 'troubleshooting/ts-worker.dita',
+        kind: 'troubleshooting',
+        id: 'ts_worker',
+        title: 'Worker connection refused',
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().wellFormed).toBe(true);
+
+    const xml = res.json().content as string;
+    expect(xml).toContain(
+      '<!DOCTYPE troubleshooting PUBLIC "-//OASIS//DTD DITA Troubleshooting//EN" "troubleshooting.dtd">',
+    );
+    expect(xml).toContain('<troubleshooting id="ts_worker"');
+    expect(xml).toContain('<troublebody>');
+    expect(xml).toContain('<condition>');
+    expect(xml).toContain('<troubleSolution>');
+    expect(xml).toContain('<remedy>');
+    await app.close();
+  });
+
+  it('creates a glossentry topic with <glossterm> and no <title>', async () => {
+    const workspaceDir = createTempDir('dita-gloss-');
+    const importsDir = createTempDir('dita-imports-');
+    const app = createServer({ workspaceDir, importsRootDir: importsDir, logger: false });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/files/create',
+      payload: {
+        path: 'glossary/dita.dita',
+        kind: 'glossentry',
+        id: 'gloss_dita',
+        title: 'DITA',
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().wellFormed).toBe(true);
+
+    const xml = res.json().content as string;
+    expect(xml).toContain(
+      '<!DOCTYPE glossentry PUBLIC "-//OASIS//DTD DITA Glossary Entry//EN" "glossentry.dtd">',
+    );
+    expect(xml).toContain('<glossentry id="gloss_dita"');
+    expect(xml).toContain('<glossterm>DITA</glossterm>');
+    expect(xml).toContain('<glossPartOfSpeech value="noun"/>');
+    expect(xml).not.toContain('<title>');
+
+    // The created file must round-trip through the XML bridge without loss.
+    const reread = await app.inject({
+      method: 'GET',
+      url: '/api/files/content?path=glossary/dita.dita',
+    });
+    expect(reread.statusCode).toBe(200);
+    expect(reread.json().content).toBe(xml);
+    await app.close();
+  });
+
+  it('creates the bookmap kind with a real OASIS <bookmap> (Phase 25 Stage 3)', async () => {
+    const workspaceDir = createTempDir('dita-bookmap-');
+    const importsDir = createTempDir('dita-imports-');
+    const app = createServer({ workspaceDir, importsRootDir: importsDir, logger: false });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/files/create',
+      payload: { path: 'book.ditamap', kind: 'bookmap' },
+    });
+    expect(res.statusCode).toBe(200);
+    const xml = res.json().content as string;
+    expect(xml).toContain(
+      '<!DOCTYPE bookmap PUBLIC "-//OASIS//DTD DITA BookMap//EN" "bookmap.dtd">',
+    );
+    expect(xml).toContain('<booktitle>');
+    expect(xml).toContain('<mainbooktitle>');
+    expect(xml).toContain('<frontmatter>');
+    expect(xml).toContain('<chapter');
+    expect(xml).toContain('<backmatter>');
+    await app.close();
+  });
+});

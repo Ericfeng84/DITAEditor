@@ -15,6 +15,7 @@ import {
   getPmNodeRawAttrs,
   getPmNodeTagName,
   getRawAttr,
+  isDitaMapPath,
   pmDocToXml,
   rejectAllTrackedChanges,
   resolveReviewAnchorInPmDoc,
@@ -46,6 +47,8 @@ import { LeftSidebar } from './components/LeftSidebar';
 import { LockStatusBar } from './components/LockStatusBar';
 import { ReadOnlyBanner } from './components/ReadOnlyBanner';
 import { NewMapDialog } from './components/NewMapDialog';
+import { DitavalVisualEditor } from './components/DitavalVisualEditor';
+import { NewDitavalDialog } from './components/NewDitavalDialog';
 import { NewTopicDialog, type NewTopicMountContext } from './components/NewTopicDialog';
 import {
   CreateReusableSnippetDialog,
@@ -401,6 +404,7 @@ export function App({
   const renameMapKey = useEditorStore((s) => s.renameMapKey);
   const updateMapKeyValue = useEditorStore((s) => s.updateMapKeyValue);
   const updateMapRootTitle = useEditorStore((s) => s.updateMapRootTitle);
+  const updateBookmapMetadata = useEditorStore((s) => s.updateBookmapMetadata);
   const deleteMapTreeNode = useEditorStore((s) => s.deleteMapTreeNode);
   const jumpToMapNodeSource = useEditorStore((s) => s.jumpToMapNodeSource);
   const undoMap = useEditorStore((s) => s.undoMap);
@@ -408,6 +412,8 @@ export function App({
 
   const createStandaloneTopic = useEditorStore((s) => s.createStandaloneTopic);
   const createNewMapFile = useEditorStore((s) => s.createNewMapFile);
+  const createNewDitavalFile = useEditorStore((s) => s.createNewDitavalFile);
+  const mutateMapXml = useEditorStore((s) => s.mutateMapXml);
   const createWorkspaceFolder = useEditorStore((s) => s.createWorkspaceFolder);
   const renameWorkspaceFile = useEditorStore((s) => s.renameWorkspaceFile);
   const deleteWorkspaceFile = useEditorStore((s) => s.deleteWorkspaceFile);
@@ -1756,6 +1762,7 @@ export function App({
     parentPath: number[] | null;
   } | null>(null);
   const [newMapOpen, setNewMapOpen] = useState(false);
+  const [newDitavalOpen, setNewDitavalOpen] = useState(false);
   const [workspaceDialogOpen, setWorkspaceDialogOpen] = useState(false);
   const [mountExistingTarget, setMountExistingTarget] = useState<{
     mapPath: string;
@@ -2266,7 +2273,14 @@ export function App({
   const handleCreateMissingTarget = useCallback(
     (node: CompositeMapTreeNode) => {
       if (!node.resolvedTargetPath) return;
-      const templateTypes = ['concept', 'task', 'reference', 'topic'] as const;
+      const templateTypes = [
+        'concept',
+        'task',
+        'reference',
+        'troubleshooting',
+        'glossentry',
+        'topic',
+      ] as const;
       const declared = templateTypes.find((type) => type === node.topicType);
       void createMissingMapTarget({
         mapPath: node.ownerMapPath,
@@ -2292,6 +2306,36 @@ export function App({
     setIngestMount(mount);
     setIngestOpen(true);
   }, []);
+
+  /**
+   * Phase 25 Stage 2 — Smart Paste image upload.
+   *
+   * Only wired in `api` mode: the clipboard image lands in the caller's Phase 13 binary draft
+   * overlay (never in the shared `workDir`), so the tree and the lock list must be refreshed for
+   * the new draft asset to appear and resolve through `/api/assets/resolve` with its `userId`.
+   * In offline `memory` mode there is no uploader at all — the plugin keeps the `data:` URI
+   * inline instead of touching the network.
+   */
+  const handleSmartPasteUploadImage = useCallback(
+    async (file: File): Promise<{ relativeHref: string } | null> => {
+      if (workspaceMode !== 'api') return null;
+      const fromDocPath = activeTab?.path;
+      try {
+        const uploaded = await uploadWorkspaceImage(file, 'images', fromDocPath);
+        await Promise.all([
+          useEditorStore.getState().refreshWorkspaceTree().catch(() => undefined),
+          useGitStore.getState().refreshAll().catch(() => undefined),
+        ]);
+        return { relativeHref: uploaded.relativeHref };
+      } catch (err) {
+        announce(
+          err instanceof Error ? err.message : t('smartPaste.uploadFailed'),
+        );
+        return null;
+      }
+    },
+    [workspaceMode, activeTab?.path, announce, t],
+  );
 
   /**
    * A finished import already wrote files into the draft overlay: refresh the tree, the map
@@ -2433,7 +2477,14 @@ export function App({
     Boolean(activeTab) &&
     isActiveMapTab &&
     (mode === 'visual' || mode === 'split');
-  const showVisualPane = showTopicVisual || showMapOverview;
+  // Phase 25 Stage 4: a `.ditaval` tab gets the same dual-mode treatment as a topic, but its visual
+  // surface is the rule editor and it must fall back to Source when the XML is malformed (§4.3 —
+  // `setMode` already refuses the switch, and `openFileTab` defaults to `source` in that case).
+  const showDitavalVisual =
+    Boolean(activeTab) &&
+    activeTab!.kind === 'ditaval' &&
+    (mode === 'visual' || mode === 'split');
+  const showVisualPane = showTopicVisual || showMapOverview || showDitavalVisual;
   const showSourcePane = Boolean(activeTab) && (mode === 'source' || mode === 'split');
 
   /* --------------------------------------------------------------------------
@@ -2493,7 +2544,7 @@ export function App({
     for (const candidate of checkinCandidates) {
       const bufferXml =
         openTabs.find((tab) => tab.path === candidate.path)?.xml ??
-        (isActiveMapTab || candidate.path.endsWith('.ditamap')
+        (isActiveMapTab || isDitaMapPath(candidate.path)
           ? mapBuffers[candidate.path]?.xml
           : undefined);
       let pendingChanges = 0;
@@ -3002,6 +3053,27 @@ export function App({
     announce(t('readOnly.editAttemptHint'));
   }, [announce, t]);
 
+  /**
+   * Phase 25 Stage 4 — "Set as active preview": the `.ditaval` being edited becomes the Map
+   * panel's profiling filter. `show-all` would render the filter a no-op, so the mode is promoted
+   * to `dim-excluded`; any other mode the author already chose is left alone.
+   */
+  const handleSetActiveDitavalPreview = useCallback(() => {
+    const path = activeTabPath;
+    if (!path) return;
+    void (async () => {
+      // Preview the rules the author is looking at: the parsed filter comes from the API, so the
+      // in-editor buffer has to reach the Phase 13 draft before it can take effect.
+      try {
+        await useEditorStore.getState().saveFile(path);
+      } catch {
+        // A read-only filter still previews its last saved rules.
+      }
+      await selectDitaval(path);
+    })();
+    if (ditavalDisplayMode === 'show-all') setDitavalDisplayMode('dim-excluded');
+  }, [activeTabPath, selectDitaval, ditavalDisplayMode, setDitavalDisplayMode]);
+
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-50 text-slate-900">
       {/* Desktop-only: "a newer release exists". Renders nothing in a browser, and nothing while
@@ -3048,6 +3120,8 @@ export function App({
                     ditavalDisplayMode={ditavalDisplayMode}
                     onSelectDitaval={(ditavalPath) => void selectDitaval(ditavalPath)}
                     onChangeDitavalDisplayMode={setDitavalDisplayMode}
+                    onNewDitaval={() => setNewDitavalOpen(true)}
+                    onOpenDitaval={(ditavalPath) => void openFileTab(ditavalPath, { mode: 'visual' })}
                     onSelectMapNode={(ref) => selectMapNode(ref, true)}
                     maps={workspaceMaps}
                     onSelectRootMap={(mapPath) => void selectRootMap(mapPath)}
@@ -3191,6 +3265,7 @@ export function App({
                       setNewTopicOpen(true);
                     }}
                     onNewMap={() => setNewMapOpen(true)}
+                    onNewDitaval={() => setNewDitavalOpen(true)}
                     {...(canIngestDocument ? { onImportFromDocument: () => handleOpenIngest(null) } : {})}
                     onCreateFolder={(dir) => void createWorkspaceFolder(dir)}
                     onRenameFile={(from, to) => void renameWorkspaceFile(from, to)}
@@ -3448,7 +3523,19 @@ export function App({
                                         defaultSize={showSourcePane ? '52%' : '100%'}
                                         minSize="25%"
                                       >
-                                        {showMapOverview ? (
+                                        {showDitavalVisual ? (
+                                          <DitavalVisualEditor
+                                            filePath={activeTab.path}
+                                            xml={activeTab.xml}
+                                            readOnly={!canEdit}
+                                            onReadOnlyEditAttempt={handleReadOnlyEditAttempt}
+                                            onChangeXml={(nextXml) => updateXmlFromVisual(nextXml)}
+                                            onOpenSourceMode={() => handleChangeMode('source')}
+                                            isActivePreview={activeDitavalPath === activeTab.path}
+                                            onSetActivePreview={handleSetActiveDitavalPreview}
+                                            profilingCatalog={profilingCatalog}
+                                          />
+                                        ) : showMapOverview ? (
                                           <MapOverviewPane
                                             mapPath={activeTab.path}
                                             xml={activeTab.xml}
@@ -3474,6 +3561,15 @@ export function App({
                                             }
                                             readOnly={!canEdit}
                                             onReadOnlyEditAttempt={handleReadOnlyEditAttempt}
+                                            onUpdateBookmapMetadata={(mapPath, patch) =>
+                                              void updateBookmapMetadata(mapPath, patch)
+                                            }
+                                            onUpdateMapXml={(mapPath, nextXml) =>
+                                              mutateMapXml(mapPath, nextXml)
+                                            }
+                                            topicFiles={workspaceTopics}
+                                            topicTitles={topicTitles}
+                                            topicTypes={topicTypes}
                                           />
                                         ) : (
                                           <VisualEditor
@@ -3511,6 +3607,7 @@ export function App({
                                             onJumpToSource={(filePath, line, elementId) =>
                                               void jumpToSemanticLocation(filePath, { line, elementId })
                                             }
+                                            onOpenGlossaryEntry={(filePath) => void openFileTab(filePath)}
                                             readOnly={!canEdit}
                                             saveSlot={saveControlsNode}
                                             contextSlot={topicContextNode}
@@ -3547,6 +3644,7 @@ export function App({
                                               /> : null
                                             }
                                             onReadOnlyEditAttempt={handleReadOnlyEditAttempt}
+                                            onUploadImage={handleSmartPasteUploadImage}
                                           />
                                         )}
                                       </Panel>
@@ -3883,6 +3981,12 @@ export function App({
         open={newMapOpen}
         onClose={() => setNewMapOpen(false)}
         onCreate={(opts) => void createNewMapFile(opts)}
+      />
+
+      <NewDitavalDialog
+        open={newDitavalOpen}
+        onClose={() => setNewDitavalOpen(false)}
+        onCreate={(opts) => void createNewDitavalFile(opts)}
       />
 
       <CreateReusableSnippetDialog

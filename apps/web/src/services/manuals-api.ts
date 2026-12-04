@@ -56,6 +56,8 @@ export interface ManualCreateInput {
   rootDir?: string;
   parentDir?: string;
   scaffold?: 'blank' | 'starter';
+  /** Phase 25 Stage 3 — starter root map kind: plain `<map>` (default) or `<bookmap>`. */
+  rootMapKind?: 'map' | 'bookmap';
   initGit?: boolean;
   /** Phase 16 — the language this manual is authored in. */
   sourceLang?: string | null;

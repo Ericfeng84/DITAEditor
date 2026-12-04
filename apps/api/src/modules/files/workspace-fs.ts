@@ -12,6 +12,7 @@ import {
   insertMapNode,
   normalizePosixPath,
   parseDitaval,
+  parseDitaMap,
   parseXml,
   resolveDitaHref,
   tryParseDitaMap,
@@ -692,6 +693,11 @@ export class WorkspaceManager {
     parentDir?: string;
     scaffold?: WorkspaceScaffold;
     locale?: ApiLocale;
+    /**
+     * Phase 25 Stage 3: root map kind of a starter manual. `bookmap` scaffolds an OASIS
+     * `<bookmap>` root (still stored as `index.ditamap`) instead of a plain `<map>`.
+     */
+    rootMapKind?: DitaMapTemplateType;
   }): Promise<WorkspaceSnapshot> {
     const locale: ApiLocale = options.locale ?? 'zh-CN';
     const displayName = options.name.trim();
@@ -726,15 +732,23 @@ export class WorkspaceManager {
 
     if (options.scaffold === 'starter') {
       const topicPath = 'topics/introduction.dita';
-      const mapXml = createMapTemplate('map', { id: 'index', title: displayName });
+      const rootMapKind = options.rootMapKind ?? 'map';
+      const mapXml = createMapTemplate(rootMapKind, { id: 'index', title: displayName });
+      const topicAttrs = [
+        { name: 'href', value: topicPath, namespaceURI: null },
+        { name: 'type', value: 'concept', namespaceURI: null },
+      ];
+      const navtitle = apiT(locale, 'files.projectIntroNavtitle');
+      // A Bookmap has no topicref slot on its root, so the starter topic goes into the first chapter.
+      const chapterPath =
+        rootMapKind === 'bookmap'
+          ? parseDitaMap(mapXml).nodes.find((node) => node.tagName === 'chapter')?.elementPath
+          : null;
       const mapWithTopic = insertMapNode(mapXml, {
-        parentPath: null,
+        parentPath: chapterPath ?? null,
         tagName: 'topicref',
-        attrs: [
-          { name: 'href', value: topicPath, namespaceURI: null },
-          { name: 'type', value: 'concept', namespaceURI: null },
-        ],
-        navtitle: apiT(locale, 'files.projectIntroNavtitle'),
+        attrs: topicAttrs,
+        navtitle,
       });
       const topicXml = createTopicTemplate('concept', {
         id: 'introduction',
@@ -1053,6 +1067,8 @@ export class WorkspaceManager {
     id?: string;
     title?: string;
     lang?: string;
+    subtitle?: string;
+    edition?: string;
     content?: string;
     overwrite?: boolean;
   }): Promise<FileContentResult> {
@@ -1063,11 +1079,13 @@ export class WorkspaceManager {
 
     let content = options.content;
     if (content === undefined) {
-      if (options.kind === 'map') {
+      if (options.kind === 'map' || options.kind === 'bookmap') {
         content = createMapTemplate(options.kind, {
           id: options.id,
           title: options.title,
           lang: options.lang,
+          subtitle: options.subtitle,
+          edition: options.edition,
         });
       } else if (options.kind === 'ditaval') {
         content = [

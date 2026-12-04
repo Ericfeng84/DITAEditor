@@ -40,6 +40,8 @@ export function ManualFormDialog({
   const [description, setDescription] = useState('');
   const [rootDir, setRootDir] = useState('');
   const [scaffold, setScaffold] = useState<'starter' | 'blank'>('starter');
+  // Phase 25 Stage 3 — a new manual's starter root map can be a plain `<map>` or a `<bookmap>`.
+  const [rootMapKind, setRootMapKind] = useState<'map' | 'bookmap'>('map');
   const [archived, setArchived] = useState(false);
   const [validation, setValidation] = useState<string | null>(null);
 
@@ -52,6 +54,7 @@ export function ManualFormDialog({
       setDescription(manual?.description ?? '');
       setRootDir(manual?.rootDir ?? '');
       setScaffold('starter');
+      setRootMapKind('map');
       setArchived(manual?.archived ?? false);
       setValidation(null);
       if (!dialog.open) dialog.showModal();
@@ -102,6 +105,7 @@ export function ManualFormDialog({
             name: name.trim(),
             description: description.trim(),
             scaffold,
+            rootMapKind,
             initGit: true,
           },
     );
@@ -253,6 +257,60 @@ export function ManualFormDialog({
                     className="h-3 w-3 text-blue-600 focus:ring-blue-200"
                   />
                   {t(option.labelKey)}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ) : null}
+
+        {formMode === 'create' && !editing ? (
+          <fieldset>
+            <legend className="mb-1 font-medium text-slate-700">{t('newMap.kindLabel')}</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  {
+                    id: 'map',
+                    labelKey: 'newMap.standard',
+                    descKey: 'newMap.standardDesc',
+                    badgeKey: 'newMap.kindMapBadge',
+                  },
+                  {
+                    id: 'bookmap',
+                    labelKey: 'newMap.kindBookmap',
+                    descKey: 'newMap.kindBookmapDesc',
+                    badgeKey: 'newMap.kindBookmapBadge',
+                  },
+                ] as const
+              ).map((option) => (
+                <label
+                  key={option.id}
+                  className={`flex cursor-pointer items-start gap-1.5 rounded-md border px-2 py-1.5 ${
+                    rootMapKind === option.id
+                      ? 'border-blue-400 bg-blue-50/60 text-blue-800'
+                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="manual-root-map-kind"
+                    value={option.id}
+                    data-testid={`manual-root-map-kind-${option.id}`}
+                    checked={rootMapKind === option.id}
+                    onChange={() => setRootMapKind(option.id)}
+                    className="mt-0.5 h-3 w-3 text-blue-600 focus:ring-blue-200"
+                  />
+                  <span className="min-w-0">
+                    <span className="flex items-center gap-1">
+                      <span className="truncate">{t(option.labelKey)}</span>
+                      <code className="rounded bg-slate-100 px-1 font-mono text-[10px] text-slate-500">
+                        {t(option.badgeKey)}
+                      </code>
+                    </span>
+                    <span className="mt-0.5 block text-[10.5px] leading-tight text-slate-500">
+                      {t(option.descKey)}
+                    </span>
+                  </span>
                 </label>
               ))}
             </div>

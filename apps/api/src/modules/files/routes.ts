@@ -10,6 +10,7 @@ import type { Phase23Scope } from '../overlay-scope.js';
 import type { LockService } from '../locks/lock-service.js';
 import { HttpError, httpError, isHttpError, localizeErrorMessage } from '../errors.js';
 import { resolveRequestLocale } from '../../i18n/locale.js';
+import { apiT } from '../../i18n/messages.js';
 import {
   WorkspaceConflictError,
   WorkspaceNotFoundError,
@@ -62,10 +63,25 @@ const writeFileSchema = z.object({
 
 const createFileSchema = z.object({
   path: z.string().min(1),
-  kind: z.enum(['concept', 'task', 'reference', 'topic', 'map', 'ditaval']),
+  // `troubleshooting` / `glossentry` are wired end-to-end (Phase 25 Stage 1); `bookmap` has a
+  // first-class template since Phase 25 Stage 3.
+  kind: z.enum([
+    'concept',
+    'task',
+    'reference',
+    'topic',
+    'troubleshooting',
+    'glossentry',
+    'map',
+    'ditaval',
+    'bookmap',
+  ]),
   id: z.string().optional(),
   title: z.string().optional(),
   lang: z.string().optional(),
+  /** Bookmap-only: `<booktitle>/<booktitlealt>` and `<bookmeta>/<bookid>/<edition>`. */
+  subtitle: z.string().optional(),
+  edition: z.string().optional(),
   content: z.string().optional(),
   overwrite: z.boolean().optional(),
 });
@@ -453,9 +469,17 @@ export function registerWorkspaceFileRoutes(
     if (!parsed.success) {
       return reply.status(400).send({ error: parsed.error.message });
     }
+    const createKind = parsed.data.kind;
+    // Phase 25 Stage 3: a Bookmap is written with the real OASIS `<bookmap>` template. The file
+    // name defaults to `.ditamap` unless the caller explicitly asked for a `.bookmap` extension.
+    const requestedPath = parsed.data.path;
+    const createPath =
+      createKind === 'bookmap' && !/\.(?:ditamap|bookmap)$/i.test(requestedPath)
+        ? `${requestedPath}.ditamap`
+        : requestedPath;
     try {
       const ws = await workspaceFor(req);
-      const safePath = (await resolveSafeWorkspacePathFor(ws, parsed.data.path)).posixPath;
+      const safePath = (await resolveSafeWorkspacePathFor(ws, createPath)).posixPath;
       const overlay = await overlayScopeFor(req);
 
       if (overlay && drafts) {
@@ -466,10 +490,12 @@ export function registerWorkspaceFileRoutes(
         await authorizeWrite(req, safePath, info.exists);
         const content =
           parsed.data.content ??
-          buildTemplateContent(parsed.data.kind, {
+          buildTemplateContent(createKind, {
             id: parsed.data.id,
             title: parsed.data.title,
             lang: parsed.data.lang,
+            subtitle: parsed.data.subtitle,
+            edition: parsed.data.edition,
           });
         drafts.upsertTextDraft({
           projectId: overlay.projectId,
@@ -483,11 +509,15 @@ export function registerWorkspaceFileRoutes(
         return await readFileWithOverlay(ws, drafts, overlay, safePath);
       }
 
-      const exists = await ws.fileExists(parsed.data.path);
+      const exists = await ws.fileExists(createPath);
       if (!exists || parsed.data.overwrite) {
         await authorizeWrite(req, safePath, exists);
       }
-      return await ws.createFromTemplate(parsed.data);
+      return await ws.createFromTemplate({
+        ...parsed.data,
+        path: createPath,
+        kind: createKind,
+      });
     } catch (err) {
       return handleWorkspaceError(err, req, reply);
     }

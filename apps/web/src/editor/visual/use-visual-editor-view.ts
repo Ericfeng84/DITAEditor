@@ -33,6 +33,10 @@ import {
   refreshReviewDecorations,
   type ReviewRangeClickInfo,
 } from './track-changes-plugin.js';
+import {
+  createSmartPastePlugin,
+  type SmartPasteAppliedInfo,
+} from './smart-paste-plugin.js';
 
 type DomPoint = { node: Node; offset: number };
 
@@ -137,7 +141,7 @@ function syncReadonlyNativeSelection(view: EditorView, tr: Transaction): void {
     }
   }
 }
-import { createDitaNodeViews, type SemanticViewRegistry } from './node-views';
+import { createDitaNodeViews, type GlossaryHoverRequest, type SemanticViewRegistry } from './node-views';
 import { hydrateEmptyContainerAtPos, insertReuseElementAtPos } from './commands';
 import { cdataSafeTextInputTransaction } from './cdata-input-guard.js';
 import { hasConrefDragPayload, readConrefDragPayload } from './conref-drag.js';
@@ -207,6 +211,11 @@ export interface VisualEditorViewDeps {
   onJumpToSourceRef: RefObject<
     ((filePath: string, line?: number, elementId?: string) => void) | undefined
   >;
+  /**
+   * Phase 25 Stage 1: forwards glossary hover requests (`<term keyref>` / `<abbreviated-form keyref>`)
+   * from the inline node views to the React `GlossaryHoverCard`.
+   */
+  onGlossaryHoverRef: RefObject<((request: GlossaryHoverRequest | null) => void) | undefined>;
   onXrefRef: RefObject<() => void>;
   /** Opens the image-edit dialog for the `<image>` node at the given position. */
   onEditImageRef: RefObject<((nodePos: number) => void) | undefined>;
@@ -253,6 +262,12 @@ export interface VisualEditorViewDeps {
   syncBlockHandle: (view: EditorView) => void;
   /** Mirrors the in-document find plugin state into React so `VisualFindBar` can render it. */
   syncFind: (view: EditorView) => void;
+  /** Phase 25 Stage 2: Phase 13 draft-image upload for smart-pasted images (absent offline). */
+  onUploadImageRef: RefObject<
+    ((file: File) => Promise<{ relativeHref: string } | null>) | undefined
+  >;
+  /** Phase 25 Stage 2: forwards the conversion summary to React so `SmartPasteToast` renders. */
+  onSmartPasteAppliedRef: RefObject<((info: SmartPasteAppliedInfo) => void) | undefined>;
 }
 
 /**
@@ -277,6 +292,7 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
     activeDitavalRef,
     ditavalModeRef,
     onJumpToSourceRef,
+    onGlossaryHoverRef,
     onXrefRef,
     onEditImageRef,
     onXmlChangeRef,
@@ -305,6 +321,8 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
     syncInlineBubble,
     syncBlockHandle,
     syncFind,
+    onUploadImageRef,
+    onSmartPasteAppliedRef,
   } = deps;
 
   useEffect(() => {
@@ -405,6 +423,20 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
                 ),
             onReviewRangeClick: (info) => onReviewRangeClickRef.current?.(info),
           }),
+          // Phase 25 Stage 2: Smart Paste. Mounted immediately AFTER the review plugin so Track
+          // Changes keeps priority on pure plain-text paste; structural pastes bypass it.
+          createSmartPastePlugin({
+            isReadOnly: () => readOnlyRef.current,
+            isTrackChangesActive: () => useReviewStore.getState().trackChangesEnabled,
+            onStructuralBypass: () =>
+              useReviewStore
+                .getState()
+                .showStructuralNotice(
+                  translate(getCurrentLocale(), 'review.trackChanges.structuralBypassNotice'),
+                ),
+            getUploadImage: () => onUploadImageRef.current,
+            onSmartPasteApplied: (info) => onSmartPasteAppliedRef.current?.(info),
+          }),
           ...buildDitaKeymapPlugins({
             onOpenInsertMenu: () => {
               slashPosRef.current = null;
@@ -456,6 +488,7 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
           isReadOnly: () => readOnlyRef.current,
           onJumpToSource: (filePath, line, elementId) =>
             onJumpToSourceRef.current?.(filePath, line, elementId),
+          onGlossaryHover: (request) => onGlossaryHoverRef.current?.(request),
           onEditImage: (nodePos) => onEditImageRef.current?.(nodePos),
         }),
         attributes: {
