@@ -5,8 +5,11 @@
  * visual editor they must become schema-compliant ProseMirror nodes, and the only lossless way
  * to do that is to run them through the real converter (`parseXml` → `slimdomToPmDoc`).
  *
- * Every fragment list is therefore wrapped in a minimal, deterministic `<topic>` scaffold whose
- * container tag matches the insertion mode, and the container's children are returned.
+ * Every fragment list is therefore wrapped in a minimal, deterministic `<topic>` scaffold. Without
+ * a `targetParentTag` the scaffold hosts a `<body>` (legacy behaviour). With one — the Smart Paste
+ * plan's resolved `parentTag`, which may be a container gap like `<ul>`, `<taskbody>`, `<dl>` or a
+ * topic root — the scaffold instead mirrors that container, so the parser returns exactly the
+ * children the host has to splice into it (e.g. `<li>` nodes for a `<ul>` gap).
  */
 
 import type { Node as PMNode } from 'prosemirror-model';
@@ -14,37 +17,102 @@ import { slimdomToPmDoc } from '../prosemirror/converter.js';
 import { parseXml } from '../xml/parser.js';
 import type { SmartPasteInsertion } from './types.js';
 
-const SCAFFOLD_PREFIX =
-  '<?xml version="1.0" encoding="UTF-8"?><topic id="smart-paste"><title>smart-paste</title><body>';
-const SCAFFOLD_SUFFIX = '</body></topic>';
+const ROOT_BASE = '<?xml version="1.0" encoding="UTF-8"?><topic id="smart-paste">';
+const ROOT_TITLE = '<title>smart-paste</title>';
+const ROOT_CLOSE = '</topic>';
 
-function buildScaffold(inner: string): string {
-  return `${SCAFFOLD_PREFIX}${inner}${SCAFFOLD_SUFFIX}`;
+/** Topic roots: fragments there are the root's own children (usually one body wrapper). */
+const TOPIC_ROOTS: ReadonlySet<string> = new Set([
+  'topic',
+  'concept',
+  'task',
+  'reference',
+  'troubleshooting',
+  'glossentry',
+]);
+
+/**
+ * Bare-text fragments are only produced when the emitter had to degrade a block. Wrap them in the
+ * smallest legal child the target container accepts, so the converter never sees stray text where
+ * a block element belongs.
+ */
+const TEXT_WRAPPER_BY_TARGET: Readonly<Record<string, string>> = {
+  ul: 'li',
+  ol: 'li',
+  taskbody: 'context',
+  troublebody: 'condition',
+  topic: 'body',
+  concept: 'conbody',
+  task: 'taskbody',
+  reference: 'refbody',
+  troubleshooting: 'troublebody',
+};
+
+function containerNodeType(tag: string): string {
+  return `dita_${tag.replace(/-/g, '_')}`;
 }
 
-function collectChildren(doc: PMNode, containerType: string): PMNode[] {
-  const nodes: PMNode[] = [];
-  let found = false;
+/**
+ * ProseMirror node types that can represent `tag`. Most DITA tags map 1:1 (`dita_section`), but a
+ * `<p>` with block children becomes `dita_p_block` and an `<image>` can be the block or inline
+ * variant, so both candidates must be considered before falling back.
+ */
+function containerNodeTypes(tag: string): readonly string[] {
+  switch (tag) {
+    case 'p':
+      return ['dita_p', 'dita_p_block'];
+    case 'image':
+      return ['dita_image_block', 'dita_image_inline'];
+    case 'table':
+      return ['cals_table', 'dita_simpletable'];
+    case 'li':
+      return ['dita_li'];
+    case 'step':
+      return ['dita_step'];
+    default:
+      return [containerNodeType(tag)];
+  }
+}
+
+function wrapBareText(fragment: string, targetTag: string | undefined): string {
+  if (fragment.trimStart().startsWith('<')) return fragment;
+  const wrapper = targetTag ? TEXT_WRAPPER_BY_TARGET[targetTag] : undefined;
+  if (!wrapper) return `<p>${fragment}</p>`;
+  // `<li>` / `<context>` / `<condition>` hold inline and block content respectively; the fragment
+  // is already XML-escaped by the emitter, so no second escaping happens here.
+  return `<${wrapper}>${fragment}</${wrapper}>`;
+}
+
+function buildScaffold(inner: string, targetTag?: string): string {
+  if (!targetTag) return `${ROOT_BASE}${ROOT_TITLE}<body>${inner}</body>${ROOT_CLOSE}`;
+  // A topic root hosts body wrappers directly; omitting the scaffold title keeps the returned
+  // children exactly equal to the pasted fragments (no synthetic node leaks into the document).
+  if (TOPIC_ROOTS.has(targetTag)) return `${ROOT_BASE}${inner}${ROOT_CLOSE}`;
+  return `${ROOT_BASE}${ROOT_TITLE}<${targetTag}>${inner}</${targetTag}>${ROOT_CLOSE}`;
+}
+
+function collectChildrenOf(doc: PMNode, typeNames: readonly string[]): PMNode[] | null {
+  let result: PMNode[] | null = null;
   doc.descendants((node) => {
-    if (found) return false;
-    if (node.type.name === containerType) {
-      found = true;
-      node.forEach((child) => {
-        nodes.push(child);
-      });
-      return false;
-    }
-    return true;
+    if (result) return false;
+    if (!typeNames.includes(node.type.name)) return true;
+    const nodes: PMNode[] = [];
+    node.forEach((child) => {
+      nodes.push(child);
+    });
+    result = nodes;
+    return false;
   });
-  return nodes;
+  return result;
 }
 
 /**
  * Convert Smart Paste DITA XML fragments into ProseMirror nodes ready for
  * `transaction.replaceSelection(new Slice(Fragment.from(nodes), 0, 0))`.
  *
- * - `block` — fragments are wrapped in `<body>`; every block node type is accepted there because
- *   all block containers in the DITA schema use the `any_block*` content expression.
+ * - `block` — fragments are wrapped in `<body>` (or in `targetParentTag` when the plan resolved a
+ *   container gap such as `<ul>`, `<dl>`, `<taskbody>` or a topic root); the wrapper's children are
+ *   returned.
  * - `inline` — fragments are wrapped in `<p>` and the paragraph's inline children are returned.
  * - `text` — the caller should insert the (already escaped) text directly; this function returns
  *   an empty list for that mode.
@@ -54,6 +122,7 @@ function collectChildren(doc: PMNode, containerType: string): PMNode[] {
 export function ditaFragmentsToPmNodes(
   fragments: readonly string[],
   insertion: SmartPasteInsertion,
+  targetParentTag?: string,
 ): PMNode[] {
   if (insertion === 'text') return [];
   const usable = fragments.filter((fragment) => fragment.length > 0);
@@ -62,22 +131,20 @@ export function ditaFragmentsToPmNodes(
   if (insertion === 'inline') {
     try {
       const doc = slimdomToPmDoc(parseXml(buildScaffold(`<p>${usable.join('')}</p>`)));
-      return collectChildren(doc, 'dita_p');
+      return collectChildrenOf(doc, ['dita_p', 'dita_p_block']) ?? [];
     } catch {
       return [];
     }
   }
 
-  // Block mode: a fragment that is bare text (possible when the emitter had to degrade a block
-  // because the container forbids `<p>`) must be wrapped so it does not become a stray text node
-  // directly inside `<body>`. The emitter already XML-escaped it, so no second escaping here.
-  const wrapped = usable.map((fragment) =>
-    fragment.trimStart().startsWith('<') ? fragment : `<p>${fragment}</p>`,
-  );
+  const target = targetParentTag && targetParentTag.length > 0 ? targetParentTag : undefined;
+  const wrapped = usable.map((fragment) => wrapBareText(fragment, target));
 
   try {
-    const doc = slimdomToPmDoc(parseXml(buildScaffold(wrapped.join(''))));
-    return collectChildren(doc, 'dita_body');
+    const doc = slimdomToPmDoc(parseXml(buildScaffold(wrapped.join(''), target)));
+    if (!target) return collectChildrenOf(doc, ['dita_body']) ?? [];
+    if (TOPIC_ROOTS.has(target)) return collectChildrenOf(doc, ['dita_topic']) ?? [];
+    return collectChildrenOf(doc, containerNodeTypes(target)) ?? [];
   } catch {
     return [];
   }

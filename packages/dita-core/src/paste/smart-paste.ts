@@ -124,10 +124,13 @@ class SmartPasteEmitter {
     const slot = getInsertionSlot(parentTag, existing, tag, undefined, this.taskModel);
     if (!slot.ok) return false;
     const after = this.plan.parentTag === parentTag ? this.plan.siblingTagsAfter : [];
-    if (after.length === 0) return true;
     // The container as a whole must stay valid. `<conbody>` is `((body.cnt)*, (section | example |
     // conbodydiv)*)`, so a `<section>` may not be created in front of a trailing `<p>` — the
     // heading is downgraded instead and the list/table are still emitted as real blocks.
+    //
+    // The full-sequence check always runs (even when no siblings follow) because a fragment list
+    // that already emitted a closing `<section>` must not accept a following `<p>`: that is what
+    // used to leave bare inline text inside ordered containers.
     const issues = validateChildSequence(parentTag, [...existing, tag, ...after], {
       taskModel: this.taskModel,
     });
@@ -493,6 +496,270 @@ function emitBlocks(
 }
 
 /* -------------------------------------------------------------------------- */
+/* Container-gap emission (`ul`, `dl`, `taskbody`, topic roots …)             */
+/* -------------------------------------------------------------------------- */
+
+/** Containers whose only legal children are `<li>`; a block pasted there must become an item. */
+const LIST_ITEM_CONTAINERS: ReadonlySet<string> = new Set(['ul', 'ol']);
+
+/**
+ * Topic root → the body wrapper its blocks must live in. `troubleshooting` has no `<body>`; its
+ * blocks belong in `<troublebody><condition>` and every `<troubleSolution>` needs a `<cause>`.
+ */
+const TOPIC_BODY_BY_ROOT: Readonly<Record<string, string>> = {
+  topic: 'body',
+  concept: 'conbody',
+  task: 'taskbody',
+  reference: 'refbody',
+  troubleshooting: 'troublebody',
+};
+
+/** Containers whose caret can only be a gap (no `<p>` child), so the plan must stay `block`. */
+const BLOCK_CONTAINER_GAPS: ReadonlySet<string> = new Set([
+  'ul',
+  'ol',
+  'dl',
+  'taskbody',
+  'refbody',
+  'refbodydiv',
+  'troublebody',
+  ...Object.keys(TOPIC_BODY_BY_ROOT),
+]);
+
+/** Ordered body divisions that close their prose slot before a trailing `<section>` / `<example>`. */
+const ORDERED_DIVISION_CONTAINERS: ReadonlySet<string> = new Set(['conbody', 'conbodydiv']);
+
+/**
+ * Emit `<li>` items for a caret sitting in the gap directly inside `<ul>` / `<ol>`.
+ * Every payload block becomes one item; a pasted list is expanded into that many items.
+ */
+function emitIntoListItems(
+  blocks: readonly PasteBlockNode[],
+  emitter: SmartPasteEmitter,
+): string[] {
+  const out: string[] = [];
+  for (const block of blocks) {
+    if (block.type === 'list') {
+      for (const item of block.items) out.push(`<li>${renderListItem(item, emitter)}</li>`);
+      continue;
+    }
+    if (block.type === 'paragraph') {
+      const inner = renderInlines(block.inlines, 'li', emitter);
+      if (inner.trim()) out.push(`<li>${inner}</li>`);
+      continue;
+    }
+    // `<li>` is a flow container: a code block, table or figure is legal inside it, so each
+    // fragment gets its own item instead of degrading the payload back into prose.
+    for (const fragment of emitBlock(block, 'li', [], emitter)) out.push(`<li>${fragment}</li>`);
+  }
+  return out;
+}
+
+/** `<dlentry><dt>…</dt><dd>…</dd></dlentry>` from one payload block (term + description). */
+function renderDlentry(
+  inlines: readonly PasteInlineNode[],
+  rest: readonly PasteBlockNode[],
+  emitter: SmartPasteEmitter,
+): string {
+  let term = renderInlines(inlines, 'dt', emitter);
+  let blocks = rest;
+  if (!term.trim()) {
+    // A description-only paste still needs a term: promote the first paragraph's inline run.
+    const first = blocks[0];
+    if (first && first.type === 'paragraph') {
+      term = renderInlines(first.inlines, 'dt', emitter);
+      blocks = blocks.slice(1);
+    }
+  }
+  const desc = emitBlocks(blocks, 'dd', [], emitter).join('');
+  return `<dlentry><dt>${term}</dt><dd>${desc}</dd></dlentry>`;
+}
+
+/** Emit definition-list entries for a caret sitting in the gap directly inside `<dl>`. */
+function emitIntoDl(blocks: readonly PasteBlockNode[], emitter: SmartPasteEmitter): string[] {
+  const out: string[] = [];
+  for (const block of blocks) {
+    if (block.type === 'list') {
+      for (const item of block.items) {
+        out.push(renderDlentry(item.inlines, item.blocks, emitter));
+      }
+      continue;
+    }
+    if (block.type === 'paragraph') {
+      out.push(renderDlentry(block.inlines, [], emitter));
+      continue;
+    }
+    // A code block / table / figure cannot be a term: keep the term empty and put it in the dd.
+    const desc = emitBlock(block, 'dd', [], emitter).join('');
+    out.push(`<dlentry><dt></dt><dd>${desc}</dd></dlentry>`);
+  }
+  return out;
+}
+
+/** First wrapper from `candidates` that the ordered sequence still accepts at the caret. */
+function pickWrapper(
+  emitter: SmartPasteEmitter,
+  parentTag: string,
+  candidates: readonly string[],
+  siblings: readonly string[],
+): string | null {
+  for (const tag of candidates) {
+    if (emitter.canInsert(parentTag, tag, siblings)) return tag;
+  }
+  return null;
+}
+
+/**
+ * Emit into `<taskbody>`, which has no bare prose slot: prose goes into a legal `<context>` /
+ * `<example>` / `<result>` / `<postreq>` wrapper, and lists become real `<steps>` when the
+ * sequence model still accepts a steps container at the caret.
+ */
+function emitIntoTaskbody(
+  blocks: readonly PasteBlockNode[],
+  plan: EmitPlan,
+  emitter: SmartPasteEmitter,
+): string[] {
+  const out: string[] = [];
+  const siblings = [...plan.siblingTagsBefore];
+  const proseBlocks = blocks.filter((block) => block.type !== 'list');
+  const listBlocks = blocks.filter((block) => block.type === 'list');
+
+  if (proseBlocks.length > 0) {
+    const wrapper = pickWrapper(
+      emitter,
+      'taskbody',
+      ['context', 'example', 'result', 'postreq'],
+      siblings,
+    );
+    if (wrapper) {
+      out.push(`<${wrapper}>${emitBlocks(proseBlocks, wrapper, [], emitter).join('')}</${wrapper}>`);
+      siblings.push(wrapper);
+    } else {
+      emitter.warn('structure-adapted', 'taskbody');
+      out.push(`<context>${emitBlocks(proseBlocks, 'context', [], emitter).join('')}</context>`);
+      siblings.push('context');
+    }
+  }
+
+  if (listBlocks.length > 0) {
+    // A checklist-style list has no `<cmd>` per item, so a mixed payload keeps the unordered form.
+    const allOrdered = listBlocks.every(
+      (block) => block.type === 'list' && block.ordered,
+    );
+    const stepsTag = allOrdered ? 'steps' : 'steps-unordered';
+    if (emitter.canInsert('taskbody', stepsTag, siblings)) {
+      out.push(`<${stepsTag}>${emitSteps(listBlocks, emitter, true).join('')}</${stepsTag}>`);
+    } else {
+      emitter.warn('structure-adapted', `taskbody>${stepsTag}`);
+      const wrapper = pickWrapper(emitter, 'taskbody', ['example', 'postreq', 'result'], siblings);
+      if (wrapper) {
+        out.push(`<${wrapper}>${emitBlocks(listBlocks, wrapper, [], emitter).join('')}</${wrapper}>`);
+      } else {
+        out.push(`<context>${emitBlocks(listBlocks, 'context', [], emitter).join('')}</context>`);
+      }
+    }
+  }
+
+  return out;
+}
+
+/**
+ * `<refbody>` / `<refbodydiv>` have no prose slot at all: wrap blocks into a `<refsyn>` so
+ * paragraphs, lists and tables stay legal instead of becoming bare inline fragments.
+ */
+function emitIntoRefbody(blocks: readonly PasteBlockNode[], emitter: SmartPasteEmitter): string[] {
+  const inner = emitBlocks(blocks, 'refsyn', [], emitter).join('');
+  return inner ? [`<refsyn>${inner}</refsyn>`] : [];
+}
+
+/** Emit `<condition>` content for a caret sitting in a `<troublebody>` gap. */
+function emitIntoTroublebody(
+  blocks: readonly PasteBlockNode[],
+  emitter: SmartPasteEmitter,
+): string[] {
+  const inner = emitBlocks(blocks, 'condition', [], emitter).join('');
+  return inner ? [`<condition>${inner}</condition>`] : [];
+}
+
+/**
+ * Emit into a topic root gap. Without a body wrapper the blocks get the root's body wrapper;
+ * with one, the fragments are that body's legal children (the host splices them into the body
+ * via `promotion: 'block-container'`), so no invalid bare text is ever produced.
+ */
+function emitIntoRoot(
+  parentTag: string,
+  blocks: readonly PasteBlockNode[],
+  plan: EmitPlan,
+  emitter: SmartPasteEmitter,
+): string[] {
+  const bodyTag = TOPIC_BODY_BY_ROOT[parentTag];
+  if (!bodyTag) return emitBlocks(blocks, parentTag, plan.siblingTagsBefore, emitter);
+  const hasBody = [...plan.siblingTagsBefore, ...plan.siblingTagsAfter].includes(bodyTag);
+
+  const bodyContent = (): string[] => {
+    switch (bodyTag) {
+      case 'taskbody':
+        return emitIntoTaskbody(blocks, plan, emitter);
+      case 'refbody':
+        return emitIntoRefbody(blocks, emitter);
+      case 'troublebody':
+        return emitIntoTroublebody(blocks, emitter);
+      default:
+        return emitBlocks(blocks, bodyTag, [], emitter);
+    }
+  };
+
+  const inner = bodyContent();
+  if (inner.length === 0) return [];
+  if (hasBody) return inner;
+  return [`<${bodyTag}>${inner.join('')}</${bodyTag}>`];
+}
+
+/**
+ * Emit a block payload against a resolved plan, choosing the scaffold the container needs.
+ * This is the single entry point for `mode: 'block'`, so no container gap can ever degrade into
+ * the old `inlinePlan(parentTag)` fallback.
+ */
+function emitBlockPayload(
+  blocks: readonly PasteBlockNode[],
+  plan: EmitPlan,
+  emitter: SmartPasteEmitter,
+): string[] {
+  const parentTag = plan.parentTag;
+  if (LIST_ITEM_CONTAINERS.has(parentTag)) return emitIntoListItems(blocks, emitter);
+  if (parentTag === 'dl') return emitIntoDl(blocks, emitter);
+  if (parentTag === 'dlentry') {
+    // `<dlentry>` only accepts `<dt>` / `<dd>`; the caret had a description slot.
+    emitter.warn('structure-adapted', 'dlentry>dd');
+    return [`<dd>${emitBlocks(blocks, 'dd', [], emitter).join('')}</dd>`];
+  }
+  if (parentTag === 'step' || parentTag === 'substep') {
+    // `<step>` has no bare prose slot: everything after `<cmd>` belongs in `<info>`.
+    return [`<info>${emitBlocks(blocks, 'info', [], emitter).join('')}</info>`];
+  }
+  if (parentTag === 'taskbody') return emitIntoTaskbody(blocks, plan, emitter);
+  if (parentTag === 'refbody' || parentTag === 'refbodydiv') {
+    return emitIntoRefbody(blocks, emitter);
+  }
+  if (parentTag === 'troublebody') return emitIntoTroublebody(blocks, emitter);
+  if (TOPIC_BODY_BY_ROOT[parentTag]) return emitIntoRoot(parentTag, blocks, plan, emitter);
+
+  // Ordered body divisions: once a trailing `<section>` / `<example>` closed the prose slot, a
+  // `<p>` (and everything that would degrade to one) is no longer legal at the caret. Wrapping in
+  // a fresh `<section>` keeps every fragment a real block and inside the sequence model.
+  if (
+    ORDERED_DIVISION_CONTAINERS.has(parentTag) &&
+    !emitter.canInsert(parentTag, 'p', plan.siblingTagsBefore) &&
+    emitter.canInsert(parentTag, 'section', plan.siblingTagsBefore)
+  ) {
+    emitter.warn('structure-adapted', `${parentTag}>section`);
+    return [`<section>${emitBlocks(blocks, 'section', [], emitter).join('')}</section>`];
+  }
+
+  return emitBlocks(blocks, parentTag, plan.siblingTagsBefore, emitter);
+}
+
+/* -------------------------------------------------------------------------- */
 /* Inline flattening (title / cmd / shortdesc …)                              */
 /* -------------------------------------------------------------------------- */
 
@@ -737,6 +1004,29 @@ function resolvePlan(ctx: SmartPasteContext, blocks: readonly PasteBlockNode[]):
   }
 
   if (DITA_CORE_INLINE_TAGS.includes(parentTag)) return inlinePlan(parentTag);
+
+  // Caret in a container gap: a `GapCursor` directly inside a block container, outside every
+  // child tag. `inContainerGap` makes that explicit; without it a container whose content model
+  // rejects `<p>` (`ul`, `ol`, `dl`, `taskbody`, `refbody`, a topic root …) used to fall through
+  // to `inlinePlan(parentTag)` and emit an inline run the container cannot host. These containers
+  // are always block targets — the emitter picks the scaffold wrapper they need.
+  if (ctx.inContainerGap || BLOCK_CONTAINER_GAPS.has(parentTag)) {
+    const plan: EmitPlan = {
+      mode: 'block',
+      parentTag,
+      siblingTagsBefore,
+      siblingTagsAfter,
+      wrapInStep: false,
+    };
+    // A topic root that already has its body wrapper cannot host the fragments directly: they are
+    // the body's children and the host splices them into that body.
+    const bodyTag = TOPIC_BODY_BY_ROOT[parentTag];
+    if (bodyTag && [...siblingTagsBefore, ...siblingTagsAfter].includes(bodyTag)) {
+      plan.promotion = 'block-container';
+    }
+    return plan;
+  }
+
   if (!isChildAllowed(parentTag, 'p', taskModel)) return inlinePlan(parentTag);
   return { mode: 'block', parentTag, siblingTagsBefore, siblingTagsAfter, wrapInStep: false };
 }
@@ -896,7 +1186,7 @@ export function convertClipboardToDita(
   } else if (plan.mode === 'steps') {
     fragments = emitSteps(blocks, emitter, plan.wrapInStep);
   } else {
-    fragments = emitBlocks(blocks, plan.parentTag, plan.siblingTagsBefore, emitter);
+    fragments = emitBlockPayload(blocks, plan, emitter);
   }
 
   const result: SmartPasteResult = {

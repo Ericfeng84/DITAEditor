@@ -12,9 +12,25 @@ export interface BlockGapOpenMenuPayload {
 }
 
 export interface DitaDecorationsCallbacks {
-  onSelectTagNode: (pos: number) => void;
+  /**
+   * A tag pill was clicked. `direction` distinguishes the opening pill (`[tag▸]` → select the node)
+   * from the closing pill (`[◂tag]` → put the caret right outside after the node); older hosts that
+   * only pass `pos` keep the previous "select" behaviour.
+   */
+  onSelectTagNode: (pos: number, direction?: 'open' | 'close') => void;
   onQuickInsertBlock: (tagName: string, insertPos: number) => void;
   onOpenGapInsertMenu: (payload: BlockGapOpenMenuPayload) => void;
+  /**
+   * Phase 25 Stage 2: the user clicked the empty line / row of a between-block `+` divider.
+   * The host places a `GapCursor` at `insertPos` (outside the neighbouring tags) and focuses.
+   */
+  onFocusGap?: (insertPos: number) => void;
+  /**
+   * Phase 25 Stage 2: the explicit "Paste here" button next to `+`. The host reads the system
+   * clipboard and Smart-Pastes at `insertPos` (a silent `GapCursor` fallback when the read is
+   * denied), so nothing has to be focused before the click.
+   */
+  onPasteAtGap?: (insertPos: number) => void;
   onJumpToSource?: (filePath: string, line?: number, elementId?: string) => void;
 }
 

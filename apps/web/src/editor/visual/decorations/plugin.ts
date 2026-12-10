@@ -6,7 +6,7 @@ import { type UiLocale } from '@dita/core';
 import { type TagDisplayMode } from '../../../store/editor-store';
 import { getCurrentLocale } from '../../../i18n/index.js';
 import { DITA_DECORATIONS_KEY, DitaDecorationMeta, DitaDecorationPluginState, DitaDecorationsCallbacks, VisualSemanticContext } from './types.js';
-import { collectDitaDecorations } from './collect.js';
+import { collectDitaDecorations, gapCursorPosOf } from './collect.js';
 export function createDitaDecorationsPlugin(
   initialTagMode: TagDisplayMode,
   callbacks: DitaDecorationsCallbacks,
@@ -33,6 +33,7 @@ export function createDitaDecorationsPlugin(
             initialSemantic,
             initialLocale,
             initialReadOnly,
+            gapCursorPosOf(state),
           ),
         };
       },
@@ -75,6 +76,7 @@ export function createDitaDecorationsPlugin(
             nextSemantic,
             nextLocale,
             nextReadOnly,
+            gapCursorPosOf(newState),
           ),
         };
       },

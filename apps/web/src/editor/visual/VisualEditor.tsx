@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { history, redo, undo } from 'prosemirror-history';
 import { EditorState, NodeSelection, Selection, TextSelection } from 'prosemirror-state';
+import { gapFocusSelectionAt } from './gap-cursor-utils.js';
 import { EditorView } from 'prosemirror-view';
 import type { Node as PMNode } from 'prosemirror-model';
 import { Check, Lock, MessageSquarePlus, PenLine, X } from 'lucide-react';
@@ -39,7 +40,7 @@ import {
   insertBlockDitaElement,
   insertBlockDitaElementAtPos,
   moveDitaBlockToGap,
-  selectNodeAtPos,
+  selectTagPillNode,
   toggleInlineDitaElement,
 } from './commands';
 import { DITA_DECORATIONS_KEY, type BlockGapOpenMenuPayload } from './decorations';
@@ -67,7 +68,7 @@ import {
 } from './find-plugin';
 import { useVisualEditorView } from './use-visual-editor-view';
 import { SmartPasteToast } from './SmartPasteToast';
-import type { SmartPasteAppliedInfo } from './smart-paste-plugin';
+import { pasteFromClipboardAtPos, type SmartPasteAppliedInfo } from './smart-paste-plugin';
 import { summarizeDitavalTopics } from './ditaval-summary';
 import { VisualEditorSubHeader, type VisualEditorSubHeaderProps } from './VisualEditorSubHeader';
 import { TagModeSwitch } from './TagModeSwitch';
@@ -234,6 +235,20 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
     const onSmartPasteAppliedRef = useRef<((info: SmartPasteAppliedInfo) => void) | undefined>(
       (info) => setSmartPasteInfo(info),
     );
+    /**
+     * Phase 25 Stage 2 — the gap "Paste" button could not read the clipboard (permission prompt
+     * denied, insecure context, or empty clipboard). The caret is already sitting on the gap, so a
+     * short-lived status simply tells the user to press Cmd/Ctrl+V.
+     */
+    const [gapPasteHint, setGapPasteHint] = useState<'empty' | 'denied' | 'unsupported' | null>(null);
+    const onGapPasteFallbackRef = useRef<
+      ((status: 'empty' | 'denied' | 'unsupported') => void) | undefined
+    >((status) => setGapPasteHint(status));
+    useEffect(() => {
+      if (!gapPasteHint) return undefined;
+      const timer = window.setTimeout(() => setGapPasteHint(null), 6000);
+      return () => window.clearTimeout(timer);
+    }, [gapPasteHint]);
     const localeRef = useRef(locale);
     localeRef.current = locale;
     const pinnedPosRef = useRef<number | null>(null);
@@ -450,14 +465,22 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
       setInsertMenuOpen(true);
     }, []);
 
+    /**
+     * Phase 25 Stage 2 — the two Oxygen tag pills mean different things:
+     * - opening pill (`[tag▸]`) selects the element (`NodeSelection`), a second click enters it;
+     * - closing pill (`[◂tag]`) puts the caret right **after** the element, which is where a paste
+     *   or a typed character must land when it is meant to sit outside the tag.
+     */
     const selectTagNodeFromDecoration = useCallback(
-      (nodePos: number) => {
+      (nodePos: number, direction: 'open' | 'close' = 'open') => {
         const view = viewRef.current;
         if (!view) return;
-        pinnedPosRef.current = nodePos;
-        selectNodeAtPos(nodePos)(view.state, (tr) => {
-          tr.setMeta('keepPinnedCrumb', true);
-          tr.setMeta(DITA_DECORATIONS_KEY, { activeNodePos: nodePos });
+        if (direction === 'open') pinnedPosRef.current = nodePos;
+        selectTagPillNode(nodePos, direction)(view.state, (tr) => {
+          if (direction === 'open') {
+            tr.setMeta('keepPinnedCrumb', true);
+            tr.setMeta(DITA_DECORATIONS_KEY, { activeNodePos: nodePos });
+          }
           view.dispatch(tr);
         });
         view.focus();
@@ -466,8 +489,58 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
       [emitSnapshot],
     );
 
-    const handleGapQuickInsert = useCallback((tagName: string, insertPos: number) => {
-      if (readOnlyRef.current) return;
+    /**
+     * Phase 25 Stage 2 — clicking a between-block `+` divider line focuses that gap as a real
+     * `GapCursor`, so Smart Paste / typing insert *outside* the neighbouring container tags.
+     */
+    const handleFocusGapPos = useCallback((insertPos: number) => {
+      const view = viewRef.current;
+      if (!view) return;
+      // Every between-block divider resolves through the shared helper: a legal boundary (now
+      // including `<p>` ↔ `<p>`, `<p>` ↔ `<section>` and a trailing `<p>`) becomes a real
+      // `GapCursor` *outside* both tags, never a text position inside the next one.
+      view.dispatch(
+        view.state.tr
+          .setSelection(gapFocusSelectionAt(view.state.doc, insertPos))
+          .scrollIntoView(),
+      );
+      view.focus();
+      emitSnapshot(view.state);
+    }, [emitSnapshot]);
+
+    /**
+     * Phase 25 Stage 2 — the explicit "Paste" button in the between-block `+` bar.
+     *
+     * Runs the exact same Smart Paste pipeline as `Cmd/Ctrl+V`, but reads the system clipboard
+     * itself. When the browser blocks that read (or the clipboard is empty), the caret is already on
+     * the gap and a short status asks the user to press Cmd/Ctrl+V.
+     */
+    const handlePasteAtGapPos = useCallback((insertPos: number) => {
+      const view = viewRef.current;
+      if (!view || readOnlyRef.current) return;
+      void pasteFromClipboardAtPos(view, insertPos, {
+        isReadOnly: () => readOnlyRef.current,
+        isTrackChangesActive: () => useReviewStore.getState().trackChangesEnabled,
+        onStructuralBypass: () =>
+          useReviewStore
+            .getState()
+            .showStructuralNotice(
+              translate(getCurrentLocale(), 'review.trackChanges.structuralBypassNotice'),
+            ),
+        getUploadImage: () => onUploadImageRef.current,
+        onSmartPasteApplied: (info) => {
+          onSmartPasteAppliedRef.current?.(info);
+          setGapPasteHint(null);
+        },
+        onAnnounce: (message) => onAnnounceRef.current?.(message),
+        onFallbackHint: (status) => setGapPasteHint(status),
+      }).then(() => {
+        const current = viewRef.current;
+        if (current) emitSnapshot(current.state);
+      });
+    }, [emitSnapshot]);
+
+    const handleGapQuickInsert = useCallback((tagName: string, insertPos: number) => {      if (readOnlyRef.current) return;
       const view = viewRef.current;
       if (!view) return;
       if (insertBlockDitaElementAtPos(tagName, insertPos)(view.state, view.dispatch)) {
@@ -963,6 +1036,8 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
       setBlockDropGap,
       openInsertMenuAtCaret,
       selectTagNodeFromDecoration,
+      handleFocusGapPos,
+      handlePasteAtGapPos,
       handleGapQuickInsert,
       handleOpenGapInsertMenu,
       emitSnapshot,
@@ -971,6 +1046,7 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
       syncFind,
       onUploadImageRef,
       onSmartPasteAppliedRef,
+      onGapPasteFallbackRef,
     });
 
     // Toggle editability in place when the check-out state, identity or review display mode
@@ -1521,6 +1597,36 @@ export const VisualEditor = forwardRef<VisualEditorHandle, VisualEditorProps>(
 
             {/* Phase 25 Stage 2: non-blocking Smart Paste summary + "switch to plain text". */}
             <SmartPasteToast info={smartPasteInfo} onDismiss={() => setSmartPasteInfo(null)} />
+
+            {/*
+              Phase 25 Stage 2: the gap "Paste" button could not read the system clipboard.
+              The caret is already on the gap, so this compact status only asks for Cmd/Ctrl+V.
+            */}
+            {gapPasteHint ? (
+              <div
+                className="dita-gap-paste-hint absolute bottom-4 left-4 z-50 flex max-w-sm items-start gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs leading-snug text-slate-700 shadow-lg dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                role="status"
+                aria-live="polite"
+                data-testid="gap-paste-hint"
+                data-status={gapPasteHint}
+              >
+                <span className="flex-1">
+                  {translate(
+                    locale,
+                    gapPasteHint === 'empty' ? 'decor.pasteEmptyHint' : 'decor.pasteDeniedHint',
+                  )}
+                </span>
+                <button
+                  type="button"
+                  className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+                  onClick={() => setGapPasteHint(null)}
+                  aria-label={t('common.close')}
+                  data-testid="gap-paste-hint-dismiss"
+                >
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </div>
+            ) : null}
 
             <InsertElementMenu
               open={!readOnly && insertMenuOpen}

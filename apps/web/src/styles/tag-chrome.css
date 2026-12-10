@@ -110,6 +110,20 @@
   --ox-attr: #1d4ed8;
 }
 
+/*
+ * Phase 25 Stage 2 — active inline tag. When the caret is *inside* an inline element (`<b>`,
+ * `<codeph>`, `<xref>`, …) the element's own pills turn blue, so "typing inside the tag" and
+ * "caret right after the tag" are impossible to confuse (see `escapeInlineNodeForward`).
+ */
+.dita-ox-active-inline > .dita-ox-tag,
+.dita-ox-active-inline > .dita-ox-tag[data-ox-dir="open"] {
+  --ox-bg: #dbeafe;
+  --ox-border: #1d4ed8;
+  --ox-text: #1e3a8a;
+  --ox-attr: #1d4ed8;
+  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.25);
+}
+
 /* --------------------------------------------------------------------------
  * Adaptive visual hierarchy — unselected structural container strips
  * --------------------------------------------------------------------------

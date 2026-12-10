@@ -3,6 +3,9 @@ import { redo, undo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import type { Command, Plugin } from 'prosemirror-state';
 import {
+  escapeInlineNode,
+  escapeInlineNodeBackward,
+  escapeInlineNodeForward,
   exitCodeblockToParagraph,
   handleDitaBackspace,
   handleDitaEnter,
@@ -58,6 +61,9 @@ export function buildDitaKeymapPlugins(callbacks: DitaKeymapCallbacks): Plugin[]
     'Shift-Enter': exitCodeblockToParagraph,
     'Mod-Enter': exitCodeblockToParagraph,
     Backspace: handleDitaBackspace,
+    ArrowRight: escapeInlineNodeForward,
+    ArrowLeft: escapeInlineNodeBackward,
+    Escape: escapeInlineNode,
     Tab: navigateTableCell(1),
     'Shift-Tab': navigateTableCell(-1),
   });

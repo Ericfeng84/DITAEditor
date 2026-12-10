@@ -6,6 +6,7 @@ import {
   computeCalsGrid,
   convertClipboardToDita,
   ditaFragmentsToPmNodes,
+  ditaSchema,
   evaluateXPathToFirstNode,
   inlinePlainText,
   looksLikeMarkdown,
@@ -1101,5 +1102,406 @@ describe('ditaFragmentsToPmNodes', () => {
     );
     const nodes = ditaFragmentsToPmNodes(result.ditaXmlFragments, result.insertion);
     expect(nodes.map((node) => node.type.name)).toContain('cals_table');
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Schema isolating boundaries                                                */
+/* -------------------------------------------------------------------------- */
+
+describe('schema isolating boundaries', () => {
+  const ISOLATING_NODES = [
+    'dita_section',
+    'dita_example',
+    'dita_refsyn',
+    'dita_note',
+    'dita_prolog',
+    'dita_fig',
+    'dita_codeblock',
+    'dita_pre',
+    'unknown_pre_block',
+    'unknown_block',
+    'dita_ul',
+    'dita_ol',
+    'dita_dl',
+    'dita_steps',
+    'dita_steps_unordered',
+    'dita_steps_informal',
+    'dita_prereq',
+    'dita_context',
+    'dita_result',
+    'dita_postreq',
+    'dita_tasktroubleshooting',
+    'dita_related_links',
+    'dita_simpletable',
+    'dita_stentry',
+    'cals_table',
+    'cals_entry',
+    'dita_troublebody',
+    'dita_condition',
+    'dita_troubleSolution',
+    'dita_cause',
+    'dita_remedy',
+    'dita_glossdef',
+    'dita_glossBody',
+  ];
+
+  it('marks structural containers and cards as isolating gap-cursor boundaries', () => {
+    for (const name of ISOLATING_NODES) {
+      const type = ditaSchema.nodes[name];
+      expect(type, name).toBeDefined();
+      expect(type!.spec.isolating, name).toBe(true);
+    }
+  });
+
+  it('keeps paragraphs mergeable and the CDATA atom unselectable', () => {
+    expect(ditaSchema.nodes.dita_p!.spec.isolating).toBeUndefined();
+    expect(ditaSchema.nodes.xml_text_block!.spec.isolating).toBeUndefined();
+    expect(ditaSchema.nodes.xml_cdata_inline!.spec.selectable).toBe(false);
+  });
+
+  /**
+   * `prosemirror-gapcursor`'s `GapCursor.valid()` only accepts a boundary when the adjacent node is
+   * an atom, isolating, or flagged `createGapCursor`. Text blocks are deliberately *not* isolating
+   * (Enter must split and Backspace must join `<p>`s), so they carry `createGapCursor` instead —
+   * without it, clicking a between-block divider at `<p> ↔ <p>`, `<p> ↔ <section>` or after a
+   * trailing `<p>` fell back to `Selection.near()` and jumped the caret inside the next tag.
+   */
+  const TEXTBLOCK_GAP_NODES = [
+    'xml_text_block',
+    'dita_p',
+    'dita_title',
+    'dita_shortdesc',
+    'dita_navtitle',
+    'dita_searchtitle',
+    'dita_desc',
+    'dita_dt',
+    'dita_cmd',
+    'dita_responsibleParty',
+    'dita_glossterm',
+    'dita_glossSurfaceForm',
+    'dita_glossUsage',
+    'dita_glossAcronym',
+    'dita_glossAbbreviation',
+    'dita_glossShortForm',
+    'dita_glossSynonym',
+    'dita_prophead',
+    'dita_property',
+  ];
+
+  const NON_ISOLATING_WRAPPER_GAP_NODES = [
+    'dita_p_block',
+    'dita_li',
+    'dita_step',
+    'dita_substep',
+    'dita_choice',
+    'dita_dd',
+    'dita_info',
+    'dita_stepxmp',
+    'dita_stepresult',
+    'dita_dlentry',
+    'dita_abstract',
+    'dita_bodydiv',
+    'dita_conbodydiv',
+    'dita_sectiondiv',
+    'dita_refbodydiv',
+    'dita_linklist',
+    'dita_linkpool',
+    'dita_linkinfo',
+    'dita_link',
+    'dita_glossAlt',
+    'dita_steptroubleshooting',
+    'dita_tutorialinfo',
+    'dita_itemgroup',
+    'dita_choicetable',
+  ];
+
+  /** `createGapCursor` is a documented `prosemirror-gapcursor` flag missing from `NodeSpec`. */
+  const createGapCursorOf = (name: string): boolean | undefined =>
+    (ditaSchema.nodes[name]!.spec as { createGapCursor?: boolean }).createGapCursor;
+
+  it('allows a gap cursor beside every text block without making it isolating', () => {
+    for (const name of TEXTBLOCK_GAP_NODES) {
+      expect(ditaSchema.nodes[name], name).toBeDefined();
+      expect(createGapCursorOf(name), name).toBe(true);
+    }
+    // The merge contract must survive: `<p>` and mixed-content text still split/join on Enter and
+    // Backspace, so neither may become isolating.
+    expect(ditaSchema.nodes.dita_p!.spec.isolating).toBeUndefined();
+    expect(ditaSchema.nodes.xml_text_block!.spec.isolating).toBeUndefined();
+  });
+
+  it('allows a gap cursor beside non-isolating block wrappers', () => {
+    for (const name of NON_ISOLATING_WRAPPER_GAP_NODES) {
+      expect(ditaSchema.nodes[name], name).toBeDefined();
+      expect(createGapCursorOf(name), name).toBe(true);
+    }
+    // `<li>`/`<step>`/… stay non-isolating so list items keep merging on Backspace.
+    expect(ditaSchema.nodes.dita_li!.spec.isolating).toBeUndefined();
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Container-gap paste (GapCursor directly inside a block container)          */
+/* -------------------------------------------------------------------------- */
+
+const UL_GAP = ctx({
+  parentTag: 'ul',
+  ancestorTags: ['topic', 'body', 'ul'],
+  inContainerGap: true,
+});
+const OL_GAP = ctx({
+  parentTag: 'ol',
+  ancestorTags: ['topic', 'body', 'ol'],
+  inContainerGap: true,
+});
+const DL_GAP = ctx({
+  parentTag: 'dl',
+  ancestorTags: ['topic', 'body', 'dl'],
+  inContainerGap: true,
+});
+const FIG_GAP = ctx({
+  parentTag: 'fig',
+  ancestorTags: ['topic', 'body', 'fig'],
+  inContainerGap: true,
+});
+const TASKBODY_GAP = ctx({
+  parentTag: 'taskbody',
+  ancestorTags: ['task', 'taskbody'],
+  topicRootTag: 'task',
+  inContainerGap: true,
+});
+const TOPIC_ROOT_GAP = ctx({
+  parentTag: 'topic',
+  ancestorTags: ['topic'],
+  inContainerGap: true,
+});
+const FIG_IMAGE_HTML = '<p>Caption</p>';
+
+describe('convertClipboardToDita — container gap emission', () => {
+  it('wraps pasted blocks and expands pasted lists as <li> in a <ul> gap', () => {
+    const result = convertClipboardToDita(
+      { html: '<p>Intro</p><ul><li>a</li><li>b</li></ul>' },
+      UL_GAP,
+    );
+    expect(result.insertion).toBe('block');
+    expect(result.ditaXmlFragments).toEqual(['<li>Intro</li>', '<li>a</li>', '<li>b</li>']);
+    for (const fragment of result.ditaXmlFragments) {
+      expect(checkXmlWellFormed(fragment).ok).toBe(true);
+    }
+  });
+
+  it('keeps the list form for a gap directly inside <ol>', () => {
+    const result = convertClipboardToDita({ html: '<ol><li>one</li><li>two</li></ol>' }, OL_GAP);
+    expect(result.ditaXmlFragments).toEqual(['<li>one</li>', '<li>two</li>']);
+  });
+
+  it('wraps prose into <context> and lists into <steps> in a <taskbody> gap', () => {
+    const result = convertClipboardToDita(
+      { html: '<p>Intro</p><ol><li>one</li><li>two</li></ol>' },
+      TASKBODY_GAP,
+    );
+    expect(result.insertion).toBe('block');
+    expect(result.ditaXmlFragments).toEqual([
+      '<context><p>Intro</p></context>',
+      '<steps><step><cmd>one</cmd></step><step><cmd>two</cmd></step></steps>',
+    ]);
+  });
+
+  it('uses <steps-unordered> for an unordered payload in a <taskbody> gap', () => {
+    const result = convertClipboardToDita({ html: '<ul><li>alpha</li></ul>' }, TASKBODY_GAP);
+    expect(result.ditaXmlFragments).toEqual([
+      '<steps-unordered><step><cmd>alpha</cmd></step></steps-unordered>',
+    ]);
+  });
+
+  it('falls back to <example> when a <taskbody> already has <steps>', () => {
+    const result = convertClipboardToDita(
+      { html: '<p>Note</p><ul><li>a</li></ul>' },
+      ctx({
+        parentTag: 'taskbody',
+        ancestorTags: ['task', 'taskbody'],
+        topicRootTag: 'task',
+        siblingTagsBefore: ['steps'],
+        inContainerGap: true,
+      }),
+    );
+    expect(result.ditaXmlFragments).toEqual([
+      '<example><p>Note</p></example>',
+      '<postreq><ul><li>a</li></ul></postreq>',
+    ]);
+    expect(result.warnings.map((warning) => warning.code)).toContain('structure-adapted');
+  });
+
+  it('wraps blocks into <body> at a topic root gap', () => {
+    const result = convertClipboardToDita({ plainText: 'Hello' }, TOPIC_ROOT_GAP);
+    expect(result.ditaXmlFragments).toEqual(['<body><p>Hello</p></body>']);
+    expect(result.promotion).toBeUndefined();
+  });
+
+  it('wraps blocks into the matching body wrapper for concept and task roots', () => {
+    const concept = convertClipboardToDita(
+      { plainText: 'Hello' },
+      ctx({ parentTag: 'concept', ancestorTags: ['concept'], inContainerGap: true }),
+    );
+    expect(concept.ditaXmlFragments).toEqual(['<conbody><p>Hello</p></conbody>']);
+
+    const task = convertClipboardToDita(
+      { plainText: 'Hello' },
+      ctx({
+        parentTag: 'task',
+        ancestorTags: ['task'],
+        topicRootTag: 'task',
+        inContainerGap: true,
+      }),
+    );
+    expect(task.ditaXmlFragments).toEqual([
+      '<taskbody><context><p>Hello</p></context></taskbody>',
+    ]);
+  });
+
+  it('emits body children with a block-container promotion when the root already has a body', () => {
+    const result = convertClipboardToDita(
+      { plainText: 'Hello' },
+      ctx({
+        parentTag: 'topic',
+        ancestorTags: ['topic'],
+        siblingTagsBefore: ['title', 'shortdesc', 'body'],
+        inContainerGap: true,
+      }),
+    );
+    expect(result.ditaXmlFragments).toEqual(['<p>Hello</p>']);
+    expect(result.promotion).toBe('block-container');
+  });
+
+  it('wraps a <dl> gap payload into <dlentry><dt>…</dt><dd>…</dd></dlentry>', () => {
+    const result = convertClipboardToDita({ plainText: 'Term' }, DL_GAP);
+    expect(result.ditaXmlFragments).toEqual(['<dlentry><dt>Term</dt><dd></dd></dlentry>']);
+  });
+
+  it('allows legal <p> and a bare block <image> in a <fig> gap without nesting <fig>', () => {
+    const paragraph = convertClipboardToDita({ html: FIG_IMAGE_HTML }, FIG_GAP);
+    expect(paragraph.ditaXmlFragments).toEqual(['<p>Caption</p>']);
+
+    const image = convertClipboardToDita(
+      { clipboardImages: [{ mimeType: 'image/png', alt: 'shot' }] },
+      FIG_GAP,
+    );
+    expect(image.ditaXmlFragments).toEqual([
+      '<image href="__SMART_PASTE_IMG_1__" placement="break"><alt>shot</alt></image>',
+    ]);
+    expect(image.ditaXmlFragments[0]).not.toContain('<fig>');
+  });
+
+  it('wraps prose into a <section> when <conbody> is past its block slot', () => {
+    const result = convertClipboardToDita(
+      { html: '<p>More text</p>' },
+      ctx({
+        parentTag: 'conbody',
+        ancestorTags: ['concept', 'conbody'],
+        siblingTagsBefore: ['section'],
+        inContainerGap: true,
+      }),
+    );
+    expect(result.ditaXmlFragments).toEqual(['<section><p>More text</p></section>']);
+    expect(result.warnings.map((warning) => warning.code)).toContain('structure-adapted');
+  });
+
+  it('emits container gap fragments as matching ProseMirror nodes', () => {
+    const cases: Array<{
+      context: SmartPasteContext;
+      target: string;
+      input: { html?: string; plainText?: string };
+      expected: string[];
+    }> = [
+      {
+        context: UL_GAP,
+        target: 'ul',
+        input: { html: '<p>Intro</p><ol><li>one</li></ol>' },
+        expected: ['dita_li', 'dita_li'],
+      },
+      {
+        context: OL_GAP,
+        target: 'ol',
+        input: { html: '<ol><li>one</li><li>two</li></ol>' },
+        expected: ['dita_li', 'dita_li'],
+      },
+      { context: DL_GAP, target: 'dl', input: { plainText: 'Term' }, expected: ['dita_dlentry'] },
+      {
+        context: TASKBODY_GAP,
+        target: 'taskbody',
+        input: { html: '<p>Intro</p><ol><li>one</li></ol>' },
+        expected: ['dita_context', 'dita_steps'],
+      },
+      {
+        context: TOPIC_ROOT_GAP,
+        target: 'topic',
+        input: { plainText: 'Hello' },
+        expected: ['dita_body'],
+      },
+    ];
+    for (const testCase of cases) {
+      const result = convertClipboardToDita(testCase.input, testCase.context);
+      const nodes = ditaFragmentsToPmNodes(
+        result.ditaXmlFragments,
+        result.insertion,
+        testCase.target,
+      );
+      expect(nodes.map((node) => node.type.name), testCase.target).toEqual(testCase.expected);
+    }
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* ditaFragmentsToPmNodes — target container scaffolds                        */
+/* -------------------------------------------------------------------------- */
+
+describe('ditaFragmentsToPmNodes — target container scaffolds', () => {
+  it('parses <li>, <step> and <dlentry> fragments against their container', () => {
+    expect(
+      ditaFragmentsToPmNodes(['<li>a</li>', '<li>b</li>'], 'block', 'ul').map(
+        (node) => node.type.name,
+      ),
+    ).toEqual(['dita_li', 'dita_li']);
+    expect(
+      ditaFragmentsToPmNodes(['<step><cmd>one</cmd></step>'], 'block', 'steps').map(
+        (node) => node.type.name,
+      ),
+    ).toEqual(['dita_step']);
+    expect(
+      ditaFragmentsToPmNodes(
+        ['<dlentry><dt>Term</dt><dd>Desc</dd></dlentry>'],
+        'block',
+        'dl',
+      ).map((node) => node.type.name),
+    ).toEqual(['dita_dlentry']);
+  });
+
+  it('parses body wrappers against their topic root', () => {
+    expect(
+      ditaFragmentsToPmNodes(['<body><p>x</p></body>'], 'block', 'topic').map(
+        (node) => node.type.name,
+      ),
+    ).toEqual(['dita_body']);
+    expect(
+      ditaFragmentsToPmNodes(['<conbody><p>x</p></conbody>'], 'block', 'concept').map(
+        (node) => node.type.name,
+      ),
+    ).toEqual(['dita_conbody']);
+    expect(
+      ditaFragmentsToPmNodes(['<taskbody><context><p>x</p></context></taskbody>'], 'block', 'task').map(
+        (node) => node.type.name,
+      ),
+    ).toEqual(['dita_taskbody']);
+  });
+
+  it('wraps bare text in the target container’s legal child', () => {
+    const nodes = ditaFragmentsToPmNodes(['plain &amp; escaped'], 'block', 'ul');
+    expect(nodes.map((node) => node.type.name)).toEqual(['dita_li']);
+    expect(nodes[0]!.textContent).toBe('plain & escaped');
+  });
+
+  it('still returns nothing for malformed fragments with a target container', () => {
+    expect(ditaFragmentsToPmNodes(['<li>unclosed'], 'block', 'ul')).toEqual([]);
   });
 });

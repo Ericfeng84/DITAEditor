@@ -4,6 +4,8 @@
  * ProseMirror DITA 1.3 Visual Document Canvas
  * -------------------------------------------------------------------------- */
 .dita-prosemirror-doc {
+  /* Phase 25 Stage 2: the gap cursor is absolutely positioned against the canvas. */
+  position: relative;
   outline: none;
   font-size: 15px;
   line-height: 1.72;
@@ -11,10 +13,113 @@
   caret-color: #2563eb;
 }
 
+/* --------------------------------------------------------------------------
+ * Phase 25 Stage 2 — gap cursor (caret *outside* a block tag)
+ *
+ * A caret standing outside the neighbouring tags is signalled by the quiet between-block
+ * affordances (hovering the divider reveals `[+] [粘贴] [+ <p>]`), never by a painted caret. The
+ * earlier full-width blinking blue bar read as a stray editing artefact, so it is gone: no `::after`
+ * rule, no `@keyframes`. `.ProseMirror-gapcursor` stays a zero-height, non-animated structural
+ * marker — ProseMirror still needs the element (and `display: block`) for a valid gap selection, but
+ * nothing is drawn and nothing blinks.
+ * -------------------------------------------------------------------------- */
+.dita-prosemirror-doc .ProseMirror-gapcursor {
+  display: none;
+  pointer-events: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  z-index: 6;
+  animation: none;
+}
+
+.dita-prosemirror-doc .ProseMirror-focused .ProseMirror-gapcursor,
+.dita-prosemirror-doc.ProseMirror-focused .ProseMirror-gapcursor {
+  display: block;
+  animation: none;
+}
+
+/* --------------------------------------------------------------------------
+ * Phase 25 Stage 2 — node selection feedback
+ *
+ * `NodeSelection` is the contract for "select this whole tag" (opening tag pill click, breadcrumb,
+ * code card / note header click). Containers and cards are wrapped in their own NodeView DOM, so
+ * the generic outline needs a per-card variant to stay crisp against dark code blocks, tinted
+ * notes and light table borders.
+ * -------------------------------------------------------------------------- */
 .dita-prosemirror-doc .ProseMirror-selectednode {
-  outline: 2px solid #3b82f6;
+  outline: 2px solid #2563eb;
   outline-offset: 2px;
   border-radius: 4px;
+  background-color: rgba(37, 99, 235, 0.05);
+}
+
+/* Block containers / cards (title, p, section, ul, steps, fig …) */
+.dita-prosemirror-doc [data-dita-tag].ProseMirror-selectednode:not(.dita-nv-note):not(
+    .dita-nv-code-card
+  ):not(.dita-nv-cals-table):not(.ProseMirror-selectednode--inline) {
+  outline-color: #2563eb;
+  background-color: rgba(37, 99, 235, 0.06);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9);
+}
+
+/* Inline tags (`<b>`, `<codeph>`, `<xref>`, `<ph>` …): no card background, tight outline */
+.dita-prosemirror-doc [data-dita-tag].dita-inline-node.ProseMirror-selectednode {
+  outline: 2px solid #2563eb;
+  outline-offset: 1px;
+  border-radius: 3px;
+  background-color: rgba(37, 99, 235, 0.08);
+}
+
+.dita-prosemirror-doc .dita-nv-code-card.ProseMirror-selectednode {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+  box-shadow:
+    0 0 0 1px rgba(15, 23, 42, 0.9),
+    0 0 0 4px rgba(96, 165, 250, 0.35);
+}
+
+.dita-prosemirror-doc .dita-nv-note.ProseMirror-selectednode {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.18);
+}
+
+.dita-prosemirror-doc .dita-nv-cals-table.ProseMirror-selectednode,
+.dita-prosemirror-doc table.ProseMirror-selectednode {
+  outline: 2px solid #2563eb;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.14);
+}
+
+/* The gap inserter row / adjacent block that owns the active gap cursor.
+ *
+ * Deliberately silent now that the blinking bar is gone: a whisper-thin inset ring only says which
+ * block the gap belongs to. No gradient, no bar — the hover-revealed `[+] [粘贴]` bar is the
+ * affordance.
+ */
+.dita-prosemirror-doc .dita-gap-cursor-container {
+  box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.12);
+  border-radius: 6px;
+}
+
+.dita-prosemirror-doc .dita-gap-cursor-adjacent {
+  box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.08);
+}
+
+/* Active inline tag chrome: the caret sits *inside* this inline element. */
+.dita-prosemirror-doc .dita-ox-active-inline {
+  background-color: rgba(37, 99, 235, 0.07);
+  border-radius: 3px;
+  box-shadow: inset 0 -1px 0 rgba(37, 99, 235, 0.45);
+}
+
+.dita-prosemirror-doc .dita-ox-active-inline > .dita-ox-tag.dita-ox-open,
+.dita-prosemirror-doc .dita-ox-active-inline > .dita-ox-tag.dita-ox-close {
+  --ox-accent: #2563eb;
+  --ox-bg: #dbeafe;
+  --ox-border: #1d4ed8;
 }
 
 /* DITA 1.3 ordered content-model diagnostics (sequence / cardinality) */

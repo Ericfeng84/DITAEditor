@@ -1,5 +1,7 @@
 import type { Node as PMNode } from 'prosemirror-model';
 import { NodeSelection, Selection, TextSelection, type Transaction } from 'prosemirror-state';
+import { GapCursor } from 'prosemirror-gapcursor';
+import { isValidGapCursor } from '../gap-cursor-utils.js';
 import { ditaSchema, type RawAttrs } from '@dita/core';
 
 export const EMPTY_ATTRS: RawAttrs = [];
@@ -34,6 +36,49 @@ export function isImagePmNode(node: PMNode): boolean {
  */
 export function isNodeSelectionPreferred(node: PMNode): boolean {
   return isImagePmNode(node) || node.isAtom;
+}
+
+/**
+ * Select the node an **opening** tag pill (`[tag▸]`) points at.
+ *
+ * Oxygen semantics: the opening tag means "this whole element", so the first click selects the
+ * node (`NodeSelection`, visible `.ProseMirror-selectednode`). A second click on an already
+ * selected node drops the caret into its interior, which is what makes the pill usable for both
+ * "select the block" and "start editing it".
+ *
+ * Nodes that explicitly opt out of selection (`xml_cdata_inline`, BUG-04) are never wrapped in a
+ * `NodeSelection`: their content stays addressable as text.
+ */
+export function selectNodeFromOpeningTag(tr: Transaction, pos: number, node: PMNode): void {
+  const atPos = tr.doc.nodeAt(pos);
+  const target = atPos ?? node;
+  if (target.type.spec.selectable === false || target.isText) {
+    tr.setSelection(Selection.near(tr.doc.resolve(Math.min(pos + 1, tr.doc.content.size)), 1));
+    return;
+  }
+  tr.setSelection(NodeSelection.create(tr.doc, pos));
+}
+
+/**
+ * Place the caret immediately **outside after** the node a closing tag pill (`[◂tag]`) points at.
+ *
+ * This is the core fix for "cannot paste outside a tag": the closing tag used to reuse the opening
+ * tag handler and push the caret *into* the node. Inline nodes receive a plain text cursor right
+ * after their run; block nodes receive a `GapCursor` when the schema allows one, otherwise the
+ * nearest legal cursor after the block.
+ */
+export function placeCaretAfterClosingTag(tr: Transaction, pos: number, node: PMNode): void {
+  const afterPos = Math.min(pos + node.nodeSize, tr.doc.content.size);
+  if (node.isInline) {
+    tr.setSelection(TextSelection.create(tr.doc, afterPos));
+    return;
+  }
+  const $after = tr.doc.resolve(afterPos);
+  if (isValidGapCursor($after)) {
+    tr.setSelection(new GapCursor($after));
+    return;
+  }
+  tr.setSelection(Selection.near($after, 1));
 }
 
 /**

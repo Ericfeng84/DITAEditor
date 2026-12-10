@@ -49,6 +49,15 @@ export interface SmartPasteContext {
   siblingTagsAfter?: readonly string[];
   /** True when the caret sits inside a whitespace-preserving element (`xml:space="preserve"`). */
   preserveWhitespace?: boolean;
+  /**
+   * True when the caret is a `GapCursor` sitting directly inside a block container (between
+   * sibling blocks, i.e. *outside* every child tag) rather than inside a text block.
+   *
+   * The flag lets the emitter trust `parentTag` as the real container instead of guessing an
+   * enclosing text block, which is what makes paste into `<ul>` / `<taskbody>` / a topic root
+   * work at all.
+   */
+  inContainerGap?: boolean;
 }
 
 /** Where a pasted image came from, and how the host should resolve it. */

@@ -22,6 +22,7 @@
  * Docs and selectors: `docs/plans/phase25-authoring-and-dita-ia.md` §5.2.
  */
 import { expect, test } from '../../fixtures/multi-user-fixture';
+import type { Page } from '@playwright/test';
 import type { E2eServer } from '../../fixtures/server-fixture';
 import type { FixtureFile, ManualView } from '../../fixtures/manuals';
 import {
@@ -828,3 +829,542 @@ test.describe('Phase 25 Stage 4 · ditaval filtering and the relationship table'
 
 /** The keydef line the reltable edits must not disturb. */
 const ROOT_MAP_XML_KEYDEF = '<keydef keys="term_mttr"';
+
+
+// ---------------------------------------------------------------------------
+// Stage 5 (Section 3.2) — pasting outside the tags & tag-pill shaped selections
+// ---------------------------------------------------------------------------
+
+/**
+ * Topic whose `<conbody>` holds *two* nested `<section>` blocks and a trailing paragraph.
+ * Isolating sections make the boundary between them a legal `GapCursor` position; paragraph
+ * boundaries are legal too because `<p>` carries `createGapCursor` (it stays non-isolating so
+ * Enter/Backspace still split and join paragraphs).
+ */
+const OUTSIDE_TOPIC = 'topics/outside-lab.dita';
+
+const OUTSIDE_TOPIC_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="outside_lab" xml:lang="en-US">
+  <title>Paste outside the tags</title>
+  <conbody>
+    <section id="outer">
+      <title>Nested section</title>
+      <p>Inside the section.</p>
+    </section>
+    <section id="second">
+      <title>Second section</title>
+      <p>Second inside.</p>
+    </section>
+    <p>After the sections.</p>
+  </conbody>
+</concept>
+`;
+
+async function createOutsideManual(server: E2eServer, name: string): Promise<ManualView> {
+  return createManualWith(server, name, [
+    {
+      path: 'product.ditamap',
+      content: `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE map PUBLIC "-//OASIS//DTD DITA Map//EN" "map.dtd">
+<map id="outside" xml:lang="en-US">
+  <title>Outside manual</title>
+  <topicref href="${OUTSIDE_TOPIC}" type="concept"/>
+</map>
+`,
+    },
+    { path: OUTSIDE_TOPIC, content: OUTSIDE_TOPIC_XML },
+  ]);
+}
+
+/** Topic with two *adjacent* `<p>` siblings followed by a section: the `<p>` ↔ `<p>` divider. */
+const PARAGRAPH_GAP_TOPIC = 'topics/paragraph-gaps.dita';
+
+const PARAGRAPH_GAP_TOPIC_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="paragraph_gaps" xml:lang="en-US">
+  <title>Paragraph gaps</title>
+  <conbody>
+    <p>First paragraph.</p>
+    <p>Second paragraph.</p>
+    <section id="tail">
+      <title>Tail</title>
+      <p>Inside the tail section.</p>
+    </section>
+  </conbody>
+</concept>
+`;
+
+async function createParagraphGapManual(server: E2eServer, name: string): Promise<ManualView> {
+  return createManualWith(server, name, [
+    {
+      path: 'product.ditamap',
+      content: `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE map PUBLIC "-//OASIS//DTD DITA Map//EN" "map.dtd">
+<map id="paragraph-gaps" xml:lang="en-US">
+  <title>Paragraph gap manual</title>
+  <topicref href="${PARAGRAPH_GAP_TOPIC}" type="concept"/>
+</map>
+`,
+    },
+    { path: PARAGRAPH_GAP_TOPIC, content: PARAGRAPH_GAP_TOPIC_XML },
+  ]);
+}
+
+/** ProseMirror's `GapCursor` render (only painted while the view has focus). */
+function gapCursor(editor: EditorPage) {
+  return editor.visualEditor.page().locator('.ProseMirror-gapcursor');
+}
+
+/**
+ * Asserts a real `GapCursor` is active.
+ *
+ * The widget itself is a zero-size marker (the blinking blue bar is its `::after` pseudo element),
+ * so Playwright's `toBeVisible()` cannot see it; count + computed `display` is the honest check.
+ */
+async function expectGapCursorVisible(editor: EditorPage): Promise<void> {
+  const cursor = gapCursor(editor);
+  await expect(cursor).toHaveCount(1);
+  expect(
+    await cursor.evaluate((el) => getComputedStyle(el).display),
+  ).not.toBe('none');
+}
+
+/**
+ * Mock the system clipboard the way Chromium exposes it to `navigator.clipboard`.
+ *
+ * The gap "Paste" button reads the clipboard itself (`navigator.clipboard.read()`), and a test
+ * cannot grant the browser's *user* clipboard permission, so each case installs the exact shape
+ * the production reader has to cope with: rich `ClipboardItem`s, a `readText()`-only fallback, or
+ * a permission rejection.
+ */
+type GapClipboardMock =
+  | { mode: 'read'; html?: string; plainText?: string }
+  | { mode: 'readText'; plainText: string }
+  | { mode: 'denied' };
+
+async function mockGapClipboard(page: Page, mock: GapClipboardMock): Promise<void> {
+  await page.evaluate((spec) => {
+    type ClipboardItemLike = {
+      types: string[];
+      getType: (type: string) => Promise<Blob>;
+    };
+
+    const makeItem = (types: string[], blobs: Record<string, string>): ClipboardItemLike => ({
+      types,
+      getType: async (type) => {
+        const value = blobs[type];
+        if (value === undefined) throw new Error(`clipboard type ${type} is unavailable`);
+        return new Blob([value], { type });
+      },
+    });
+
+    let clipboard: Record<string, unknown>;
+    if (spec.mode === 'denied') {
+      const reject = async (): Promise<never> => {
+        const error = new Error('The browser blocked clipboard read.');
+        error.name = 'NotAllowedError';
+        throw error;
+      };
+      clipboard = { read: reject, readText: reject };
+    } else if (spec.mode === 'readText') {
+      clipboard = { readText: async () => spec.plainText };
+    } else {
+      const types: string[] = [];
+      const blobs: Record<string, string> = {};
+      if (spec.html !== undefined) {
+        types.push('text/html');
+        blobs['text/html'] = spec.html;
+      }
+      if (spec.plainText !== undefined) {
+        types.push('text/plain');
+        blobs['text/plain'] = spec.plainText;
+      }
+      clipboard = {
+        read: async () => [makeItem(types, blobs)],
+        readText: async () => spec.plainText ?? '',
+      };
+    }
+
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
+  }, mock);
+}
+
+/** Every between-block `+` bar rendered inside the topic body. */
+function conbodyGaps(page: Page) {
+  return page.locator('.dita-block-inserter[data-container-tag="conbody"]');
+}
+
+test.describe('Phase 25 Stage 5 · pasting outside the tags and tag-shaped selections', () => {
+  test('focuses the gap between blocks with a visible GapCursor and pastes a paragraph outside the tags', async ({
+    adminPage,
+    e2eServer,
+  }) => {
+    test.setTimeout(300_000);
+    const manual = await createOutsideManual(e2eServer, 'phase25-outside-gap');
+    const editor = new EditorPage(adminPage);
+
+    await editor.open(manual.id, { branch: manual.currentBranch, topic: OUTSIDE_TOPIC });
+    await editor.checkout();
+
+    // Clicking the divider row (not the `+` button or a chip) must place a real `GapCursor`:
+    // the caret then sits *between* the two sections, outside both of their tags. The divider's
+    // centre is the `+` bar, so the click is offset onto the line itself.
+    const gap = adminPage
+      .locator('.dita-block-inserter[data-container-tag="conbody"]')
+      .nth(1);
+    await expect(gap).toBeVisible();
+    await gap.click({ position: { x: 24, y: 8 } });
+
+    await expectGapCursorVisible(editor);
+    // The active gap is decorated so "inside vs outside" is unmistakable.
+    await expect(adminPage.locator('.dita-gap-cursor-adjacent').first()).toBeVisible();
+
+    await dispatchClipboardPaste(editor, { text: 'Pasted outside the paragraph tags.' });
+    await expect(adminPage.getByTestId('smart-paste-toast')).toBeVisible();
+    await expect(editor.visualEditor).toContainText('Pasted outside the paragraph tags.');
+
+    // Post-paste selection: typing continues inside the newly pasted paragraph, not the old one.
+    await editor.typeText(' Tail typed.');
+    await expect(editor.visualEditor).toContainText('Pasted outside the paragraph tags. Tail typed.');
+
+    await editor.setMode('source');
+    const pastedXml = await readWholeSourceXml(editor);
+    // A real `<p>` sibling between the two sections — not loose text inside `<conbody>`.
+    expect(pastedXml).toMatch(
+      /<\/section>\s*<p>Pasted outside the paragraph tags\. Tail typed\.<\/p>\s*<section id="second">/,
+    );
+    // A bare `xml_text_block` would serialize as loose text directly under `<conbody>`.
+    expect(pastedXml).not.toMatch(/<conbody>\s*[^\s<][^\n<]*Pasted outside/);
+    expect(adminPage.getByTestId('xml-error-banner')).toHaveCount(0);
+    await editor.setMode('visual');
+  });
+
+  test('closing tag pill puts the caret outside after the section, and the paste lands there', async ({
+    adminPage,
+    e2eServer,
+  }) => {
+    test.setTimeout(300_000);
+    const manual = await createOutsideManual(e2eServer, 'phase25-outside-close');
+    const editor = new EditorPage(adminPage);
+
+    await editor.open(manual.id, { branch: manual.currentBranch, topic: OUTSIDE_TOPIC });
+    await editor.checkout();
+    await editor.setTagDisplayMode('tags');
+
+    // `[◂section]` is the escape hatch: the caret goes *after* the closing tag, not inside it.
+    const closePill = adminPage.locator('[data-ox-dir="close"][data-ox-tag="section"]').first();
+    await expect(closePill).toBeVisible();
+    await closePill.click();
+
+    await expectGapCursorVisible(editor);
+    await dispatchClipboardPaste(editor, { text: 'Landed after the section.' });
+    await expect(adminPage.getByTestId('smart-paste-toast')).toBeVisible();
+
+    await editor.setMode('source');
+    const pastedXml = await readWholeSourceXml(editor);
+    const sectionEnd = pastedXml.indexOf('</section>');
+    const inserted = pastedXml.indexOf('<p>Landed after the section.</p>');
+    expect(sectionEnd).toBeGreaterThan(-1);
+    expect(inserted).toBeGreaterThan(sectionEnd);
+    expect(inserted).toBeLessThan(pastedXml.indexOf('<p>After the sections.</p>'));
+    expect(adminPage.getByTestId('xml-error-banner')).toHaveCount(0);
+    await editor.setMode('visual');
+  });
+
+  test('opening tag pill NodeSelects the block, and a second click enters its interior', async ({
+    adminPage,
+    e2eServer,
+  }) => {
+    test.setTimeout(300_000);
+    const manual = await createOutsideManual(e2eServer, 'phase25-outside-open');
+    const editor = new EditorPage(adminPage);
+
+    await editor.open(manual.id, { branch: manual.currentBranch, topic: OUTSIDE_TOPIC });
+    await editor.checkout();
+    await editor.setTagDisplayMode('tags');
+
+    const openPill = adminPage.locator('[data-ox-dir="open"][data-ox-tag="section"]').first();
+    await expect(openPill).toBeVisible();
+    await openPill.click();
+
+    // `[section▸]` selects the whole element (`NodeSelection`), painted with the crisp outline.
+    const selected = adminPage.locator('.ProseMirror-selectednode').first();
+    await expect(selected).toBeVisible();
+    await expect(selected).toContainText('Inside the section.');
+
+    // Clicking the same opening pill again enters the text so the author can keep writing. The
+    // interior of a `<section>` starts at its `<title>`, so the text lands in front of it.
+    await openPill.click();
+    await expect(adminPage.locator('.ProseMirror-selectednode')).toHaveCount(0);
+    await editor.typeText('Edited inside.');
+    await expect(editor.visualEditor).toContainText('Edited inside.Nested section');
+  });
+
+  test('replaces a NodeSelected block with the pasted paragraph and keeps typing inside it', async ({
+    adminPage,
+    e2eServer,
+  }) => {
+    test.setTimeout(300_000);
+    const manual = await createOutsideManual(e2eServer, 'phase25-outside-replace');
+    const editor = new EditorPage(adminPage);
+
+    await editor.open(manual.id, { branch: manual.currentBranch, topic: OUTSIDE_TOPIC });
+    await editor.checkout();
+    await editor.setTagDisplayMode('tags');
+
+    await adminPage.locator('[data-ox-dir="open"][data-ox-tag="section"]').first().click();
+    await expect(adminPage.locator('.ProseMirror-selectednode').first()).toBeVisible();
+
+    await dispatchClipboardPaste(editor, { text: 'Replaced by paste.' });
+    await expect(adminPage.getByTestId('smart-paste-toast')).toBeVisible();
+    // Only the selected section is gone; the second `<section>` of the fixture still renders.
+    await expect(adminPage.locator('[data-ox-dir="open"][data-ox-tag="section"]')).toHaveCount(1);
+
+    // The pasted paragraph is the new selection target: typing lands inside it.
+    await editor.typeText(' Still typing.');
+    await expect(editor.visualEditor).toContainText('Replaced by paste. Still typing.');
+
+    await editor.setMode('source');
+    const pastedXml = await readWholeSourceXml(editor);
+    expect(pastedXml).not.toContain('<section id="outer">');
+    expect(pastedXml).toContain('<section id="second">');
+    expect(pastedXml).toContain('<p>Replaced by paste. Still typing.</p>');
+    expect(adminPage.getByTestId('xml-error-banner')).toHaveCount(0);
+  });
+
+  test('clicking the divider between two <p> siblings puts a GapCursor on the line, not inside a tag', async ({
+    adminPage,
+    e2eServer,
+  }) => {
+    test.setTimeout(300_000);
+    const manual = await createParagraphGapManual(e2eServer, 'phase25-p-divider-gap');
+    const editor = new EditorPage(adminPage);
+
+    await editor.open(manual.id, { branch: manual.currentBranch, topic: PARAGRAPH_GAP_TOPIC });
+    await editor.checkout();
+
+    // `<p>` is non-isolating (Enter splits / Backspace joins it) but carries `createGapCursor`, so
+    // the `<p>First</p>` ↔ `<p>Second</p>` boundary must accept a real `GapCursor`. Widget order in
+    // `<conbody>`: 0 = before the first `<p>`, 1 = between the two `<p>`s, 2 = `<p>` ↔ `<section>`.
+    const gapBetweenParagraphs = adminPage
+      .locator('.dita-block-inserter[data-container-tag="conbody"]')
+      .nth(1);
+    await expect(gapBetweenParagraphs).toBeVisible();
+    await gapBetweenParagraphs.click({ position: { x: 24, y: 8 } });
+
+    // The old bug: `Selection.near()` jumped *inside* the next `<p>` (or the first one).
+    await expectGapCursorVisible(editor);
+    await expect(adminPage.locator('.dita-gap-cursor-adjacent').first()).toBeVisible();
+
+    await dispatchClipboardPaste(editor, { text: 'Between the two paragraphs.' });
+    await expect(adminPage.getByTestId('smart-paste-toast')).toBeVisible();
+
+    await editor.setMode('source');
+    const pastedXml = await readWholeSourceXml(editor);
+    const first = pastedXml.indexOf('<p>First paragraph.</p>');
+    const inserted = pastedXml.indexOf('<p>Between the two paragraphs.</p>');
+    const second = pastedXml.indexOf('<p>Second paragraph.</p>');
+    expect(first).toBeGreaterThan(-1);
+    expect(inserted).toBeGreaterThan(first);
+    expect(second).toBeGreaterThan(inserted);
+    // The paste must never merge into either paragraph.
+    expect(pastedXml).not.toContain('<p>First paragraph.Between the two paragraphs.');
+    expect(pastedXml).not.toContain('Between the two paragraphs.</p><p>Second paragraph.');
+    expect(pastedXml).not.toMatch(/<conbody>\s*Between the two paragraphs/);
+    expect(adminPage.getByTestId('xml-error-banner')).toHaveCount(0);
+  });
+
+  test('clicking the divider between a <p> and a <section> puts a GapCursor outside both tags', async ({
+    adminPage,
+    e2eServer,
+  }) => {
+    test.setTimeout(300_000);
+    const manual = await createParagraphGapManual(e2eServer, 'phase25-p-section-divider-gap');
+    const editor = new EditorPage(adminPage);
+
+    await editor.open(manual.id, { branch: manual.currentBranch, topic: PARAGRAPH_GAP_TOPIC });
+    await editor.checkout();
+
+    const gapBeforeSection = adminPage
+      .locator('.dita-block-inserter[data-container-tag="conbody"]')
+      .nth(2);
+    await expect(gapBeforeSection).toBeVisible();
+    await gapBeforeSection.click({ position: { x: 24, y: 8 } });
+
+    await expectGapCursorVisible(editor);
+
+    await dispatchClipboardPaste(editor, { text: 'Between paragraph and section.' });
+    await expect(adminPage.getByTestId('smart-paste-toast')).toBeVisible();
+
+    await editor.setMode('source');
+    const pastedXml = await readWholeSourceXml(editor);
+    const inserted = pastedXml.indexOf('<p>Between paragraph and section.</p>');
+    expect(inserted).toBeGreaterThan(pastedXml.indexOf('<p>Second paragraph.</p>'));
+    expect(inserted).toBeLessThan(pastedXml.indexOf('<section id="tail">'));
+    expect(pastedXml).not.toContain('<section id="tail"><title>Tail</title><p>Between paragraph');
+    expect(adminPage.getByTestId('xml-error-banner')).toHaveCount(0);
+  });
+
+  test('hovering a gap reveals the paste button beside "+" and the gapcursor never animates', async ({
+    adminPage,
+    e2eServer,
+  }) => {
+    test.setTimeout(300_000);
+    const manual = await createParagraphGapManual(e2eServer, 'phase25-gap-paste-affordance');
+    const editor = new EditorPage(adminPage);
+
+    await editor.open(manual.id, { branch: manual.currentBranch, topic: PARAGRAPH_GAP_TOPIC });
+    await editor.checkout();
+
+    // Park the pointer away from the divider so the resting (unhovered) state is truthful.
+    await adminPage.mouse.move(2, 2);
+    const gap = conbodyGaps(adminPage).nth(2);
+    await expect(gap).toBeVisible();
+    const bar = gap.locator('.dita-bi-bar').first();
+    await expect.poll(() => bar.evaluate((el) => getComputedStyle(el).opacity)).toBe('0');
+
+    await gap.hover();
+    const paste = gap.getByTestId('gap-paste-btn');
+    await expect(paste).toBeVisible();
+    await expect.poll(() => bar.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+
+    // DOM order inside the bar: `[+] [粘贴] [+ <p>] …` — paste sits immediately right of `+`.
+    const order = await bar.evaluate((el) =>
+      Array.from(el.children).map((child) =>
+        (child as HTMLElement).dataset.testid ?? (child as HTMLElement).className,
+      ),
+    );
+    expect(order.indexOf('gap-paste-btn')).toBe(order.indexOf('dita-bi-plus') + 1);
+    expect(await paste.evaluate((el) => el.getAttribute('data-container-tag'))).toBe('conbody');
+
+    // Activating the gap keeps a structurally valid `GapCursor`, but paints nothing animated:
+    // the old full-width blinking bar is gone (no animation, no `::after` rule).
+    await gap.click({ position: { x: 24, y: 8 } });
+    await expectGapCursorVisible(editor);
+    const paint = await gapCursor(editor).evaluate((el) => {
+      const self = getComputedStyle(el);
+      const after = getComputedStyle(el, '::after');
+      return {
+        animationName: self.animationName,
+        afterContent: after.content,
+        afterHeight: after.height,
+      };
+    });
+    expect(paint.animationName).toBe('none');
+    // `::after` is either absent (`none`/`normal`) or a zero-height marker — never a drawn bar.
+    expect(['none', 'normal'].includes(paint.afterContent) || paint.afterHeight === '0px').toBe(true);
+  });
+
+  test('the gap paste button inserts HTML, Markdown and plain text outside the neighbouring tags', async ({
+    adminPage,
+    e2eServer,
+  }) => {
+    test.setTimeout(300_000);
+    const manual = await createParagraphGapManual(e2eServer, 'phase25-gap-paste-payloads');
+    const editor = new EditorPage(adminPage);
+
+    await editor.open(manual.id, { branch: manual.currentBranch, topic: PARAGRAPH_GAP_TOPIC });
+    await editor.checkout();
+
+    // 1) Rich HTML clipboard item, pasted at the `<p>Second paragraph.</p>` ↔ `<section>` gap.
+    await mockGapClipboard(adminPage, {
+      mode: 'read',
+      html: '<p>Clipboard HTML paragraph.</p>',
+      plainText: 'Clipboard HTML paragraph.',
+    });
+    const betweenTags = conbodyGaps(adminPage).nth(2);
+    await betweenTags.hover();
+    await betweenTags.getByTestId('gap-paste-btn').click();
+    await expect(adminPage.getByTestId('smart-paste-toast')).toBeVisible();
+    await expect(adminPage.getByTestId('gap-paste-hint')).toHaveCount(0);
+    await expect(editor.visualEditor).toContainText('Clipboard HTML paragraph.');
+
+    // 2) Markdown-only plain text (a `text/plain` ClipboardItem), pasted at the end of `<conbody>`.
+    await mockGapClipboard(adminPage, {
+      mode: 'read',
+      plainText: '- Clipboard alpha\n- Clipboard beta',
+    });
+    const endGap = conbodyGaps(adminPage).last();
+    await endGap.hover();
+    await endGap.getByTestId('gap-paste-btn').click();
+    await expect(adminPage.getByTestId('smart-paste-toast')).toBeVisible();
+    await expect(editor.visualEditor).toContainText('Clipboard alpha');
+
+    // 3) `readText()`-only fallback (no `ClipboardItem` API), pasted at the new end of `<conbody>`.
+    await mockGapClipboard(adminPage, {
+      mode: 'readText',
+      plainText: 'Plain clipboard sentence.',
+    });
+    const endGapAfterList = conbodyGaps(adminPage).last();
+    await endGapAfterList.hover();
+    await endGapAfterList.getByTestId('gap-paste-btn').click();
+    await expect(adminPage.getByTestId('smart-paste-toast')).toBeVisible();
+    await expect(editor.visualEditor).toContainText('Plain clipboard sentence.');
+
+    await editor.setMode('source');
+    const pastedXml = await readWholeSourceXml(editor);
+    const htmlParagraph = pastedXml.indexOf('<p>Clipboard HTML paragraph.</p>');
+    const tailSection = pastedXml.indexOf('<section id="tail">');
+    const listItem = pastedXml.indexOf('Clipboard alpha');
+    const plainParagraph = pastedXml.indexOf('<p>Plain clipboard sentence.</p>');
+
+    // All three landed *between* tags, never merged into a neighbour or left as loose text.
+    expect(htmlParagraph).toBeGreaterThan(pastedXml.indexOf('<p>Second paragraph.</p>'));
+    expect(htmlParagraph).toBeLessThan(tailSection);
+    expect(listItem).toBeGreaterThan(pastedXml.indexOf('</section>'));
+    expect(pastedXml.slice(0, listItem)).toContain('<ul>');
+    expect(pastedXml.slice(0, listItem)).toContain('<li>');
+    expect(pastedXml).toContain('Clipboard alpha</li>');
+    expect(pastedXml).toContain('Clipboard beta</li>');
+    expect(plainParagraph).toBeGreaterThan(listItem);
+    expect(pastedXml).not.toMatch(/<section id="tail"><title>Tail<\/title><p>Clipboard HTML/);
+    expect(pastedXml).not.toMatch(/<conbody>\s*Clipboard HTML/);
+    expect(pastedXml).not.toContain('Second paragraph.Clipboard HTML');
+    expect(adminPage.getByTestId('xml-error-banner')).toHaveCount(0);
+  });
+
+  test('a blocked clipboard read falls back to a silent GapCursor plus the ⌘V / Ctrl+V hint', async ({
+    adminPage,
+    e2eServer,
+  }) => {
+    test.setTimeout(300_000);
+    const manual = await createOutsideManual(e2eServer, 'phase25-gap-paste-denied');
+    const editor = new EditorPage(adminPage);
+
+    await editor.open(manual.id, { branch: manual.currentBranch, topic: OUTSIDE_TOPIC });
+    await editor.checkout();
+
+    await mockGapClipboard(adminPage, { mode: 'denied' });
+    const lastGap = conbodyGaps(adminPage).last();
+    await lastGap.hover();
+    await lastGap.getByTestId('gap-paste-btn').click();
+
+    // The browser refused the read: the caret is placed silently on the gap and a compact,
+    // non-blocking hint asks for the keyboard shortcut instead of failing the click.
+    const hint = adminPage.getByTestId('gap-paste-hint');
+    await expect(hint).toBeVisible();
+    await expect(hint).toHaveAttribute('data-status', 'denied');
+    await expect(hint).toContainText('Ctrl+V');
+    await expectGapCursorVisible(editor);
+    await expect(adminPage.getByTestId('smart-paste-toast')).toHaveCount(0);
+
+    // Dismissing the hint is a plain UI action, never a document change.
+    await adminPage.getByTestId('gap-paste-hint-dismiss').click();
+    await expect(hint).toHaveCount(0);
+
+    // The silent gap focus is a real paste target: the keyboard paste lands at the same gap.
+    await dispatchClipboardPaste(editor, { text: 'Keyboard paste after the fallback.' });
+    await expect(adminPage.getByTestId('smart-paste-toast')).toBeVisible();
+    await expect(editor.visualEditor).toContainText('Keyboard paste after the fallback.');
+
+    await editor.setMode('source');
+    const pastedXml = await readWholeSourceXml(editor);
+    const trailing = pastedXml.indexOf('<p>After the sections.</p>');
+    const inserted = pastedXml.indexOf('<p>Keyboard paste after the fallback.</p>');
+    expect(trailing).toBeGreaterThan(-1);
+    expect(inserted).toBeGreaterThan(trailing);
+    expect(pastedXml).not.toContain('After the sections.Keyboard paste');
+    expect(adminPage.getByTestId('xml-error-banner')).toHaveCount(0);
+  });
+});

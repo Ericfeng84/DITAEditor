@@ -54,7 +54,7 @@ export function createOxygenTagDom(
     isContainerStrip: boolean;
     isSelected: boolean;
     isUnknown: boolean;
-    onSelect: (pos: number) => void;
+    onSelect: (pos: number, direction: 'open' | 'close') => void;
   },
   locale: UiLocale,
 ): HTMLElement {
@@ -72,7 +72,12 @@ export function createOxygenTagDom(
   wrapper.dataset.oxDir = direction;
   wrapper.dataset.oxTag = tagName;
   wrapper.dataset.oxSelected = String(options.isSelected);
-  wrapper.title = translate(locale, 'decor.selectElementTitle', { tag: tagName });
+  // The two pills now mean different things: the opening tag selects the element, the closing tag
+  // places the caret *outside after* it. The tooltip has to say so or the behaviour looks random.
+  wrapper.title =
+    direction === 'open'
+      ? translate(locale, 'decor.selectTagOpenTitle', { tag: tagName })
+      : translate(locale, 'decor.selectTagCloseTitle', { tag: tagName });
 
   const body = document.createElement('span');
   body.className = 'dita-ox-body';
@@ -103,7 +108,7 @@ export function createOxygenTagDom(
   wrapper.addEventListener('mousedown', (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
-    options.onSelect(nodePos);
+    options.onSelect(nodePos, direction);
   });
 
   return wrapper;

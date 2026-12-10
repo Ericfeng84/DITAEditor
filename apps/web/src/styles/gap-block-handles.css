@@ -14,6 +14,28 @@
   z-index: 4;
 }
 
+/*
+ * Phase 25 Stage 2 — the divider row is a real focus target: clicking its line places a
+ * `GapCursor` between the blocks (outside their tags), so a paste or typed character lands in a
+ * legal container position instead of a bare `xml_text_block`.
+ */
+.dita-block-inserter {
+  cursor: text;
+}
+
+.dita-block-inserter .dita-bi-bar,
+.dita-block-inserter .dita-bi-plus,
+.dita-block-inserter .dita-bi-paste,
+.dita-block-inserter .dita-bi-chip {
+  cursor: default;
+}
+
+/*
+ * Active gap (a `GapCursor` currently sits outside the neighbouring tags).
+ *
+ * Silent by design: only the hovered / focused divider paints its guide line, so an active gap never
+ * leaves a bright static bar (or a blinking one) across the page.
+ */
 .dita-bi-line {
   position: absolute;
   left: 0;
@@ -96,6 +118,48 @@
 
 .dita-bi-plus:hover,
 .dita-bi-plus:focus-visible {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+  outline: 2px solid #60a5fa;
+  outline-offset: 1px;
+}
+
+/*
+ * "Paste here" button: sits immediately right of the `+` and stays inside the compact pill bar, so a
+ * hovered divider reads `[+] [粘贴] [+ <p>] …`. It is the explicit entry point for Smart Paste at a
+ * between-block gap — the same job `Cmd/Ctrl+V` does after clicking the divider line.
+ */
+.dita-bi-paste {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 7px 0 5px;
+  border-radius: 9999px;
+  border: 1px solid #bfdbfe;
+  background: #ffffff;
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.dita-bi-paste-icon {
+  width: 11px;
+  height: 11px;
+  flex: 0 0 auto;
+}
+
+.dita-bi-paste-label {
+  display: inline-block;
+}
+
+.dita-bi-paste:hover,
+.dita-bi-paste:focus-visible {
   background: #2563eb;
   border-color: #2563eb;
   color: #ffffff;

@@ -33,6 +33,8 @@ const noopCallbacks: DitaDecorationsCallbacks = {
 
 interface FakeDomEvent {
   type: string;
+  defaultPrevented: boolean;
+  propagationStopped: boolean;
   preventDefault(): void;
   stopPropagation(): void;
 }
@@ -68,9 +70,21 @@ class FakeDomElement {
     this.listeners.set(type, bucket);
   }
 
-  dispatch(type: string): void {
-    const ev: FakeDomEvent = { type, preventDefault: () => {}, stopPropagation: () => {} };
+  /** Dispatches `type` and returns the event double so tests can assert default/stop state. */
+  dispatch(type: string): FakeDomEvent {
+    const ev: FakeDomEvent = {
+      type,
+      defaultPrevented: false,
+      propagationStopped: false,
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+      stopPropagation() {
+        this.propagationStopped = true;
+      },
+    };
     for (const listener of [...(this.listeners.get(type) ?? [])]) listener(ev);
+    return ev;
   }
 
   findAll(predicate: (el: FakeDomElement) => boolean): FakeDomElement[] {
@@ -524,6 +538,180 @@ describe('Gap inserter position freshness (no stale gapPos / getPos closures)', 
       const detachedDom = widget.toDOM({}, () => undefined) as unknown as FakeDomElement;
       detachedDom.findAll((el) => el.className === 'dita-bi-plus')[0]!.dispatch('click');
       expect(openedAt[openedAt.length - 1]).toBe(cmdEnd);
+    });
+  });
+
+  it('focuses the gap from the divider row (mousedown) instead of letting the click move the caret', () => {
+    const taskSample = DITA_SAMPLE_DOCUMENTS.find((d) => d.id === 'sample-task')!;
+    const { pmDoc } = xmlToPmDoc(taskSample.xml);
+
+    const cmdNode = findNodes(pmDoc, 'dita_cmd')[0]!;
+    const cmdEnd = cmdNode.pos + cmdNode.node.nodeSize;
+
+    const focusedAt: number[] = [];
+    const callbacks: DitaDecorationsCallbacks = {
+      onSelectTagNode: () => {},
+      onQuickInsertBlock: () => {},
+      onOpenGapInsertMenu: () => {},
+      onFocusGap: (pos) => focusedAt.push(pos),
+    };
+
+    const cmdDeco = collectDitaDecorations(pmDoc, 'none', null, callbacks)
+      .find()
+      .find((d) => {
+        const key = String(d.spec.key ?? '');
+        return key.startsWith('gap-after-') && key.includes(`-${cmdEnd}-step-`);
+      });
+    expect(cmdDeco).toBeDefined();
+
+    withFakeDocument(() => {
+      const widget = (cmdDeco as unknown as { type: WidgetDecorationType }).type;
+      let livePos: number | undefined = cmdEnd;
+      const dom = widget.toDOM({}, () => livePos) as unknown as FakeDomElement;
+
+      // The row itself carries the handler: a real pointer press places the `GapCursor` *before*
+      // ProseMirror can resolve the coordinates into the nearest text position.
+      const press = dom.dispatch('mousedown');
+      expect(focusedAt).toEqual([cmdEnd]);
+      expect(press.defaultPrevented).toBe(true);
+      expect(press.propagationStopped).toBe(true);
+
+      // `prosemirror-view` only listens for `click`: swallow the divider click too, otherwise its
+      // coordinate handler overrides the freshly placed `GapCursor` with a text selection.
+      const click = dom.dispatch('click');
+      expect(click.defaultPrevented).toBe(true);
+      expect(click.propagationStopped).toBe(true);
+      expect(focusedAt).toEqual([cmdEnd]);
+
+      // The live `getPos()` resolver is re-read on every press, so a grown document still lands
+      // at the same logical gap.
+      livePos = cmdEnd + 7;
+      dom.dispatch('mousedown');
+      expect(focusedAt).toEqual([cmdEnd, cmdEnd + 7]);
+
+      // The `+` button owns its own press (it opens the insert menu) and never focuses the gap.
+      dom.findAll((el) => el.className === 'dita-bi-plus')[0]!.dispatch('mousedown');
+      expect(focusedAt).toEqual([cmdEnd, cmdEnd + 7]);
+    });
+  });
+
+  it('focuses the divider between two adjacent <p> siblings and swallows its click', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c"><title>T</title><conbody><p>One</p><p>Two</p><section><title>S</title><p>In</p></section></conbody></concept>`;
+    const { pmDoc } = xmlToPmDoc(xml);
+    const conbody = findNodes(pmDoc, 'dita_conbody')[0]!;
+    const pPositions = findNodes(pmDoc, 'dita_p');
+    // `<p>One</p>` is the first conbody child; the gap before `<p>Two</p>` sits right after it.
+    const betweenPs = pPositions[0]!.pos + pPositions[0]!.node.nodeSize;
+    expect(findNodes(pmDoc, 'dita_conbody')[0]!.node.child(0).type.name).toBe('dita_p');
+    expect(betweenPs).toBeGreaterThan(conbody.pos + 1);
+
+    const focusedAt: number[] = [];
+    const callbacks: DitaDecorationsCallbacks = {
+      onSelectTagNode: () => {},
+      onQuickInsertBlock: () => {},
+      onOpenGapInsertMenu: () => {},
+      onFocusGap: (pos) => focusedAt.push(pos),
+    };
+
+    const pGap = collectDitaDecorations(pmDoc, 'none', null, callbacks)
+      .find()
+      .find((d) => {
+        const key = String(d.spec.key ?? '');
+        return key.startsWith('gap-after-') && key.includes(`-${betweenPs}-conbody-`);
+      });
+    expect(pGap).toBeDefined();
+
+    withFakeDocument(() => {
+      const widget = (pGap as unknown as { type: WidgetDecorationType }).type;
+      const dom = widget.toDOM({}, () => betweenPs) as unknown as FakeDomElement;
+
+      const press = dom.dispatch('mousedown');
+      expect(focusedAt).toEqual([betweenPs]);
+      expect(press.defaultPrevented).toBe(true);
+      expect(press.propagationStopped).toBe(true);
+
+      const click = dom.dispatch('click');
+      expect(click.defaultPrevented).toBe(true);
+      expect(click.propagationStopped).toBe(true);
+      // The click must not re-focus another gap or fall through to ProseMirror's handler.
+      expect(focusedAt).toEqual([betweenPs]);
+    });
+  });
+
+  it('renders the explicit gap "Paste" button right after "+" and only calls onPasteAtGap', () => {
+    const taskSample = DITA_SAMPLE_DOCUMENTS.find((d) => d.id === 'sample-task')!;
+    const { pmDoc } = xmlToPmDoc(taskSample.xml);
+    const cmdNode = findNodes(pmDoc, 'dita_cmd')[0]!;
+    const cmdEnd = cmdNode.pos + cmdNode.node.nodeSize;
+
+    const pastedAt: number[] = [];
+    const focusedAt: number[] = [];
+    const openedAt: number[] = [];
+    const quickInsertedAt: Array<[string, number]> = [];
+    const callbacks: DitaDecorationsCallbacks = {
+      onSelectTagNode: () => {},
+      onQuickInsertBlock: (tag, pos) => quickInsertedAt.push([tag, pos]),
+      onOpenGapInsertMenu: (context) => openedAt.push(context.insertPos),
+      onFocusGap: (pos) => focusedAt.push(pos),
+      onPasteAtGap: (pos) => pastedAt.push(pos),
+    };
+
+    const cmdDeco = collectDitaDecorations(pmDoc, 'none', null, callbacks)
+      .find()
+      .find((d) => {
+        const key = String(d.spec.key ?? '');
+        return key.startsWith('gap-after-') && key.includes(`-${cmdEnd}-step-`);
+      });
+    expect(cmdDeco).toBeDefined();
+
+    withFakeDocument(() => {
+      const widget = (cmdDeco as unknown as { type: WidgetDecorationType }).type;
+      let livePos: number | undefined = cmdEnd;
+      const dom = widget.toDOM({}, () => livePos) as unknown as FakeDomElement;
+
+      const bar = dom.findAll((el) => el.className === 'dita-bi-bar')[0]!;
+      const childClasses = bar.children.map((child) => child.className);
+      const plusIndex = childClasses.indexOf('dita-bi-plus');
+      const pasteIndex = childClasses.indexOf('dita-bi-paste');
+      expect(plusIndex).toBeGreaterThanOrEqual(0);
+      // The paste button sits *immediately* right of `+`, before the quick-insert chips.
+      expect(pasteIndex).toBe(plusIndex + 1);
+
+      const paste = dom.findAll((el) => el.dataset.testid === 'gap-paste-btn')[0]!;
+      expect(paste).toBeDefined();
+      expect(paste.className).toBe('dita-bi-paste');
+      expect(paste.type).toBe('button');
+      expect(paste.dataset.containerTag).toBeTruthy();
+      expect(paste.title).toContain(`<${paste.dataset.containerTag}>`);
+      const label = paste.findAll((el) => el.className === 'dita-bi-paste-label')[0]!;
+      expect(['粘贴', 'Paste']).toContain(label.textContent);
+
+      // Pressing must not focus the gap (that would move the caret before the async clipboard
+      // read even starts) and must not open the insert menu.
+      const press = paste.dispatch('mousedown');
+      expect(press.defaultPrevented).toBe(true);
+      expect(press.propagationStopped).toBe(true);
+      expect(focusedAt).toEqual([]);
+      expect(openedAt).toEqual([]);
+
+      // The live `getPos()` resolver is re-read, exactly like `+` and the quick-insert chips.
+      livePos = cmdEnd + 13;
+      const click = paste.dispatch('click');
+      expect(click.defaultPrevented).toBe(true);
+      expect(click.propagationStopped).toBe(true);
+      expect(pastedAt).toEqual([cmdEnd + 13]);
+      expect(focusedAt).toEqual([]);
+      expect(openedAt).toEqual([]);
+      expect(quickInsertedAt).toEqual([]);
+
+      // A detached widget falls back to the gap offset captured when the DOM was built.
+      const detachedDom = widget.toDOM({}, () => undefined) as unknown as FakeDomElement;
+      detachedDom
+        .findAll((el) => el.dataset.testid === 'gap-paste-btn')[0]!
+        .dispatch('click');
+      expect(pastedAt).toEqual([cmdEnd + 13, cmdEnd]);
     });
   });
 });

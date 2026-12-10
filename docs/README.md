@@ -82,6 +82,7 @@
 | [plans/phase24-comments-track-changes-review.md](./plans/phase24-comments-track-changes-review.md) | ✅ 已实现 | Phase 24：批注（Comments）、修订追踪（Track Changes · Oxygen XML PI 双向互通）与 SME 免锁审阅闭环（含 Check-in 告警一键接受、Publish 洁净/审阅高亮双格式发布与 AI 按批注改写） |
 | [plans/phase25-assistant-ui-refactor.md](./plans/phase25-assistant-ui-refactor.md) | ✅ 已实现 | AI UI 专项重构（历史文件名沿用 `phase25-*`）：基于 `@assistant-ui/react` 重构 AI 助手 UI（Tier 1 + Tier 2：流式 Markdown 与 DITA 标签防吞、粘性滚动、Enter 发送、按 Topic 独立会话、编辑器配色对齐） |
 | [plans/phase25-authoring-and-dita-ia.md](./plans/phase25-authoring-and-dita-ia.md) | ✅ 已实现 | Phase 25：高频写作体验与完整 DITA 1.3 信息架构补齐（`troubleshooting`/`glossentry` 建模与术语悬停释义、Smart Paste 智能粘贴、Bookmap 一等公民、`.ditaval` 双模与 `<reltable>` 矩阵可视化编辑器） |
+| [plans/smart-paste-outside-tags-and-selection.md](./plans/smart-paste-outside-tags-and-selection.md) | ✅ 已实现 | Phase 25 Stage 2 专项增强：智能粘贴支持块级/内联标签外插入、GapCursor 可视化定位、标签节点 `NodeSelection` 选中与粘贴后选区/焦点闭环 |
 | [plans/translation-auto-incremental.md](./plans/translation-auto-incremental.md) | ✅ 已实现 | 翻译中心自动触发 AI 增量翻译：全链路自动入队（签入/基线变更/建对/扫描/打开兜底）、`doNotTranslatePaths` 同构匹配、Blob 级防死循环与按语言对开关 |
 | [plans/map-load-performance-optimization.md](./plans/map-load-performance-optimization.md) | ✅ 已实现（P0–P4） | v1.13.x 性能专项：启动编排、会话快路径、Map 闭包批量加载、解析缓存、冷索引/语义上下文 |
 | [plans/release-version-and-desktop-update.md](./plans/release-version-and-desktop-update.md) | ✅ 已实现 | Release 版本号展示、发版自动同步（CI + 脚本）与桌面端更新下载提醒 |

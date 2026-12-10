@@ -2,7 +2,8 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { EditorState, NodeSelection, TextSelection } from 'prosemirror-state';
+import { EditorState, NodeSelection, Selection, TextSelection, type Command } from 'prosemirror-state';
+import { GapCursor } from 'prosemirror-gapcursor';
 import { EditorView } from 'prosemirror-view';
 import { history, undo } from 'prosemirror-history';
 import { Slice, type Node as PMNode } from 'prosemirror-model';
@@ -11,10 +12,22 @@ import {
   createSmartPastePlugin,
   dataUriToFile,
   extractSmartPasteContext,
+  pasteFromClipboardAtPos,
+  readSystemClipboardPayload,
   type SmartPasteAppliedInfo,
   type SmartPastePluginOptions,
 } from '../src/editor/visual/smart-paste-plugin.js';
 import { SmartPasteToast } from '../src/editor/visual/SmartPasteToast.js';
+import { selectNodeAtPos, selectTagPillNode } from '../src/editor/visual/commands/node-edit-commands.js';
+import {
+  escapeInlineNode,
+  escapeInlineNodeBackward,
+  escapeInlineNodeForward,
+} from '../src/editor/visual/commands/inline-boundary-commands.js';
+import {
+  gapFocusSelectionAt,
+  isValidGapCursor,
+} from '../src/editor/visual/gap-cursor-utils.js';
 
 /**
  * Phase 25 Stage 2 — Smart Paste web wiring.
@@ -108,7 +121,7 @@ interface Harness {
 
 function createHarness(
   xml: string,
-  selection: (doc: PMNode) => NodeSelection | TextSelection,
+  selection: (doc: PMNode) => Selection,
   overrides: Partial<SmartPastePluginOptions> = {},
 ): Harness {
   const doc = xmlToPmDoc(xml).pmDoc;
@@ -775,14 +788,19 @@ describe('smart-paste-plugin — Track Changes coordination', () => {
     harness = null;
   });
 
-  it('leaves plain-text paste to the review plugin (mounted before this one)', () => {
+  it('intercepts plain text pasted outside the tags and announces the bypass', async () => {
     harness = createHarness(
       TOPIC_XML,
       (doc) => NodeSelection.create(doc, lastChildPos(doc, 'body')),
       { isTrackChangesActive: () => true },
     );
-    expect(paste(harness, { plainText: 'a plain sentence' })).toBe(false);
-    expect(harness.bypasses).toBe(0);
+    // A whole `<body>` is selected, so `$from.parent` has no inline content: the prose has to
+    // become a real `<p>` (Phase 25) and Track Changes cannot wrap a block insert, hence the
+    // announced bypass instead of being left to the review plugin.
+    expect(paste(harness, { plainText: 'a plain sentence' })).toBe(true);
+    expect(harness.bypasses).toBe(1);
+    await flush();
+    expect(currentXml(harness)).toContain('<p>a plain sentence</p>');
   });
 
   it('runs structural paste and announces the bypass', async () => {
@@ -930,5 +948,760 @@ describe('SmartPasteToast', () => {
       vi.advanceTimersByTime(1000);
     });
     expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Phase 25 helpers — container gaps and tag pills                            */
+/* -------------------------------------------------------------------------- */
+
+const OUTSIDE_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="t1"><title>T</title><body><section id="s1"><title>S</title><p>One</p></section><codeblock>code</codeblock><p>Tail</p></body></topic>`;
+
+const LIST_GAP_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="t1"><title>T</title><body><ul><li>one</li><li>two</li></ul></body></topic>`;
+
+const TASK_GAP_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t1"><title>T</title><taskbody><p>ctx</p><steps><step><cmd>c</cmd></step></steps></taskbody></task>`;
+
+const INLINE_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="t1"><title>T</title><body><p>a<b>bold</b>z</p></body></topic>`;
+
+/** Absolute positions of a container's children plus the position just after the last one. */
+function containerGaps(doc: PMNode, tag: string): { container: number; children: number[]; end: number } {
+  let found: { container: number; children: number[]; end: number } | null = null;
+  doc.descendants((node, pos) => {
+    if (found) return false;
+    if (getPmNodeTagName(node) === tag) {
+      const children: number[] = [];
+      let offset = pos + 1;
+      node.forEach((child) => {
+        children.push(offset);
+        offset += child.nodeSize;
+      });
+      found = { container: pos, children, end: offset };
+      return false;
+    }
+    return true;
+  });
+  if (!found) throw new Error(`node not found: <${tag}>`);
+  return found;
+}
+
+/** Position of the descendant whose DITA tag is `tag` (first match, depth first). */
+function posOfTag(doc: PMNode, tag: string): number {
+  let found: number | null = null;
+  doc.descendants((node, pos) => {
+    if (found !== null) return false;
+    if (getPmNodeTagName(node) === tag) {
+      found = pos;
+      return false;
+    }
+    return true;
+  });
+  if (found === null) throw new Error(`node not found: <${tag}>`);
+  return found;
+}
+
+/** Run a ProseMirror command and return the resulting state (or `null` when it declined). */
+function runCommand(command: Command, state: EditorState): EditorState | null {
+  const applied: { state?: EditorState } = {};
+  const ok = command(state, (tr) => {
+    applied.state = state.apply(tr);
+  });
+  return ok ? (applied.state ?? state) : null;
+}
+
+describe('smart-paste-plugin — Phase 25 outside-the-tags paste', () => {
+  let harness: Harness | null = null;
+  afterEach(() => {
+    harness?.destroy();
+    harness = null;
+  });
+
+  function gapHarness(xml: string, tag: string, index: number): Harness {
+    const gaps = containerGaps(xmlToPmDoc(xml).pmDoc, tag);
+    const pos = index >= gaps.children.length ? gaps.end : gaps.children[index]!;
+    return createHarness(xml, (doc) => new GapCursor(doc.resolve(pos)));
+  }
+
+  it('reports a container gap with the sibling tags on both sides', () => {
+    const doc = xmlToPmDoc(OUTSIDE_XML).pmDoc;
+    const gap = containerGaps(doc, 'body').children[1]!;
+    const context = extractSmartPasteContext(EditorState.create({ doc, selection: new GapCursor(doc.resolve(gap)) }));
+    expect(context.inContainerGap).toBe(true);
+    expect(context.siblingTagsBefore).toEqual(['section']);
+    expect(context.siblingTagsAfter).toEqual(['codeblock', 'p']);
+  });
+
+  it('reports a node selection with the clicked tag excluded from both siblings', () => {
+    const doc = xmlToPmDoc(OUTSIDE_XML).pmDoc;
+    const sectionPos = containerGaps(doc, 'body').children[0]!;
+    const context = extractSmartPasteContext(
+      EditorState.create({ doc, selection: NodeSelection.create(doc, sectionPos) }),
+    );
+    expect(context.inContainerGap).toBe(false);
+    expect(context.siblingTagsBefore).toEqual([]);
+    expect(context.siblingTagsAfter).toEqual(['codeblock', 'p']);
+  });
+
+  it('inserts a paragraph between <section> and <codeblock> instead of inside a tag', async () => {
+    harness = gapHarness(OUTSIDE_XML, 'body', 1);
+    expect(paste(harness, { plainText: 'New para' })).toBe(true);
+    await flush();
+
+    const xml = currentXml(harness);
+    const sectionEnd = xml.indexOf('</section>');
+    const inserted = xml.indexOf('<p>New para</p>');
+    const codeblock = xml.indexOf('<codeblock>');
+    expect(sectionEnd).toBeGreaterThan(-1);
+    expect(inserted).toBeGreaterThan(sectionEnd);
+    expect(codeblock).toBeGreaterThan(inserted);
+    // No bare `xml_text_block`: the prose became a real paragraph.
+    expect(xml).not.toMatch(/<body>\s*New para/);
+  });
+
+  it('turns prose pasted into a <ul> gap into a sibling list item', async () => {
+    harness = gapHarness(LIST_GAP_XML, 'ul', 1);
+    expect(paste(harness, { plainText: 'middle' })).toBe(true);
+    await flush();
+
+    const xml = currentXml(harness);
+    expect(xml).toContain('<li>middle</li>');
+    expect(xml.indexOf('<li>middle</li>')).toBeLessThan(xml.indexOf('<li>two</li>'));
+  });
+
+  it('appends a paragraph inside <section> when the caret sits after its last child', async () => {
+    const gaps = containerGaps(xmlToPmDoc(OUTSIDE_XML).pmDoc, 'section');
+    harness = createHarness(OUTSIDE_XML, (doc) => new GapCursor(doc.resolve(gaps.end)));
+    expect(paste(harness, { plainText: 'appended' })).toBe(true);
+    await flush();
+
+    const xml = currentXml(harness);
+    expect(xml.indexOf('<p>One</p>')).toBeLessThan(xml.indexOf('<p>appended</p>'));
+    expect(xml.indexOf('<p>appended</p>')).toBeGreaterThan(xml.indexOf('<p>One</p>'));
+    expect(xml).not.toMatch(/<codeblock>[^<]*appended/);
+  });
+
+  it('pastes HTML at a codeblock boundary as a block outside the code block', async () => {
+    harness = gapHarness(OUTSIDE_XML, 'body', 2);
+    expect(paste(harness, { html: '<p>from html</p>', plainText: 'from html' })).toBe(true);
+    await flush();
+
+    const xml = currentXml(harness);
+    expect(xml).toContain('<p>from html</p>');
+    expect(xml.indexOf('</codeblock>')).toBeLessThan(xml.indexOf('<p>from html</p>'));
+    expect(xml.indexOf('<p>from html</p>')).toBeLessThan(xml.indexOf('<p>Tail</p>'));
+  });
+
+  it('wraps a <taskbody> gap into a legal <context> instead of bare text', async () => {
+    harness = gapHarness(TASK_GAP_XML, 'taskbody', 1);
+    expect(paste(harness, { plainText: 'task gap text' })).toBe(true);
+    await flush();
+
+    const xml = currentXml(harness);
+    expect(xml).toContain('<context>');
+    expect(xml).toContain('<p>task gap text</p>');
+    expect(xml).not.toMatch(/<taskbody>\s*task gap text/);
+  });
+
+  it('drops a topic-root gap into the existing <body>', async () => {
+    const gaps = containerGaps(xmlToPmDoc(OUTSIDE_XML).pmDoc, 'topic');
+    harness = createHarness(OUTSIDE_XML, (doc) => new GapCursor(doc.resolve(gaps.children[1]!)));
+    expect(paste(harness, { plainText: 'root gap text' })).toBe(true);
+    await flush();
+
+    const xml = currentXml(harness);
+    expect(xml.indexOf('root gap text')).toBeGreaterThan(xml.indexOf('<body>'));
+    expect(xml).not.toMatch(/<title>T<\/title>\s*root gap text/);
+  });
+
+  it('pastes an image at a container gap as a selectable image block and focuses the view', async () => {
+    harness = createHarness(
+      OUTSIDE_XML,
+      (doc) => new GapCursor(doc.resolve(containerGaps(doc, 'body').children[2]!)),
+      {
+        getUploadImage: () => async () => ({ relativeHref: '../images/gap.png' }),
+      },
+    );
+    harness.uploads.push(dataUriToFile('data:image/png;base64,iVBORw0KGgo=', 'gap.png')!);
+    expect(paste(harness, { files: harness.uploads.slice(), html: '' })).toBe(true);
+    await flush();
+
+    const xml = currentXml(harness);
+    expect(xml.indexOf('</codeblock>')).toBeLessThan(xml.indexOf('gap.png'));
+    expect(xml.indexOf('gap.png')).toBeLessThan(xml.indexOf('<p>Tail</p>'));
+    // Images have no editable text: the paste selects the image (or its `<fig>` wrapper) instead of
+    // leaving the caret inside the `<alt>` caption.
+    const selection = harness.view.state.selection;
+    expect(selection).toBeInstanceOf(NodeSelection);
+    const selected = (selection as NodeSelection).node;
+    const typeNames: string[] = [selected.type.name];
+    selected.descendants((child) => {
+      typeNames.push(child.type.name);
+      return true;
+    });
+    expect(['dita_fig', 'dita_image_block']).toContain(selected.type.name);
+    expect(typeNames).toContain('dita_image_block');
+    expect(harness.view.dom.contains(document.activeElement)).toBe(true);
+  });
+
+  it('leaves the caret at the end of the pasted paragraph and focuses the editor', async () => {
+    harness = gapHarness(OUTSIDE_XML, 'body', 1);
+    expect(paste(harness, { plainText: 'Focused para' })).toBe(true);
+    await flush();
+
+    const { selection } = harness.view.state;
+    expect(selection).toBeInstanceOf(TextSelection);
+    expect(selection.empty).toBe(true);
+    expect(selection.$from.parent.type.name).toBe('dita_p');
+    expect(selection.$from.parent.textContent).toBe('Focused para');
+    expect(selection.$from.parentOffset).toBe('Focused para'.length);
+    expect(harness.view.dom.contains(document.activeElement)).toBe(true);
+  });
+
+  it('keeps the caret outside a pasted <image> instead of trapping it in <alt>', async () => {
+    harness = createHarness(
+      OUTSIDE_XML,
+      (doc) => new GapCursor(doc.resolve(containerGaps(doc, 'body').children[2]!)),
+      {
+        getUploadImage: () => async () => ({ relativeHref: '../images/after-code.png' }),
+      },
+    );
+    harness.uploads.push(dataUriToFile('data:image/png;base64,iVBORw0KGgo=', 'after-code.png')!);
+    expect(paste(harness, { files: harness.uploads.slice() })).toBe(true);
+    await flush();
+
+    const { selection } = harness.view.state;
+    const insideAlt = selection.$from.parent.type.name === 'dita_alt' || selection.$from.parent.type.name === 'dita_image_block';
+    expect(insideAlt).toBe(false);
+  });
+
+  it('replaces a NodeSelection-selected <section> and re-seats the caret', async () => {
+    const sectionPos = containerGaps(xmlToPmDoc(OUTSIDE_XML).pmDoc, 'body').children[0]!;
+    harness = createHarness(OUTSIDE_XML, (doc) => NodeSelection.create(doc, sectionPos));
+    expect(paste(harness, { plainText: 'replacement' })).toBe(true);
+    await flush();
+
+    const xml = currentXml(harness);
+    expect(xml).not.toContain('<section');
+    expect(xml).toContain('<p>replacement</p>');
+    const { selection } = harness.view.state;
+    expect(selection).toBeInstanceOf(TextSelection);
+    expect(selection.$from.parent.textContent).toBe('replacement');
+  });
+});
+
+/**
+ * Between-block divider click → real `GapCursor`.
+ *
+ * `<p>` and `<title>` are non-isolating (Enter splits / Backspace joins them), so without
+ * `createGapCursor` every gap that touches a paragraph was *invalid*: `handleFocusGapPos` fell back
+ * to `Selection.near()` and the caret jumped inside the next tag. These tests pin the schema fix and
+ * the paste behaviour it unblocks.
+ */
+const DIVIDER_GAP_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c"><title>T</title><conbody><p>One</p><p>Two</p><section id="s"><title>S</title><p>In</p></section><p>After</p></conbody></concept>`;
+
+describe('divider click — a real GapCursor outside <p> tags', () => {
+  let harness: Harness | null = null;
+  afterEach(() => {
+    harness?.destroy();
+    harness = null;
+  });
+
+  it('accepts a gap cursor at <p> ↔ <p>, <p> ↔ <section>, <section> ↔ <p> and after a trailing <p>', () => {
+    const doc = xmlToPmDoc(DIVIDER_GAP_XML).pmDoc;
+    const gaps = containerGaps(doc, 'conbody');
+    // conbody children: <p>One</p>, <p>Two</p>, <section>, <p>After</p>; `end` is after the last one.
+    expect(gaps.children).toHaveLength(4);
+    const pToP = gaps.children[1]!; // between <p>One</p> and <p>Two</p>
+    const pToSection = gaps.children[2]!; // between <p>Two</p> and <section>
+    const sectionToP = gaps.children[3]!; // between <section> and <p>After</p>
+    const trailingP = gaps.end; // after the trailing <p>
+
+    for (const pos of [pToP, pToSection, sectionToP, trailingP]) {
+      expect(isValidGapCursor(doc.resolve(pos))).toBe(true);
+      const selection = gapFocusSelectionAt(doc, pos);
+      expect(selection, `gap at ${pos}`).toBeInstanceOf(GapCursor);
+      expect(selection.from).toBe(pos);
+      // The caret sits *between* blocks, never inside the neighbouring <p> / <section>.
+      expect(selection.$from.parent.type.name).toBe('dita_conbody');
+    }
+  });
+
+  it('reports the divider between two <p> siblings as a container gap with <p> on both sides', () => {
+    const doc = xmlToPmDoc(DIVIDER_GAP_XML).pmDoc;
+    const pToP = containerGaps(doc, 'conbody').children[1]!;
+    const context = extractSmartPasteContext(
+      EditorState.create({ doc, selection: gapFocusSelectionAt(doc, pToP) }),
+    );
+    expect(context.inContainerGap).toBe(true);
+    expect(context.siblingTagsBefore).toEqual(['p']);
+    // The caret is between `<p>One</p>` and `<p>Two</p>`: the next sibling is a paragraph again.
+    expect(context.siblingTagsAfter?.[0]).toBe('p');
+    expect(context.siblingTagsAfter).toEqual(['p', 'section', 'p']);
+  });
+
+  async function gapHarnessAt(tag: string, index: number): Promise<Harness> {
+    const gaps = containerGaps(xmlToPmDoc(DIVIDER_GAP_XML).pmDoc, tag);
+    const pos = index >= gaps.children.length ? gaps.end : gaps.children[index]!;
+    return createHarness(DIVIDER_GAP_XML, (doc) => gapFocusSelectionAt(doc, pos));
+  }
+
+  it('pastes a paragraph between two <p> siblings instead of inside either one', async () => {
+    harness = await gapHarnessAt('conbody', 1);
+    expect(paste(harness, { plainText: 'Between paragraphs' })).toBe(true);
+    await flush();
+
+    const xml = currentXml(harness);
+    expect(xml).toContain('<p>Between paragraphs</p>');
+    expect(xml.indexOf('<p>One</p>')).toBeLessThan(xml.indexOf('<p>Between paragraphs</p>'));
+    expect(xml.indexOf('<p>Between paragraphs</p>')).toBeLessThan(xml.indexOf('<p>Two</p>'));
+    expect(xml).not.toContain('<p>OneBetween paragraphs');
+    expect(xml).not.toContain('Between paragraphs</p><p>Two');
+    expect(xml).not.toMatch(/<conbody>\s*Between paragraphs/);
+  });
+
+  it('pastes a paragraph between <section> and the trailing <p>', async () => {
+    harness = await gapHarnessAt('conbody', 3);
+    expect(paste(harness, { plainText: 'After the section' })).toBe(true);
+    await flush();
+
+    const xml = currentXml(harness);
+    expect(xml.indexOf('</section>')).toBeLessThan(xml.indexOf('<p>After the section</p>'));
+    expect(xml.indexOf('<p>After the section</p>')).toBeLessThan(xml.indexOf('<p>After</p>'));
+  });
+
+  it('pastes a paragraph after the trailing <p> of a container', async () => {
+    harness = await gapHarnessAt('conbody', 4);
+    expect(paste(harness, { plainText: 'Tail paragraph' })).toBe(true);
+    await flush();
+
+    const xml = currentXml(harness);
+    expect(xml.indexOf('<p>After</p>')).toBeLessThan(xml.indexOf('<p>Tail paragraph</p>'));
+  });
+});
+
+describe('smart-paste-plugin — Phase 25 tag pills and inline boundary keys', () => {
+  let harness: Harness | null = null;
+  afterEach(() => {
+    harness?.destroy();
+    harness = null;
+  });
+
+  function stateWith(xml: string, selection: (doc: PMNode) => Selection): EditorState {
+    const doc = xmlToPmDoc(xml).pmDoc;
+    return EditorState.create({ doc, selection: selection(doc) });
+  }
+
+  it('opening pill NodeSelects the block, and a second click enters its interior', () => {
+    const doc = xmlToPmDoc(OUTSIDE_XML).pmDoc;
+    const sectionPos = containerGaps(doc, 'body').children[0]!;
+    const base = EditorState.create({ doc, selection: TextSelection.create(doc, textPosAfter(doc, 'Tail')) });
+
+    const selected = runCommand(selectTagPillNode(sectionPos, 'open'), base);
+    expect(selected).not.toBeNull();
+    expect(selected!.selection).toBeInstanceOf(NodeSelection);
+    expect(selected!.selection.from).toBe(sectionPos);
+
+    const entered = runCommand(selectTagPillNode(sectionPos, 'open'), selected!);
+    expect(entered).not.toBeNull();
+    expect(entered!.selection).not.toBeInstanceOf(NodeSelection);
+    expect(entered!.selection.empty || entered!.selection.from >= sectionPos + 1).toBe(true);
+  });
+
+  it('opening pill on a textblock enters its text instead of replacing the paragraph body', () => {
+    const doc = xmlToPmDoc(OUTSIDE_XML).pmDoc;
+    const pPos = posOfTag(doc, 'p');
+    const p = doc.nodeAt(pPos)!;
+    const base = EditorState.create({
+      doc,
+      selection: TextSelection.create(doc, textPosAfter(doc, 'Tail')),
+    });
+
+    const next = runCommand(selectTagPillNode(pPos, 'open'), base);
+    expect(next).not.toBeNull();
+    // A `NodeSelection` here would let the next keystroke wipe `<p>`'s whole inline run (the
+    // lossless round-trip spec edits a paragraph exactly that way), so the pill lands inside.
+    expect(next!.selection).not.toBeInstanceOf(NodeSelection);
+    expect(next!.selection.from).toBe(pPos + 1);
+    expect(next!.selection.empty).toBe(true);
+    expect(p.type.name).toBe('dita_p');
+  });
+
+  it('closing pill on an inline node puts the caret immediately after it', () => {
+    const doc = xmlToPmDoc(INLINE_XML).pmDoc;
+    const bPos = posOfTag(doc, 'b');
+    const b = doc.nodeAt(bPos)!;
+    const base = EditorState.create({ doc, selection: TextSelection.create(doc, textPosAfter(doc, 'a')) });
+
+    const next = runCommand(selectTagPillNode(bPos, 'close'), base);
+    expect(next).not.toBeNull();
+    expect(next!.selection).toBeInstanceOf(TextSelection);
+    expect(next!.selection.from).toBe(bPos + b.nodeSize);
+  });
+
+  it('closing pill on a block node puts the caret outside after it and pastes outside', async () => {
+    const doc = xmlToPmDoc(OUTSIDE_XML).pmDoc;
+    const section = containerGaps(doc, 'body').children[0]!;
+    const sectionNode = doc.nodeAt(section)!;
+    const afterPos = section + sectionNode.nodeSize;
+    const base = EditorState.create({ doc, selection: NodeSelection.create(doc, section) });
+
+    const next = runCommand(selectTagPillNode(section, 'close'), base);
+    expect(next).not.toBeNull();
+    expect(next!.selection.empty).toBe(true);
+    expect(next!.selection.from).toBe(afterPos);
+
+    harness = createHarness(OUTSIDE_XML, (doc2) => new GapCursor(doc2.resolve(afterPos)));
+    expect(paste(harness, { plainText: 'outside section' })).toBe(true);
+    await flush();
+    const xml = currentXml(harness);
+    expect(xml.indexOf('</section>')).toBeLessThan(xml.indexOf('<p>outside section</p>'));
+    expect(xml.indexOf('<p>outside section</p>')).toBeLessThan(xml.indexOf('<codeblock>'));
+  });
+
+  it('keeps the breadcrumb helper selecting inside the node (not a tag pill)', () => {
+    const doc = xmlToPmDoc(OUTSIDE_XML).pmDoc;
+    const sectionPos = containerGaps(doc, 'body').children[0]!;
+    const base = EditorState.create({ doc, selection: TextSelection.create(doc, textPosAfter(doc, 'Tail')) });
+
+    const next = runCommand(selectNodeAtPos(sectionPos), base);
+    expect(next).not.toBeNull();
+    expect(next!.selection).not.toBeInstanceOf(NodeSelection);
+  });
+
+  it('ArrowRight at the end of an inline node exits outside it', () => {
+    const doc = xmlToPmDoc(INLINE_XML).pmDoc;
+    const bPos = posOfTag(doc, 'b');
+    const b = doc.nodeAt(bPos)!;
+    const inside = EditorState.create({ doc, selection: TextSelection.create(doc, bPos + 1 + b.content.size) });
+
+    const next = runCommand(escapeInlineNodeForward, inside);
+    expect(next).not.toBeNull();
+    expect(next!.selection.empty).toBe(true);
+    expect(next!.selection.from).toBe(bPos + b.nodeSize);
+
+    const insideText = EditorState.create({ doc, selection: TextSelection.create(doc, textPosAfter(doc, 'a')) });
+    expect(runCommand(escapeInlineNodeForward, insideText)).toBeNull();
+  });
+
+  it('ArrowLeft at the start of an inline node exits before it', () => {
+    const doc = xmlToPmDoc(INLINE_XML).pmDoc;
+    const bPos = posOfTag(doc, 'b');
+    const inside = EditorState.create({ doc, selection: TextSelection.create(doc, bPos + 1) });
+
+    const next = runCommand(escapeInlineNodeBackward, inside);
+    expect(next).not.toBeNull();
+    expect(next!.selection.from).toBe(bPos);
+  });
+
+  it('Escape inside an inline node hops outside, and is inert in plain text', () => {
+    const doc = xmlToPmDoc(INLINE_XML).pmDoc;
+    const bPos = posOfTag(doc, 'b');
+    const b = doc.nodeAt(bPos)!;
+    const inside = EditorState.create({ doc, selection: TextSelection.create(doc, bPos + 2) });
+
+    const next = runCommand(escapeInlineNode, inside);
+    expect(next).not.toBeNull();
+    expect(next!.selection.from).toBe(bPos + b.nodeSize);
+
+    const plain = EditorState.create({ doc, selection: TextSelection.create(doc, textPosAfter(doc, 'a')) });
+    expect(runCommand(escapeInlineNode, plain)).toBeNull();
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Explicit gap "Paste" button — system clipboard reader + unified pipeline    */
+/* -------------------------------------------------------------------------- */
+
+interface ClipboardItemMock {
+  types: string[];
+  getType(type: string): Promise<Blob>;
+}
+
+function clipboardItem(parts: { html?: string; plainText?: string; images?: File[] }): ClipboardItemMock {
+  const types: string[] = [];
+  const blobs: Record<string, Blob> = {};
+  if (parts.html) {
+    types.push('text/html');
+    blobs['text/html'] = new Blob([parts.html], { type: 'text/html' });
+  }
+  if (parts.plainText) {
+    types.push('text/plain');
+    blobs['text/plain'] = new Blob([parts.plainText], { type: 'text/plain' });
+  }
+  for (const image of parts.images ?? []) {
+    types.push(image.type);
+    blobs[image.type] = image;
+  }
+  return {
+    types,
+    getType: async (type: string) => {
+      const blob = blobs[type];
+      if (!blob) throw new Error(`no clipboard blob for ${type}`);
+      return blob;
+    },
+  };
+}
+
+function installClipboard(
+  api:
+    | {
+        read?: () => Promise<ClipboardItemMock[]>;
+        readText?: () => Promise<string>;
+      }
+    | undefined,
+): void {
+  Object.defineProperty(navigator, 'clipboard', { value: api, configurable: true, writable: true });
+}
+
+function deniedError(): Error {
+  const error = new Error('The request is not allowed by the user agent or the platform.');
+  error.name = 'NotAllowedError';
+  return error;
+}
+
+describe('readSystemClipboardPayload', () => {
+  afterEach(() => {
+    installClipboard(undefined);
+  });
+
+  it('reports "unsupported" without navigator.clipboard (http:// non-secure context)', async () => {
+    installClipboard(undefined);
+    await expect(readSystemClipboardPayload()).resolves.toEqual({ status: 'unsupported' });
+  });
+
+  it('reads text/html, text/plain and clipboard images from ClipboardItems', async () => {
+    const png = new File([new Uint8Array([1, 2, 3])], 'paste.png', { type: 'image/png' });
+    installClipboard({
+      read: async () => [clipboardItem({ html: '<p>hi</p>', plainText: 'hi', images: [png] })],
+    });
+    const payload = await readSystemClipboardPayload();
+    expect(payload.status).toBe('ok');
+    if (payload.status !== 'ok') return;
+    expect(payload.html).toBe('<p>hi</p>');
+    expect(payload.plainText).toBe('hi');
+    expect(payload.files).toHaveLength(1);
+    expect(payload.files[0]?.type).toBe('image/png');
+  });
+
+  it('falls back to readText() when read() is unavailable', async () => {
+    installClipboard({ readText: async () => 'plain fallback' });
+    await expect(readSystemClipboardPayload()).resolves.toEqual({
+      status: 'ok',
+      html: '',
+      plainText: 'plain fallback',
+      files: [],
+    });
+  });
+
+  it('falls back to readText() when read() throws an unsupported TypeError', async () => {
+    installClipboard({
+      read: async () => {
+        const error = new TypeError('read is not implemented');
+        throw error;
+      },
+      readText: async () => 'still readable',
+    });
+    const payload = await readSystemClipboardPayload();
+    expect(payload.status).toBe('ok');
+    if (payload.status !== 'ok') return;
+    expect(payload.plainText).toBe('still readable');
+  });
+
+  it('reports "denied" when the browser blocks read() with NotAllowedError', async () => {
+    installClipboard({
+      read: async () => {
+        throw deniedError();
+      },
+      readText: async () => 'never used',
+    });
+    await expect(readSystemClipboardPayload()).resolves.toEqual({ status: 'denied' });
+  });
+
+  it('reports "empty" when every clipboard item is empty', async () => {
+    installClipboard({ read: async () => [clipboardItem({})] });
+    await expect(readSystemClipboardPayload()).resolves.toEqual({ status: 'empty' });
+  });
+
+  it('reports "empty" when readText() yields an empty string', async () => {
+    installClipboard({ readText: async () => '' });
+    await expect(readSystemClipboardPayload()).resolves.toEqual({ status: 'empty' });
+  });
+});
+
+describe('pasteFromClipboardAtPos — explicit gap paste', () => {
+  let harness: Harness | null = null;
+  const hints: Array<'empty' | 'denied' | 'unsupported'> = [];
+  const announcements: string[] = [];
+  const applied: SmartPasteAppliedInfo[] = [];
+  const uploads: File[] = [];
+
+  afterEach(() => {
+    harness?.destroy();
+    harness = null;
+    installClipboard(undefined);
+    hints.length = 0;
+    announcements.length = 0;
+    applied.length = 0;
+    uploads.length = 0;
+  });
+
+  function options(overrides: Partial<SmartPastePluginOptions> = {}): SmartPastePluginOptions {
+    return {
+      isReadOnly: () => false,
+      isTrackChangesActive: () => false,
+      onStructuralBypass: () => {},
+      onFallbackHint: (status) => hints.push(status),
+      onAnnounce: (message) => announcements.push(message),
+      onSmartPasteApplied: (info) => applied.push(info),
+      ...overrides,
+    };
+  }
+
+  function bodyGapPos(xml: string, index: number): number {
+    const gaps = containerGaps(xmlToPmDoc(xml).pmDoc, 'body');
+    return index >= gaps.children.length ? gaps.end : gaps.children[index]!;
+  }
+
+  it('smart-pastes HTML from the system clipboard between <section> and <codeblock>', async () => {
+    installClipboard({
+      read: async () => [clipboardItem({ html: '<p>Clipboard HTML</p>', plainText: 'Clipboard HTML' })],
+    });
+    harness = createHarness(OUTSIDE_XML, (doc) => TextSelection.create(doc, textPosAfter(doc, 'Tail')));
+    const gap = bodyGapPos(OUTSIDE_XML, 1);
+
+    const result = await pasteFromClipboardAtPos(harness.view, gap, options());
+    expect(result).toBe('applied');
+
+    const xml = currentXml(harness);
+    expect(xml.indexOf('</section>')).toBeLessThan(xml.indexOf('<p>Clipboard HTML</p>'));
+    expect(xml.indexOf('<p>Clipboard HTML</p>')).toBeLessThan(xml.indexOf('<codeblock>'));
+    expect(xml).not.toMatch(/<body>\s*Clipboard HTML/);
+    expect(applied).toHaveLength(1);
+    expect(applied[0]?.sourceKind).toBe('html');
+    expect(hints).toEqual([]);
+  });
+
+  it('wraps plain text read through readText() into a real <p> outside the tags', async () => {
+    installClipboard({ readText: async () => 'Plain gap text' });
+    harness = createHarness(OUTSIDE_XML, (doc) => TextSelection.create(doc, textPosAfter(doc, 'Tail')));
+    const gap = bodyGapPos(OUTSIDE_XML, 1);
+
+    await expect(pasteFromClipboardAtPos(harness.view, gap, options())).resolves.toBe('applied');
+
+    const xml = currentXml(harness);
+    expect(xml).toContain('<p>Plain gap text</p>');
+    expect(xml.indexOf('</section>')).toBeLessThan(xml.indexOf('<p>Plain gap text</p>'));
+    expect(xml).not.toMatch(/<body>\s*Plain gap text/);
+  });
+
+  it('converts Markdown readText() into blocks at a container gap', async () => {
+    installClipboard({ readText: async () => '## Sub heading\n\nMarkdown body' });
+    harness = createHarness(OUTSIDE_XML, (doc) => TextSelection.create(doc, textPosAfter(doc, 'Tail')));
+    const gap = bodyGapPos(OUTSIDE_XML, 3);
+
+    await expect(pasteFromClipboardAtPos(harness.view, gap, options())).resolves.toBe('applied');
+
+    const xml = currentXml(harness);
+    expect(xml).toContain('Sub heading');
+    expect(xml).toContain('Markdown body');
+    // The heading became a real section/paragraph structure, never bare text in <body>.
+    expect(xml).not.toMatch(/<body>\s*## Sub heading/);
+    expect(applied[0]?.sourceKind).toBe('markdown');
+  });
+
+  it('uploads a clipboard image supplied as an image/* ClipboardItem', async () => {
+    const png = new File([new Uint8Array([9, 8, 7])], 'from-system.png', { type: 'image/png' });
+    installClipboard({ read: async () => [clipboardItem({ images: [png] })] });
+    harness = createHarness(OUTSIDE_XML, (doc) => TextSelection.create(doc, textPosAfter(doc, 'Tail')));
+    const gap = bodyGapPos(OUTSIDE_XML, 2);
+
+    const result = await pasteFromClipboardAtPos(
+      harness.view,
+      gap,
+      options({
+        getUploadImage: () => async (file) => {
+          uploads.push(file);
+          return { relativeHref: '../images/from-system.png' };
+        },
+      }),
+    );
+    expect(result).toBe('applied');
+    expect(uploads).toHaveLength(1);
+    expect(uploads[0]?.name).toBe('from-system.png');
+
+    const xml = currentXml(harness);
+    expect(xml).toContain('href="../images/from-system.png"');
+    expect(xml.indexOf('</codeblock>')).toBeLessThan(xml.indexOf('from-system.png'));
+  });
+
+  it('falls back to a silent GapCursor + ⌘V hint when the clipboard read is denied', async () => {
+    installClipboard({
+      read: async () => {
+        throw deniedError();
+      },
+    });
+    harness = createHarness(OUTSIDE_XML, (doc) => TextSelection.create(doc, textPosAfter(doc, 'Tail')));
+    const before = currentXml(harness);
+    const gap = bodyGapPos(OUTSIDE_XML, 1);
+
+    await expect(pasteFromClipboardAtPos(harness.view, gap, options())).resolves.toBe('denied');
+
+    // The caret is already on the gap, so Cmd/Ctrl+V pastes outside the neighbouring tags.
+    expect(harness.view.state.selection).toBeInstanceOf(GapCursor);
+    expect(harness.view.state.selection.from).toBe(gap);
+    expect(hints).toEqual(['denied']);
+    expect(announcements).toHaveLength(1);
+    expect(announcements[0]).toMatch(/Ctrl\+V/);
+    expect(currentXml(harness)).toBe(before);
+    expect(applied).toEqual([]);
+  });
+
+  it('reports an empty clipboard and still places the gap caret', async () => {
+    installClipboard({ read: async () => [] });
+    harness = createHarness(OUTSIDE_XML, (doc) => TextSelection.create(doc, textPosAfter(doc, 'Tail')));
+    const gap = bodyGapPos(OUTSIDE_XML, 1);
+
+    await expect(pasteFromClipboardAtPos(harness.view, gap, options())).resolves.toBe('empty');
+    expect(harness.view.state.selection).toBeInstanceOf(GapCursor);
+    expect(harness.view.state.selection.from).toBe(gap);
+    expect(hints).toEqual(['empty']);
+    expect(announcements).toHaveLength(1);
+  });
+
+  it('reports "unsupported" in a non-secure context without navigator.clipboard', async () => {
+    installClipboard(undefined);
+    harness = createHarness(OUTSIDE_XML, (doc) => TextSelection.create(doc, textPosAfter(doc, 'Tail')));
+    const gap = bodyGapPos(OUTSIDE_XML, 1);
+
+    await expect(pasteFromClipboardAtPos(harness.view, gap, options())).resolves.toBe('unsupported');
+    expect(hints).toEqual(['unsupported']);
+    expect(harness.view.state.selection).toBeInstanceOf(GapCursor);
+  });
+
+  it('is a no-op on a read-only editor and never touches the clipboard', async () => {
+    let reads = 0;
+    installClipboard({
+      read: async () => {
+        reads += 1;
+        return [clipboardItem({ plainText: 'blocked' })];
+      },
+    });
+    harness = createHarness(OUTSIDE_XML, (doc) => TextSelection.create(doc, textPosAfter(doc, 'Tail')));
+    const before = currentXml(harness);
+
+    await expect(
+      pasteFromClipboardAtPos(harness.view, bodyGapPos(OUTSIDE_XML, 1), options({ isReadOnly: () => true })),
+    ).resolves.toBe('ignored');
+    expect(reads).toBe(0);
+    expect(currentXml(harness)).toBe(before);
   });
 });

@@ -165,6 +165,18 @@ class DitaNoteNodeView implements NodeView {
     tagHint.textContent = `<note type="${noteType}">`;
     header.appendChild(tagHint);
 
+    // Phase 25 Stage 2: clicking the header *outside* the type selector selects the whole note
+    // (`NodeSelection`), giving the closing tag / paste-outside flow a visible, printable anchor.
+    header.addEventListener('mousedown', (ev) => {
+      if (ev.target === this.selectEl) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const pos = getPos();
+      if (pos === undefined) return;
+      view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)));
+      view.focus();
+    });
+
     this.contentDOM = document.createElement('div');
     this.contentDOM.className = 'dita-nv-note-body';
 
@@ -217,7 +229,12 @@ class DitaCodeblockNodeView implements NodeView {
   private node: PMNode;
   private tagName: string;
 
-  constructor(node: PMNode, tagName: 'codeblock' | 'pre') {
+  constructor(
+    node: PMNode,
+    tagName: 'codeblock' | 'pre',
+    view: EditorView,
+    getPos: () => number | undefined,
+  ) {
     this.node = node;
     this.tagName = tagName;
 
@@ -246,6 +263,18 @@ class DitaCodeblockNodeView implements NodeView {
 
     this.contentDOM = document.createElement('pre');
     this.contentDOM.className = 'dita-nv-code-pre';
+
+    // Phase 25 Stage 2: the language bar is a *select target*, not an editing surface — clicking it
+    // selects the whole `<codeblock>` (`NodeSelection`) so the closing tag / paste-outside path has
+    // a visible anchor. The verbatim `<pre>` body keeps its own caret.
+    bar.addEventListener('mousedown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const pos = getPos();
+      if (pos === undefined) return;
+      view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)));
+      view.focus();
+    });
 
     this.dom.appendChild(bar);
     this.dom.appendChild(this.contentDOM);
@@ -1204,8 +1233,9 @@ export function createDitaNodeViews(
         isReadOnly: options.isReadOnly,
         semanticRegistry: options.semanticRegistry,
       }),
-    dita_codeblock: (node) => new DitaCodeblockNodeView(node, 'codeblock'),
-    dita_pre: (node) => new DitaCodeblockNodeView(node, 'pre'),
+    dita_codeblock: (node, view, getPos) =>
+      new DitaCodeblockNodeView(node, 'codeblock', view, getPos),
+    dita_pre: (node, view, getPos) => new DitaCodeblockNodeView(node, 'pre', view, getPos),
     dita_prolog: (node, view, getPos) => new DitaPrologNodeView(node, view, getPos),
     dita_image_block: (node, view, getPos) =>
       new DitaImageNodeView(node, view, getPos, true, {

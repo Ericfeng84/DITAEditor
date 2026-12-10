@@ -46,3 +46,19 @@ if (typeof Element !== 'undefined') {
     Element.prototype.scrollIntoView = () => undefined;
   }
 }
+
+// jsdom implements `Element.getClientRects` but not `Range.getClientRects`, so any ProseMirror
+// `scrollToSelection` into a *text* position throws `target.getClientRects is not a function` once
+// the view is focused. Production browsers implement both; keep the unit-test surface honest.
+if (typeof Range !== 'undefined') {
+  const zeroRect = {
+    x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0,
+    toJSON: () => ({}),
+  } as DOMRect;
+  if (typeof Range.prototype.getClientRects !== 'function') {
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  }
+  if (typeof Range.prototype.getBoundingClientRect !== 'function') {
+    Range.prototype.getBoundingClientRect = () => zeroRect;
+  }
+}

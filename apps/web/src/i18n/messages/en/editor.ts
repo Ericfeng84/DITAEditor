@@ -265,6 +265,9 @@ export const enEditor = {
   'completion.elementIdHint': 'Type an element @id to reference an element in {href}',
 
   'decor.selectElementTitle': 'Click to select <{tag}> and edit its attributes',
+  'decor.selectTagOpenTitle': 'Click to select the whole <{tag}>; click again to edit inside it',
+  'decor.selectTagCloseTitle': 'Click to place the caret outside, right after <{tag}>',
+  'visual.gapFocusHint': 'Gap focused: typed or pasted content lands outside the tags',
   'decor.conrefCycle': '⛔ Circular reuse ({attr}="{value}")',
   'decor.conrefError': '⚠ Reuse error ({attr}="{value}")',
   'decor.conrefUnresolved': 'Cannot resolve the reuse target',
@@ -276,6 +279,11 @@ export const enEditor = {
   'decor.conrefJump': 'Jump to source ↗',
   'decor.insertBlockAria': 'Insert a block inside <{tag}>',
   'decor.insertBlockHint': 'Insert a legal <{tag}> child block here',
+  'decor.pasteHere': 'Paste',
+  'decor.pasteHereTitle': 'Smart paste from clipboard into <{tag}> here',
+  'decor.pasteDeniedHint':
+    'Clipboard read was blocked by the browser: caret placed at this gap — press ⌘V / Ctrl+V to paste',
+  'decor.pasteEmptyHint': 'Clipboard is empty — caret placed at this gap',
   'decor.insertElementAria': 'Insert an element here inside <{tag}>',
   'decor.insertQuickTagLabeled': 'Insert <{tag}> ({label})',
   'decor.insertQuickTag': 'Insert <{tag}>',

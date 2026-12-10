@@ -1,6 +1,6 @@
 /* Decoration collection: tag chrome, gap inserters, DITAVAL flags and semantic overlays. */
 
-import type { Node as PMNode } from 'prosemirror-model';
+import type { Node as PMNode, ResolvedPos } from 'prosemirror-model';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import { evaluateElementConditions, getAllowedChildElements, getInsertableTagsBySequence, getPmChildTags, getPmNodeRawAttrs, getPmNodeTagName, getRawAttr, isUnknownPmNode, makeConrefOverlayKey, type UiLocale } from '@dita/core';
 import { type TagDisplayMode } from '../../../store/editor-store';
@@ -10,6 +10,20 @@ import { CONTAINER_QUICK_BLOCK_TAGS, DitaDecorationsCallbacks, OUTER_WRAPPED_TAG
 import { createDitavalFlagPillDom, createOxygenTagDom, createProfilingBadgeDom } from './tag-dom.js';
 import { createConrefWidgetDom } from './conref-widget.js';
 import { createBlockGapInserterDom } from './gap-inserter.js';
+
+/**
+ * Phase 25 Stage 2: position of the `GapCursor` when the caret sits *outside* the block tags
+ * (`selection.empty` but the parent node does not accept inline content). `null` for every other
+ * selection shape, so `collectDitaDecorations` only highlights a real gap.
+ */
+export function gapCursorPosOf(state: { selection: { empty: boolean; from: number; $from: ResolvedPos }; doc: PMNode }): number | null {
+  const { selection } = state;
+  if (!selection.empty) return null;
+  if (selection.from < 0 || selection.from > state.doc.content.size) return null;
+  if (selection.$from.parent.inlineContent) return null;
+  return selection.from;
+}
+
 export function collectDitaDecorations(
   doc: PMNode,
   tagMode: TagDisplayMode,
@@ -19,8 +33,63 @@ export function collectDitaDecorations(
   semantic?: VisualSemanticContext,
   locale: UiLocale = getCurrentLocale(),
   readOnly = false,
+  /**
+   * Phase 25 Stage 2: position of an active `GapCursor` (caret *outside* a block tag). The gap
+   * inserter / neighbouring block get highlighted so the selected gap is unmistakable.
+   */
+  gapCursorPos: number | null = null,
 ): DecorationSet {
   const decorations: Decoration[] = [];
+  const safeResolve = (pos: number): ResolvedPos | null => {
+    if (pos < 0 || pos > doc.content.size) return null;
+    try {
+      return doc.resolve(pos);
+    } catch {
+      return null;
+    }
+  };
+
+  // Active inline tag chrome: the caret sits *inside* an inline element (`<b>`, `<codeph>`,
+  // `<xref>` …), so its opening/closing pills light up and "inside vs outside" stays obvious.
+  if (!readOnly && selectionPos !== null) {
+    const $sel = safeResolve(selectionPos);
+    if ($sel) {
+      for (let d = $sel.depth; d >= 1; d--) {
+        if (!$sel.node(d).isInline) continue;
+        const start = $sel.before(d);
+        decorations.push(
+          Decoration.node(start, start + $sel.node(d).nodeSize, { class: 'dita-ox-active-inline' }),
+        );
+        break;
+      }
+    }
+  }
+
+  // A `GapCursor` outside the block tags: highlight the enclosing container boundary and the
+  // adjacent block whose gap inserter is now the active insertion point.
+  if (!readOnly && gapCursorPos !== null) {
+    const $gap = safeResolve(gapCursorPos);
+    if ($gap) {
+      const container = $gap.node($gap.depth);
+      const containerStart = $gap.before($gap.depth);
+      decorations.push(
+        Decoration.node(containerStart, containerStart + container.nodeSize, {
+          class: 'dita-gap-cursor-container',
+        }),
+      );
+      const adjacent = $gap.nodeAfter ?? $gap.nodeBefore;
+      if (adjacent && !adjacent.isInline) {
+        const adjacentStart = $gap.nodeAfter
+          ? gapCursorPos
+          : gapCursorPos - adjacent.nodeSize;
+        decorations.push(
+          Decoration.node(adjacentStart, adjacentStart + adjacent.nodeSize, {
+            class: 'dita-gap-active dita-gap-cursor-adjacent',
+          }),
+        );
+      }
+    }
+  }
 
   // Deepest block containing the selection whose parent hosts `+` gap inserters.
   // It gets `dita-gap-active` so the gaps directly above/below it stay visible.

@@ -30,6 +30,8 @@ import {
   EMPTY_ATTRS,
   isImagePmNode,
   makeNode,
+  placeCaretAfterClosingTag,
+  selectNodeFromOpeningTag,
   selectNodeTarget,
   textNode,
 } from './node-helpers.js';
@@ -424,6 +426,53 @@ export function selectNodeAtPos(nodePos: number): Command {
     if (!dispatch) return true;
     const tr = state.tr;
     selectNodeTarget(tr, nodePos, node);
+    dispatch(tr.scrollIntoView());
+    return true;
+  };
+}
+
+/**
+ * Phase 25 Stage 2 — tag pill clicks distinguish the **opening** and **closing** tag.
+ *
+ * - `open` (`[tag▸]`): select the whole element (`NodeSelection`); clicking an already selected
+ *   node enters its interior so the pill also works as "start editing".
+ * - `close` (`[◂tag]`): put the caret immediately **outside after** the element — the escape hatch
+ *   that makes "paste next to / after a tag" possible.
+ *
+ * Kept separate from `selectNodeAtPos` so the breadcrumbs' existing selection semantics (images / atoms
+ * only get a `NodeSelection`, everything else lands inside) stay untouched.
+ */
+function isEditableTextblock(node: { isTextblock: boolean; isAtom: boolean }): boolean {
+  return node.isTextblock && !node.isAtom;
+}
+
+export function selectTagPillNode(nodePos: number, direction: 'open' | 'close'): Command {
+  return (state, dispatch) => {
+    const node = state.doc.nodeAt(nodePos);
+    if (!node) return false;
+    if (!dispatch) return true;
+    const tr = state.tr;
+    if (direction === 'open') {
+      const current = state.selection;
+      const alreadySelected = current instanceof NodeSelection && current.from === nodePos;
+      if (isEditableTextblock(node)) {
+        // A `<p>` / `<title>` / `<cmd>` pill means "edit this text", not "select and replace this
+        // text": a `NodeSelection` there would make the next keystroke wipe the paragraph body,
+        // and the interior caret is what users (and the lossless round-trip specs) expect. Block
+        // containers, cards and inline nodes still get the tag-shaped `NodeSelection`.
+        tr.setSelection(
+          Selection.near(tr.doc.resolve(Math.min(nodePos + 1, tr.doc.content.size)), 1),
+        );
+      } else if (alreadySelected) {
+        tr.setSelection(
+          Selection.near(tr.doc.resolve(Math.min(nodePos + 1, tr.doc.content.size)), 1),
+        );
+      } else {
+        selectNodeFromOpeningTag(tr, nodePos, node);
+      }
+    } else {
+      placeCaretAfterClosingTag(tr, nodePos, node);
+    }
     dispatch(tr.scrollIntoView());
     return true;
   };

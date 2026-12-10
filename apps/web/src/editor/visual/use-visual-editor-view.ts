@@ -8,11 +8,14 @@ import {
 import { EditorView } from 'prosemirror-view';
 import type { Node as PMNode } from 'prosemirror-model';
 import { dropCursor } from 'prosemirror-dropcursor';
-import { gapCursor } from 'prosemirror-gapcursor';
+import { GapCursor, gapCursor } from 'prosemirror-gapcursor';
+import { isValidGapCursor } from './gap-cursor-utils.js';
 import { history } from 'prosemirror-history';
 import {
   getPmDocTitle,
   getPmNodeRawAttrs,
+  getPmNodeTagName,
+  isChildAllowed,
   getRawAttr,
   pmDocToXml,
   xmlToPmDoc,
@@ -37,6 +40,28 @@ import {
   createSmartPastePlugin,
   type SmartPasteAppliedInfo,
 } from './smart-paste-plugin.js';
+
+/**
+ * Phase 25 Stage 2 — clicking the `.dita-paper` padding below the last block places a `GapCursor`
+ * after the document root's last child (or the nearest position when a gap is not valid there), so
+ * typing / pasting at that empty area targets a real position *outside* the last tag.
+ */
+function placeGapCursorAtPaperTail(view: EditorView, event: MouseEvent): boolean {
+  if (event.button !== 0) return false;
+  const target = event.target;
+  if (!(target instanceof Element)) return false;
+  const paper = target.closest('.dita-paper');
+  if (!paper) return false;
+  // Clicks that land inside the editable document already resolve to a real position.
+  if (target.closest('.ProseMirror')) return false;
+  if (target !== paper && !target.classList.contains('dita-paper-tail')) return false;
+  const end = view.state.doc.content.size;
+  const $end = view.state.doc.resolve(end);
+  const nextSelection = isValidGapCursor($end) ? new GapCursor($end) : PmSelection.near($end, -1);
+  view.dispatch(view.state.tr.setSelection(nextSelection).scrollIntoView());
+  view.focus();
+  return true;
+}
 
 type DomPoint = { node: Node; offset: number };
 
@@ -252,7 +277,11 @@ export interface VisualEditorViewDeps {
     SetStateAction<{ gap: number; top: number; left: number; width: number } | null>
   >;
   openInsertMenuAtCaret: (slashMode: boolean) => void;
-  selectTagNodeFromDecoration: (nodePos: number) => void;
+  selectTagNodeFromDecoration: (nodePos: number, direction?: 'open' | 'close') => void;
+  /** Phase 25 Stage 2: place a `GapCursor` between two blocks (block inserter divider click). */
+  handleFocusGapPos: (insertPos: number) => void;
+  /** Phase 25 Stage 2: the explicit "Paste" button reads the system clipboard and smart-pastes. */
+  handlePasteAtGapPos: (insertPos: number) => void;
   handleGapQuickInsert: (tagName: string, insertPos: number) => void;
   handleOpenGapInsertMenu: (payload: BlockGapOpenMenuPayload) => void;
   emitSnapshot: (state: EditorState) => void;
@@ -268,6 +297,10 @@ export interface VisualEditorViewDeps {
   >;
   /** Phase 25 Stage 2: forwards the conversion summary to React so `SmartPasteToast` renders. */
   onSmartPasteAppliedRef: RefObject<((info: SmartPasteAppliedInfo) => void) | undefined>;
+  /** Phase 25 Stage 2: reports a denied/unsupported/empty clipboard read on the gap paste button. */
+  onGapPasteFallbackRef: RefObject<
+    ((status: 'empty' | 'denied' | 'unsupported') => void) | undefined
+  >;
 }
 
 /**
@@ -314,6 +347,8 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
     setBlockDropGap,
     openInsertMenuAtCaret,
     selectTagNodeFromDecoration,
+    handleFocusGapPos,
+    handlePasteAtGapPos,
     handleGapQuickInsert,
     handleOpenGapInsertMenu,
     emitSnapshot,
@@ -323,6 +358,7 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
     syncFind,
     onUploadImageRef,
     onSmartPasteAppliedRef,
+    onGapPasteFallbackRef,
   } = deps;
 
   useEffect(() => {
@@ -436,6 +472,10 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
                 ),
             getUploadImage: () => onUploadImageRef.current,
             onSmartPasteApplied: (info) => onSmartPasteAppliedRef.current?.(info),
+            // The explicit gap "Paste" button reports a blocked/empty system clipboard here; the
+            // user only needs to press Cmd/Ctrl+V because the caret is already on the gap.
+            onAnnounce: (message) => onAnnounceRef.current?.(message),
+            onFallbackHint: (status) => onGapPasteFallbackRef.current?.(status),
           }),
           ...buildDitaKeymapPlugins({
             onOpenInsertMenu: () => {
@@ -452,6 +492,8 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
             tagModeRef.current,
             {
               onSelectTagNode: selectTagNodeFromDecoration,
+              onFocusGap: handleFocusGapPos,
+              onPasteAtGap: handlePasteAtGapPos,
               onQuickInsertBlock: handleGapQuickInsert,
               onOpenGapInsertMenu: handleOpenGapInsertMenu,
               onJumpToSource: (filePath, line, elementId) =>
@@ -507,6 +549,36 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
           if (cdataTr) {
             editorView.dispatch(cdataTr);
             return true;
+          }
+          // Phase 25 Stage 2 — typing while a `GapCursor` sits outside the block tags must build a
+          // real `<p>` in the container. Letting `prosemirror-gapcursor` handle the input would
+          // insert a bare `xml_text_block` directly inside `<body>` / `<section>`, which serializes
+          // as illegal DITA text and is exactly the "text outside tags" bug this slice removes.
+          if (editorView.state.selection instanceof GapCursor) {
+            const trackChangesActive =
+              useReviewStore.getState().trackChangesEnabled &&
+              useReviewStore.getState().displayMode === 'all';
+            if (!trackChangesActive) {
+              const gapState = editorView.state;
+              const gapParent = gapState.selection.$from.parent;
+              const gapParentTag = getPmNodeTagName(gapParent);
+              const paragraphType = gapState.schema.nodes.dita_p;
+              if (
+                paragraphType !== undefined &&
+                gapParentTag !== null &&
+                isChildAllowed(gapParentTag, 'p', resolveTaskModelForDocument(gapState.doc))
+              ) {
+                const tr = gapState.tr;
+                const paragraph = paragraphType.create(
+                  null,
+                  text.length > 0 ? gapState.schema.text(text) : undefined,
+                );
+                tr.insert(from, paragraph);
+                tr.setSelection(TextSelection.create(tr.doc, from + 1 + text.length));
+                editorView.dispatch(tr);
+                return true;
+              }
+            }
           }
           // Track Changes owns plain-text input while it is active (the review plugin wraps every
           // keystroke in an `oxy_insert` pair); the `/` menu would otherwise bypass that wrapping.
@@ -580,7 +652,11 @@ export function useVisualEditorView(deps: VisualEditorViewDeps): void {
             // Read-only canvases hold a ProseMirror selection that the browser will not repair on
             // its own; give every fresh press a fresh anchor (see `resetReadonlyDragAnchor`).
             resetReadonlyDragAnchor(editorView, event);
-            return false;
+            if (readOnlyRef.current) return false;
+            // Phase 25 Stage 2: clicking the `.dita-paper` padding below the last block puts a
+            // `GapCursor` after it, so a paste there lands *outside* the last tag instead of
+            // being dropped for lack of a position.
+            return placeGapCursorAtPaperTail(editorView, event);
           },
           dragover(_editorView, event) {
             if (readOnlyRef.current) return false;
