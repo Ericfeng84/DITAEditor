@@ -54,6 +54,12 @@ export function createOxygenTagDom(
     isContainerStrip: boolean;
     isSelected: boolean;
     isUnknown: boolean;
+    /**
+     * The caret sits inside this inline element. Outer-wrapped inline pills live outside the
+     * NodeView `dom`, so `.dita-ox-active-inline > .dita-ox-tag` cannot reach them — the flag is
+     * mirrored onto the pill itself as `data-ox-active`.
+     */
+    isActiveInline?: boolean;
     onSelect: (pos: number, direction: 'open' | 'close') => void;
   },
   locale: UiLocale,
@@ -72,6 +78,7 @@ export function createOxygenTagDom(
   wrapper.dataset.oxDir = direction;
   wrapper.dataset.oxTag = tagName;
   wrapper.dataset.oxSelected = String(options.isSelected);
+  if (options.isActiveInline) wrapper.dataset.oxActive = 'true';
   // The two pills now mean different things: the opening tag selects the element, the closing tag
   // places the caret *outside after* it. The tooltip has to say so or the behaviour looks random.
   wrapper.title =

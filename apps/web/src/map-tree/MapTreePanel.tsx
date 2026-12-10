@@ -75,6 +75,8 @@ export interface MapTreePanelProps {
   defaultRootMap?: string | null;
   /** Pins `defaultRootMap`; omitted for viewers, read-only sessions and the offline demo. */
   onSetDefaultRootMap?: (mapPath: string) => void;
+  /** Phase 26 — create a new `.ditamap` from the switcher (and the empty state); omitted for viewers. */
+  onNewMap?: () => void;
   onMoveNodes: (
     dragNodes: CompositeMapTreeNode[],
     targetParent: CompositeMapTreeNode | null,
@@ -426,6 +428,7 @@ export function MapTreePanel({
   onSelectRootMap,
   defaultRootMap = null,
   onSetDefaultRootMap,
+  onNewMap,
   onMoveNodes,
   onOpenTopicOrMap,
   onJumpToSource,
@@ -705,6 +708,18 @@ export function MapTreePanel({
             <Network className="mb-2 h-7 w-7 text-slate-300" aria-hidden="true" />
             <p>{t('mapTree.noMaps')}</p>
             <p className="mt-1 text-[11px]">{t('mapTree.noMapsHint')}</p>
+            {onNewMap ? (
+              <button
+                type="button"
+                data-testid="root-map-new-map"
+                onClick={onNewMap}
+                title={t('mapTree.newMapTooltip')}
+                className="mt-3 inline-flex items-center gap-1.5 rounded-md border border-blue-600 bg-blue-600 px-3 py-1.5 text-[11px] font-semibold text-white shadow-xs transition-colors hover:border-blue-700 hover:bg-blue-700"
+              >
+                <FilePlus2 className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('mapTree.newMap')}
+              </button>
+            ) : null}
           </div>
         )}
       </div>
@@ -740,6 +755,7 @@ export function MapTreePanel({
             onInspectRoot={() => onSelectMapNode({ mapPath: rootMapPath, elementPath: null })}
             defaultRootMap={defaultRootMap}
             {...(onSetDefaultRootMap ? { onSetDefaultRootMap } : {})}
+            {...(onNewMap ? { onNewMap } : {})}
           />
 
           <button

@@ -120,6 +120,7 @@ import { MapTreePanel } from './map-tree/MapTreePanel';
 import {
   collectWorkspaceDirectoryPaths,
   collectWorkspaceFilesByKind,
+  resolveMapTargetStatus,
   type CompositeMapTreeNode,
 } from './map-tree/map-tree-utils';
 import { MountExistingDialog } from './map-tree/MountExistingDialog';
@@ -398,6 +399,7 @@ export function App({
   const createTopicAndMountInMap = useEditorStore((s) => s.createTopicAndMountInMap);
   const createMissingMapTarget = useEditorStore((s) => s.createMissingMapTarget);
   const mountExistingFileInMap = useEditorStore((s) => s.mountExistingFileInMap);
+  const mountExistingFilesInMap = useEditorStore((s) => s.mountExistingFilesInMap);
   const insertMapStructureNode = useEditorStore((s) => s.insertMapStructureNode);
   const updateMapAttr = useEditorStore((s) => s.updateMapAttr);
   const updateMapNavtitle = useEditorStore((s) => s.updateMapNavtitle);
@@ -1770,6 +1772,25 @@ export function App({
     parentLabel: string;
   } | null>(null);
   const [refDialogMode, setRefDialogMode] = useState<'xref' | 'image' | null>(null);
+  /**
+   * Phase 26: files the target map already references. The mount dialog badges them and can hide
+   * them, so an author re-opening the dialog does not mount the same chapter twice.
+   */
+  const mountedFiles = useMemo(() => {
+    const set = new Set<string>();
+    if (!mountExistingTarget) return set;
+    const parsed = mapBuffers[mountExistingTarget.mapPath]?.parsed;
+    for (const ref of parsed?.references ?? []) {
+      const resolved = resolveMapTargetStatus(
+        mountExistingTarget.mapPath,
+        ref.href,
+        fileSet,
+        ref.scope,
+      );
+      if (resolved.targetPath) set.add(resolved.targetPath);
+    }
+    return set;
+  }, [mountExistingTarget, mapBuffers, fileSet]);
   /** Edit-mode image dialog target (null = insert mode). */
   const [imageEditTarget, setImageEditTarget] = useState<{
     docPath: string | null;
@@ -3122,6 +3143,7 @@ export function App({
                     onChangeDitavalDisplayMode={setDitavalDisplayMode}
                     onNewDitaval={() => setNewDitavalOpen(true)}
                     onOpenDitaval={(ditavalPath) => void openFileTab(ditavalPath, { mode: 'visual' })}
+                    {...(canWriteWorkspace ? { onNewMap: () => setNewMapOpen(true) } : {})}
                     onSelectMapNode={(ref) => selectMapNode(ref, true)}
                     maps={workspaceMaps}
                     onSelectRootMap={(mapPath) => void selectRootMap(mapPath)}
@@ -3344,6 +3366,13 @@ export function App({
                   ? undefined
                   : () => navigate(translationCenterPath(manualId, { branch }))
               }
+              ditavals={workspaceDitavals}
+              activeDitavalPath={activeDitavalPath}
+              ditavalDisplayMode={ditavalDisplayMode}
+              onSelectDitaval={(ditavalPath) => void selectDitaval(ditavalPath)}
+              onChangeDitavalDisplayMode={setDitavalDisplayMode}
+              {...(canWriteWorkspace ? { onNewDitaval: () => setNewDitavalOpen(true) } : {})}
+              onOpenDitaval={(ditavalPath) => void openFileTab(ditavalPath, { mode: 'visual' })}
             />
 
 
@@ -4030,6 +4059,7 @@ export function App({
           parentLabel={mountExistingTarget.parentLabel}
           availableFiles={workspaceMountables}
           topicTitles={topicTitles}
+          mountedFiles={mountedFiles}
           onClose={() => setMountExistingTarget(null)}
           onConfirm={(opts) => {
             mountExistingFileInMap({
@@ -4038,6 +4068,14 @@ export function App({
               targetFilePath: opts.targetFilePath,
               tagName: opts.tagName,
               navtitle: opts.navtitle,
+            });
+            setMountExistingTarget(null);
+          }}
+          onConfirmBatch={(items) => {
+            mountExistingFilesInMap({
+              mapPath: mountExistingTarget.mapPath,
+              parentPath: mountExistingTarget.parentPath,
+              items,
             });
             setMountExistingTarget(null);
           }}

@@ -118,6 +118,17 @@ export interface WorkbenchAlert {
   action?: WorkbenchAlertAction;
 }
 
+/**
+ * Phase 26 — one file selected in the multi-select “mount existing files” dialog.
+ * `tagName` is the author's reference-tag choice; the store still resolves a `.ditamap` /
+ * `.bookmap` target to `<mapref>` regardless of what was passed.
+ */
+export interface MountExistingBatchItem {
+  targetFilePath: string;
+  tagName: string;
+  navtitle?: string;
+}
+
 export interface EditorWorkbenchState {
   // Workspace
   workspaceMode: 'api' | 'memory';
@@ -373,6 +384,15 @@ export interface EditorWorkbenchState {
     targetFilePath: string;
     tagName: string;
     navtitle?: string;
+  }) => Promise<void>;
+  /**
+   * Phase 26 — mount several existing workspace files in one atomic map edit (single undo step).
+   * `mountExistingFileInMap` is the one-item convenience wrapper over this method.
+   */
+  mountExistingFilesInMap: (options: {
+    mapPath: string;
+    parentPath: number[] | null;
+    items: MountExistingBatchItem[];
   }) => Promise<void>;
   insertMapStructureNode: (options: {
     mapPath: string;

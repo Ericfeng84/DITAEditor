@@ -378,38 +378,74 @@ export function createMapTreeSlice(
     },
 
     async mountExistingFileInMap({ mapPath, parentPath, targetFilePath, tagName, navtitle }) {
+      // One file is just a one-item batch, so both entry points share the same tag/format rules.
+      await get().mountExistingFilesInMap({
+        mapPath,
+        parentPath,
+        items: [{ targetFilePath, tagName, navtitle }],
+      });
+    },
+
+    async mountExistingFilesInMap({ mapPath, parentPath, items }) {
+      if (items.length === 0) return;
+      // Check out once for the whole batch: N check-outs would each round-trip the lock API.
       if (!(await get().ensureMapEditable(mapPath))) return;
       const state = get();
       const buf = state.mapBuffers[mapPath];
       if (!buf) return;
 
-      const relativeHref = computeRelativeDitaHref(mapPath, targetFilePath);
-      const kind = classifyDitaFileKind(targetFilePath);
-      const isSubmap = kind === 'ditamap' || tagName === 'mapref';
+      let nextXml = buf.xml;
+      let lastInsertedPath: number[] | null = null;
+      const mountedPaths: string[] = [];
 
-      const attrs: XmlAttributeEntry[] = [
-        { name: 'href', value: relativeHref, namespaceURI: null },
-      ];
-      if (isSubmap) {
-        // DITA 1.3 `@format` distinguishes a bookmap reference from a plain map reference.
-        attrs.push({
-          name: 'format',
-          value: /\.bookmap$/i.test(targetFilePath) ? 'bookmap' : 'ditamap',
-          namespaceURI: null,
+      for (const item of items) {
+        const targetFilePath = item.targetFilePath;
+        const relativeHref = computeRelativeDitaHref(mapPath, targetFilePath);
+        const kind = classifyDitaFileKind(targetFilePath);
+        // The file decides the reference element: a map cannot be mounted as a plain topicref,
+        // so a `.ditamap` / `.bookmap` target always becomes `<mapref>` (format=ditamap|bookmap).
+        const isSubmap = kind === 'ditamap' || item.tagName === 'mapref';
+        const tagName = isSubmap ? 'mapref' : 'topicref';
+
+        const attrs: XmlAttributeEntry[] = [
+          { name: 'href', value: relativeHref, namespaceURI: null },
+        ];
+        if (isSubmap) {
+          // DITA 1.3 `@format` distinguishes a bookmap reference from a plain map reference.
+          attrs.push({
+            name: 'format',
+            value: /\.bookmap$/i.test(targetFilePath) ? 'bookmap' : 'ditamap',
+            namespaceURI: null,
+          });
+        }
+        // Batch mode never invents a navtitle per file: a multi-selection keeps each topic's own
+        // title, and only an explicit single-selection navtitle is written.
+        const derivedTitle =
+          item.navtitle?.trim() ||
+          (items.length === 1 ? state.topicTitles[targetFilePath] : undefined);
+
+        const inserted = insertMapNode(nextXml, {
+          parentPath,
+          tagName,
+          attrs,
+          navtitle: derivedTitle,
         });
+        nextXml = inserted.xml;
+        lastInsertedPath = inserted.insertedPath;
+        mountedPaths.push(targetFilePath);
       }
-      const derivedTitle = navtitle?.trim() || state.topicTitles[targetFilePath];
 
-      const inserted = insertMapNode(buf.xml, {
-        parentPath,
-        tagName: isSubmap && tagName === 'topicref' ? 'mapref' : tagName,
-        attrs,
-        navtitle: derivedTitle,
-      });
+      const announcement =
+        mountedPaths.length === 1
+          ? t('status.mounted', { path: mountedPaths[0]! })
+          : t('status.mountedBatch', { count: mountedPaths.length });
 
-      get().mutateMapXml(mapPath, inserted.xml, t('status.mounted', { path: targetFilePath }));
+      // Exactly one `mutateMapXml` call => one undo entry for the whole batch.
+      get().mutateMapXml(mapPath, nextXml, announcement);
       set({
-        selectedMapNode: { mapPath, elementPath: inserted.insertedPath },
+        ...(lastInsertedPath
+          ? { selectedMapNode: { mapPath, elementPath: lastInsertedPath } }
+          : {}),
         inspectorTarget: 'map-node',
       });
     },

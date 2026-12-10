@@ -1,7 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { classifyDitaFileKind, computeRelativeDitaHref } from '@dita/core';
-import { Link2, X } from 'lucide-react';
+import { Check, Link2, Search, X } from 'lucide-react';
 import { useI18n } from '../i18n/index.js';
+import type { MountExistingBatchItem } from '../store/editor-store/types';
+
+/** Stable empty set so a host without mount information does not re-create it on every render. */
+const NO_MOUNTED_FILES: ReadonlySet<string> = new Set<string>();
 
 export interface MountExistingDialogProps {
   open: boolean;
@@ -9,27 +13,42 @@ export interface MountExistingDialogProps {
   parentLabel: string;
   availableFiles: string[];
   topicTitles: Record<string, string>;
+  /** Files the target map already references — shown as a `Mounted` badge, never hidden. */
+  mountedFiles?: ReadonlySet<string>;
   onClose: () => void;
-  onConfirm: (options: {
-    targetFilePath: string;
-    tagName: string;
-    navtitle?: string;
-  }) => void;
+  /** Legacy single-file contract; still used when only one file is selected. */
+  onConfirm?: (options: { targetFilePath: string; tagName: string; navtitle?: string }) => void;
+  /** Batch contract: one atomic map edit (a single undo step) for every selected file. */
+  onConfirmBatch?: (items: MountExistingBatchItem[]) => void;
 }
 
+/**
+ * Phase 26 — mount existing workspace files under the selected map node.
+ *
+ * The dialog starts as a searchable multi-select checklist instead of a bare `<select>`: authors
+ * mounting a chapter usually need five topics at once, and a native select forced five round-trips
+ * (five map writes, five undo steps). It keeps the tag / navtitle controls because those are
+ * per-reference decisions, but only exposes the navtitle input for a single selection — writing one
+ * `navtitle` into ten `topicref`s would flatten every topic's own title.
+ */
 export function MountExistingDialog({
   open,
   mapPath,
   parentLabel,
   availableFiles,
   topicTitles,
+  mountedFiles = NO_MOUNTED_FILES,
   onClose,
   onConfirm,
+  onConfirmBatch,
 }: MountExistingDialogProps) {
   const { t } = useI18n();
   const titleId = useId();
+  const searchId = useId();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const [selectedFile, setSelectedFile] = useState('');
+  const [search, setSearch] = useState('');
+  const [unmountedOnly, setUnmountedOnly] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
   const [tagName, setTagName] = useState('topicref');
   const [navtitle, setNavtitle] = useState('');
 
@@ -38,20 +57,23 @@ export function MountExistingDialog({
     [availableFiles, mapPath],
   );
 
+  // Reset the whole draft every time the dialog opens, so a cancelled batch never leaks into the
+  // next mount and a reopened dialog never starts with files from another node.
+  useEffect(() => {
+    if (!open) return;
+    setSearch('');
+    setUnmountedOnly(false);
+    setSelected([]);
+    setTagName('topicref');
+    setNavtitle('');
+  }, [open]);
+
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (open) {
-      const first = mountableFiles[0] ?? '';
-      setSelectedFile(first);
-      const kind = classifyDitaFileKind(first);
-      setTagName(kind === 'ditamap' ? 'mapref' : 'topicref');
-      setNavtitle(topicTitles[first] ?? '');
-      if (!dialog.open) dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [open, mountableFiles, topicTitles]);
+    if (open && !dialog.open) dialog.showModal();
+    else if (!open && dialog.open) dialog.close();
+  }, [open]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -64,16 +86,63 @@ export function MountExistingDialog({
     return () => dialog.removeEventListener('close', handleClose);
   }, [onClose]);
 
-  const previewHref = selectedFile ? computeRelativeDitaHref(mapPath, selectedFile) : '';
+  const visibleFiles = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return mountableFiles.filter((path) => {
+      if (unmountedOnly && mountedFiles.has(path)) return false;
+      if (!needle) return true;
+      const title = topicTitles[path] ?? '';
+      return path.toLowerCase().includes(needle) || title.toLowerCase().includes(needle);
+    });
+  }, [mountableFiles, mountedFiles, search, topicTitles, unmountedOnly]);
+
+  const singleSelection = selected.length === 1 ? selected[0]! : null;
+  // A `.ditamap` / `.bookmap` can only be referenced as `<mapref>`, so the control reflects that
+  // instead of letting the author pick an invalid `<topicref>`.
+  const autoSubmap = singleSelection ? classifyDitaFileKind(singleSelection) === 'ditamap' : false;
+  const effectiveTagName = singleSelection
+    ? autoSubmap
+      ? 'mapref'
+      : tagName === 'mapref'
+        ? 'mapref'
+        : 'topicref'
+    : tagName;
+  const previewHref = singleSelection ? computeRelativeDitaHref(mapPath, singleSelection) : '';
+
+  const toggleFile = (path: string) => {
+    const next = selected.includes(path)
+      ? selected.filter((p) => p !== path)
+      : [...selected, path];
+    setSelected(next);
+    if (next.length === 1) setNavtitle(topicTitles[next[0]!] ?? '');
+    else if (next.length === 0) setNavtitle('');
+  };
+
+  const selectAllVisible = () => {
+    const next = [...selected, ...visibleFiles.filter((path) => !selected.includes(path))];
+    setSelected(next);
+    if (next.length === 1) setNavtitle(topicTitles[next[0]!] ?? '');
+  };
+
+  const clearSelection = () => {
+    setSelected([]);
+    setNavtitle('');
+  };
+
+  const buildItems = (): MountExistingBatchItem[] =>
+    selected.map((path) => ({
+      targetFilePath: path,
+      tagName: classifyDitaFileKind(path) === 'ditamap' ? 'mapref' : tagName,
+      // Only a single selection can carry an explicit navtitle.
+      navtitle: selected.length === 1 ? navtitle.trim() || undefined : undefined,
+    }));
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedFile) return;
-    onConfirm({
-      targetFilePath: selectedFile,
-      tagName,
-      navtitle: navtitle.trim() || undefined,
-    });
+    if (selected.length === 0) return;
+    const items = buildItems();
+    if (onConfirmBatch) onConfirmBatch(items);
+    else if (onConfirm) for (const item of items) onConfirm(item);
     dialogRef.current?.close('ok');
   };
 
@@ -82,7 +151,7 @@ export function MountExistingDialog({
       ref={dialogRef}
       aria-labelledby={titleId}
       {...({ closedby: 'any' } as Record<string, string>)}
-      className="dita-dialog w-full max-w-md rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl"
+      className="dita-dialog w-full max-w-lg rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl"
     >
       <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
         <div className="min-w-0">
@@ -106,31 +175,116 @@ export function MountExistingDialog({
 
       <form onSubmit={handleSubmit} className="space-y-3 p-5 text-xs">
         <div>
-          <label htmlFor="mount-file-select" className="mb-1 block font-medium text-slate-700">
+          <label htmlFor={searchId} className="mb-1 block font-medium text-slate-700">
             {t('mountDialog.pickFile')}
           </label>
-          <select
-            id="mount-file-select"
-            value={selectedFile}
-            onChange={(e) => {
-              const path = e.target.value;
-              setSelectedFile(path);
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
+            <input
+              id={searchId}
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t('mountDialog.searchPlaceholder')}
+              aria-label={t('mountDialog.searchAria')}
+              data-testid="mount-dialog-search"
+              className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-2.5 text-xs focus:border-blue-500 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-slate-600">
+            <input
+              type="checkbox"
+              checked={unmountedOnly}
+              onChange={(e) => setUnmountedOnly(e.target.checked)}
+              data-testid="mount-dialog-unmounted-only"
+              className="h-3.5 w-3.5 rounded border-slate-300"
+            />
+            {t('mountDialog.unmountedOnly')}
+          </label>
+          <div className="flex items-center gap-1.5">
+            <span className="tabular-nums text-[11px] text-slate-500">
+              {t('mountDialog.selectedCount', { count: selected.length })}
+            </span>
+            <button
+              type="button"
+              onClick={selectAllVisible}
+              disabled={visibleFiles.length === 0}
+              data-testid="mount-dialog-select-all"
+              className="rounded-md border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+            >
+              {t('mountDialog.selectAllVisible')}
+            </button>
+            <button
+              type="button"
+              onClick={clearSelection}
+              disabled={selected.length === 0}
+              data-testid="mount-dialog-clear"
+              className="rounded-md border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+            >
+              {t('mountDialog.clearSelection')}
+            </button>
+          </div>
+        </div>
+
+        <div
+          role="group"
+          aria-label={t('mountDialog.pickFile')}
+          className="max-h-60 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200"
+        >
+          {visibleFiles.length === 0 ? (
+            <p className="px-3 py-4 text-center text-[11px] text-slate-500">
+              {t('mountDialog.noMatch')}
+            </p>
+          ) : (
+            visibleFiles.map((path) => {
+              const checked = selected.includes(path);
+              const mounted = mountedFiles.has(path);
               const kind = classifyDitaFileKind(path);
-              if (kind === 'ditamap') {
-                setTagName('mapref');
-              } else if (tagName === 'mapref') {
-                setTagName('topicref');
-              }
-              setNavtitle(topicTitles[path] ?? '');
-            }}
-            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-blue-500 focus:outline-none"
-          >
-            {mountableFiles.map((f) => (
-              <option key={f} value={f}>
-                {f} {topicTitles[f] ? `— ${topicTitles[f]}` : ''}
-              </option>
-            ))}
-          </select>
+              return (
+                <label
+                  key={path}
+                  data-testid={`mount-existing-${path}`}
+                  className={`flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left transition-colors ${
+                    checked ? 'bg-blue-50' : 'hover:bg-slate-50'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleFile(path)}
+                    data-testid={`mount-existing-checkbox-${path}`}
+                    className="h-3.5 w-3.5 shrink-0 rounded border-slate-300"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1">
+                      <span className="truncate text-[11px] font-medium text-slate-800">
+                        {topicTitles[path] || path.split('/').pop() || path}
+                      </span>
+                      {mounted ? (
+                        <span
+                          data-testid={`mount-existing-mounted-${path}`}
+                          className="inline-flex items-center gap-0.5 rounded bg-emerald-50 px-1 py-px text-[9px] font-semibold uppercase tracking-wide text-emerald-700"
+                        >
+                          <Check className="h-2.5 w-2.5" aria-hidden="true" />
+                          {t('mountDialog.alreadyMounted')}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="block truncate font-mono text-[10px] text-slate-400">{path}</span>
+                  </span>
+                  <span className="shrink-0 rounded bg-slate-100 px-1 py-px font-mono text-[9px] text-slate-500">
+                    {kind === 'ditamap' ? '<mapref>' : '<topicref>'}
+                  </span>
+                </label>
+              );
+            })
+          )}
         </div>
 
         <div className="grid grid-cols-2 gap-3">
@@ -140,31 +294,49 @@ export function MountExistingDialog({
             </label>
             <select
               id="mount-tag-select"
-              value={tagName}
+              value={effectiveTagName}
+              disabled={autoSubmap}
+              title={autoSubmap ? t('mountDialog.autoTagHint') : undefined}
               onChange={(e) => setTagName(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-blue-500 focus:outline-none"
+              className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-blue-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-400"
             >
               <option value="topicref">&lt;topicref&gt;</option>
               <option value="mapref">&lt;mapref&gt;</option>
             </select>
+            {autoSubmap ? (
+              <p className="mt-1 text-[10px] text-slate-500">{t('mountDialog.autoTagHint')}</p>
+            ) : null}
           </div>
           <div>
             <label htmlFor="mount-navtitle" className="mb-1 block font-medium text-slate-700">
               {t('mountDialog.navtitle')}
             </label>
-            <input
-              id="mount-navtitle"
-              type="text"
-              value={navtitle}
-              onChange={(e) => setNavtitle(e.target.value)}
-              placeholder={t('mountDialog.navtitlePlaceholder')}
-              className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
-            />
+            {singleSelection ? (
+              <input
+                id="mount-navtitle"
+                type="text"
+                value={navtitle}
+                onChange={(e) => setNavtitle(e.target.value)}
+                placeholder={t('mountDialog.navtitlePlaceholder')}
+                className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+              />
+            ) : (
+              <p className="rounded-lg border border-dashed border-slate-200 px-2.5 py-1.5 text-[10px] leading-snug text-slate-500">
+                {t('mountDialog.batchNavtitleHint')}
+              </p>
+            )}
           </div>
         </div>
 
         <div className="rounded-lg bg-slate-50 px-3 py-2 font-mono text-[11px] text-slate-600">
-          {t('mountDialog.hrefPreview')}<span className="text-blue-700">{previewHref || '—'}</span>
+          {singleSelection ? (
+            <>
+              {t('mountDialog.hrefPreview')}
+              <span className="text-blue-700">{previewHref || '—'}</span>
+            </>
+          ) : (
+            <span>{t('mountDialog.hrefPreviewBatch', { count: selected.length })}</span>
+          )}
         </div>
 
         <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
@@ -177,10 +349,13 @@ export function MountExistingDialog({
           </button>
           <button
             type="submit"
-            disabled={!selectedFile}
+            disabled={selected.length === 0}
+            data-testid="mount-dialog-submit"
             className="rounded-lg bg-blue-600 px-4 py-1.5 font-semibold text-white hover:bg-blue-700 disabled:opacity-40"
           >
-            {t('mountDialog.submit')}
+            {selected.length > 1
+              ? t('mountDialog.submitCount', { count: selected.length })
+              : t('mountDialog.submit')}
           </button>
         </div>
       </form>

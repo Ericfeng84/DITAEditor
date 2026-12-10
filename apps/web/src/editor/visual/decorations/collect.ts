@@ -51,12 +51,14 @@ export function collectDitaDecorations(
 
   // Active inline tag chrome: the caret sits *inside* an inline element (`<b>`, `<codeph>`,
   // `<xref>` …), so its opening/closing pills light up and "inside vs outside" stays obvious.
+  let activeInlinePos: number | null = null;
   if (!readOnly && selectionPos !== null) {
     const $sel = safeResolve(selectionPos);
     if ($sel) {
       for (let d = $sel.depth; d >= 1; d--) {
         if (!$sel.node(d).isInline) continue;
         const start = $sel.before(d);
+        activeInlinePos = start;
         decorations.push(
           Decoration.node(start, start + $sel.node(d).nodeSize, { class: 'dita-ox-active-inline' }),
         );
@@ -193,7 +195,9 @@ export function collectDitaDecorations(
                     sanitizeCssColor(fl.backcolor),
                   ),
                 {
-                  side: 3,
+                  // `-7` keeps the end flag strictly after the close pill (`-9`) but strictly before
+                  // the next adjacent outer-wrapped inline node's opening pill (`-1`).
+                  side: isOuterWrapped ? -7 : 3,
                   key: `dv-end-${pos}-${fl.att}-${fl.val}`,
                   ignoreSelection: true,
                 },
@@ -256,6 +260,7 @@ export function collectDitaDecorations(
     // 1. Oxygen-style opening & closing tags + profiling badges (when tagMode !== 'none')
     if (tagMode !== 'none' && tagName && !SKIP_TAG_DECORATION_NODES.has(typeName)) {
       const isSelected = activeNodePos === pos;
+      const isActiveInline = activeInlinePos === pos;
       const isUnknown = isUnknownPmNode(node);
       const isOuterWrapped = OUTER_WRAPPED_TAG_NODES.has(typeName);
 
@@ -290,13 +295,14 @@ export function collectDitaDecorations(
                 isContainerStrip,
                 isSelected,
                 isUnknown,
+                isActiveInline,
                 onSelect: callbacks.onSelectTagNode,
               },
               locale,
             ),
           {
             side: openSide,
-            key: `ox-open-${pos}-${tagName}-${tagMode}-${isSelected}`,
+            key: `ox-open-${pos}-${tagName}-${tagMode}-${isSelected}-${isActiveInline ? 1 : 0}`,
             ignoreSelection: true,
           },
         ),
@@ -331,13 +337,14 @@ export function collectDitaDecorations(
                 isContainerStrip,
                 isSelected,
                 isUnknown,
+                isActiveInline,
                 onSelect: callbacks.onSelectTagNode,
               },
               locale,
             ),
           {
             side: closeSide,
-            key: `ox-close-${pos}-${tagName}-${tagMode}-${isSelected}`,
+            key: `ox-close-${pos}-${tagName}-${tagMode}-${isSelected}-${isActiveInline ? 1 : 0}`,
             ignoreSelection: true,
           },
         ),

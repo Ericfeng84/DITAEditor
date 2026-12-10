@@ -116,7 +116,10 @@
 }
 
 .dita-prosemirror-doc .dita-ox-active-inline > .dita-ox-tag.dita-ox-open,
-.dita-prosemirror-doc .dita-ox-active-inline > .dita-ox-tag.dita-ox-close {
+.dita-prosemirror-doc .dita-ox-active-inline > .dita-ox-tag.dita-ox-close,
+/* Outer-wrapped inline refs render their pills outside the NodeView dom. */
+.dita-prosemirror-doc .dita-ox-tag[data-ox-active="true"].dita-ox-open,
+.dita-prosemirror-doc .dita-ox-tag[data-ox-active="true"].dita-ox-close {
   --ox-accent: #2563eb;
   --ox-bg: #dbeafe;
   --ox-border: #1d4ed8;

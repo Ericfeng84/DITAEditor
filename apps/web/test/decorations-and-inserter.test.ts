@@ -101,7 +101,11 @@ class FakeDomElement {
 function withFakeDocument<T>(fn: () => T): T {
   const globals = globalThis as { document?: unknown };
   const previous = globals.document;
-  globals.document = { createElement: (tag: string) => new FakeDomElement(tag) };
+  globals.document = {
+    createElement: (tag: string) => new FakeDomElement(tag),
+    // Tag pills carry inline chevron SVGs, so the double also has to serve `createElementNS`.
+    createElementNS: (_namespace: string, tag: string) => new FakeDomElement(tag),
+  };
   try {
     return fn();
   } finally {
@@ -792,5 +796,96 @@ describe('Block insertion from a stale intra-textblock position never splits <cm
     expect(outXml.indexOf('<note type="note">')).toBeGreaterThan(
       outXml.indexOf('<u>多渠道发布</u>。</p>'),
     );
+  });
+});
+
+/**
+ * `<keyword>` / `<xref>` / `<ph>` are rendered by `DitaRefInlineNodeView`, which puts the resolved
+ * keyref badge and the jump button *beside* `contentDOM`. Their Oxygen pills must therefore wrap
+ * OUTSIDE that NodeView dom (`pos` / `pos + nodeSize`) so the resolved value stays inside the tags.
+ */
+describe('Outer-wrapped inline ref tags (keyword / xref / ph)', () => {
+  const INLINE_REF_TYPES = ['dita_keyword', 'dita_xref', 'dita_ph'] as const;
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c"><title>T</title><conbody><p>A <keyword keyref="prod_name">Widget</keyword> B <xref href="x.dita" scope="local" format="dita">see also</xref> C <ph>inline</ph>.</p></conbody></concept>`;
+
+  function tagWidgetsOf(
+    set: ReturnType<typeof collectDitaDecorations>,
+    direction: 'open' | 'close',
+    pos: number,
+    tagName: string,
+  ) {
+    return set.find().filter((d) => {
+      const key = String(d.spec.key ?? '');
+      return key.startsWith(`ox-${direction}-${pos}-${tagName}-`);
+    });
+  }
+
+  it('places open/close pills at pos and pos + nodeSize, outside the NodeView dom', () => {
+    const { pmDoc } = xmlToPmDoc(xml);
+    const deco = collectDitaDecorations(pmDoc, 'full', null, noopCallbacks);
+    const all = deco.find();
+
+    for (const typeName of INLINE_REF_TYPES) {
+      const found = findNodes(pmDoc, typeName);
+      expect(found.length, `${typeName} must exist in the fixture`).toBe(1);
+      const { node, pos } = found[0]!;
+      const tagName = ditaTagOf(node);
+
+      const open = tagWidgetsOf(deco, 'open', pos, tagName);
+      const close = tagWidgetsOf(deco, 'close', pos, tagName);
+      expect(open, `${tagName} opening pill`).toHaveLength(1);
+      expect(close, `${tagName} closing pill`).toHaveLength(1);
+      // Widget decorations are zero-width: `from === to === position`.
+      expect(open[0]!.from).toBe(pos);
+      expect(open[0]!.to).toBe(pos);
+      expect(close[0]!.from).toBe(pos + node.nodeSize);
+      expect(close[0]!.to).toBe(pos + node.nodeSize);
+
+      // The old interior insertion points (`pos + 1`, `pos + nodeSize - 1`) must not host pills.
+      const interior = all.filter((d) => {
+        const key = String(d.spec.key ?? '');
+        const isTagPill =
+          (key.startsWith('ox-open-') || key.startsWith('ox-close-')) &&
+          key.includes(`-${tagName}-`);
+        return isTagPill && (d.from === pos + 1 || d.from === pos + node.nodeSize - 1);
+      });
+      expect(interior, `${tagName} pills must not sit inside contentDOM`).toHaveLength(0);
+    }
+  });
+
+  it('marks both pills with data-ox-active="true" when the caret is inside the element', () => {
+    const { pmDoc } = xmlToPmDoc(xml);
+
+    for (const typeName of INLINE_REF_TYPES) {
+      const { node, pos } = findNodes(pmDoc, typeName)[0]!;
+      const tagName = ditaTagOf(node);
+      // The caret sits on the first text character of the inline element.
+      const caret = pos + 2;
+      const activeDeco = collectDitaDecorations(pmDoc, 'full', null, noopCallbacks, caret);
+
+      withFakeDocument(() => {
+        for (const direction of ['open', 'close'] as const) {
+          const widget = tagWidgetsOf(activeDeco, direction, pos, tagName)[0]!;
+          const dom = (widget as unknown as { type: WidgetDecorationType }).type.toDOM(
+            {},
+            () => pos,
+          ) as unknown as FakeDomElement;
+          expect(dom.dataset.oxActive, `${tagName} ${direction}`).toBe('true');
+        }
+      });
+
+      // No caret inside (selectionPos `null`) → the pills stay in their idle styling.
+      const idleDeco = collectDitaDecorations(pmDoc, 'full', null, noopCallbacks);
+      withFakeDocument(() => {
+        const widget = tagWidgetsOf(idleDeco, 'open', pos, tagName)[0]!;
+        const dom = (widget as unknown as { type: WidgetDecorationType }).type.toDOM(
+          {},
+          () => pos,
+        ) as unknown as FakeDomElement;
+        expect(dom.dataset.oxActive, `${tagName} idle open`).toBeUndefined();
+      });
+    }
   });
 });

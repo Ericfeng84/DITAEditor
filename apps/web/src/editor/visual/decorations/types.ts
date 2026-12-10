@@ -114,6 +114,13 @@ export const OUTER_WRAPPED_TAG_NODES = new Set([
   'dita_image_block',
   'dita_simpletable',
   'cals_table',
+  // Inline `DitaRefInlineNodeView` elements render their resolved keyref badge and jump button as
+  // siblings around `contentDOM`; wrapping the pills outside `dom` keeps the value *inside* the tags.
+  'dita_keyword',
+  'dita_xref',
+  'dita_ph',
+  'dita_term',
+  'dita_abbreviated_form',
 ]);
 
 /**

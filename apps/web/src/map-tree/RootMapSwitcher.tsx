@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Lock, Map as MapIcon, Pin } from 'lucide-react';
+import { Check, ChevronDown, FilePlus2, Lock, Map as MapIcon, Pin } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { WorkspaceMapSummary } from '../services/workspace-api';
 import type { FileLock } from '../services/git-api';
@@ -30,6 +30,8 @@ export interface RootMapSwitcherProps {
   currentUserId?: string | null;
   /** Git diff plus in-memory buffers, used for the per-map dirty dot. */
   dirtyPaths?: ReadonlySet<string>;
+  /** Creates a new workspace `.ditamap`; omitted for viewers and read-only hosts. */
+  onNewMap?: () => void;
 }
 
 /**
@@ -55,6 +57,7 @@ export function RootMapSwitcher({
   locks,
   currentUserId = null,
   dirtyPaths,
+  onNewMap,
 }: RootMapSwitcherProps) {
   const { t } = useI18n();
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -237,6 +240,24 @@ export function RootMapSwitcher({
                 aria-hidden="true"
               />
               {isDefault ? t('mapTree.defaultRootMapActive') : t('mapTree.setDefaultRootMap')}
+            </button>
+          ) : null}
+
+          {onNewMap ? (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="root-map-new-map"
+              onClick={() => {
+                // Close first so the dialog opens over a settled tree instead of underneath the menu.
+                onOpenChange(false);
+                onNewMap();
+              }}
+              title={t('mapTree.newMapTooltip')}
+              className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left text-xs font-medium text-blue-700 hover:bg-blue-50"
+            >
+              <FilePlus2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+              {t('mapTree.newMap')}
             </button>
           ) : null}
         </div>
