@@ -47,12 +47,24 @@ export interface MapNodeRowActions {
     openedByKeyboard: boolean,
     restoreEl: HTMLElement | null,
   ) => void;
-  /** Phase 25 Stage 3 — root map kind, used for guided drop validation. */
+  /** Root map kind (fallback for submap children when `mapKindByPath` is unavailable). */
   mapKind?: DitaMapKind;
+  /**
+   * Real `kind` per composite map path (`<map>` vs `<bookmap>`), so a submap child never inherits
+   * the root map's kind for guided drop validation.
+   */
+  mapKindByPath?: Readonly<Record<string, DitaMapKind>>;
   /** Tag currently being dragged (`null` when no drag is in flight). */
   draggingTag?: string | null;
   /** Lets the panel learn which tag started dragging, so every row can show drop validity. */
   onDragTagChange?: (tagName: string | null) => void;
+  /** Localized structure issue per row, keyed `${ownerMapPath}#${elementPath.join('.')}`. */
+  structureIssueByNode?: Readonly<Record<string, string>>;
+}
+
+/** Row key used to attach a `checkXmlStructure()` issue to the map node it points at. */
+export function mapNodeIssueKey(ownerMapPath: string, elementPath: readonly number[]): string {
+  return `${ownerMapPath}#${elementPath.join('.')}`;
 }
 
 function NodeKindIcon({ data }: { data: CompositeMapTreeNode }) {
@@ -65,7 +77,12 @@ function NodeKindIcon({ data }: { data: CompositeMapTreeNode }) {
   if (data.tagName === 'topicgroup' || data.tagName === 'frontmatter' || data.tagName === 'backmatter') {
     return <Layers className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />;
   }
-  if (data.tagName === 'chapter' || data.tagName === 'appendix' || data.tagName === 'preface') {
+  if (
+    data.tagName === 'chapter' ||
+    data.tagName === 'appendix' ||
+    data.tagName === 'appendices' ||
+    data.tagName === 'preface'
+  ) {
     return <BookMarked className="h-3.5 w-3.5 shrink-0 text-blue-600" aria-hidden="true" />;
   }
   // Phase 25 Stage 3 — the rest of the Bookmap navigation vocabulary.
@@ -81,9 +98,10 @@ function NodeKindIcon({ data }: { data: CompositeMapTreeNode }) {
     data.tagName === 'tablelist' ||
     data.tagName === 'glossarylist' ||
     data.tagName === 'indexlist' ||
-    data.tagName === 'abbreviatedlist' ||
+    data.tagName === 'abbrevlist' ||
     data.tagName === 'trademarklist' ||
-    data.tagName === 'bibliolist'
+    data.tagName === 'bibliolist' ||
+    data.tagName === 'booklist'
   ) {
     return <ListOrdered className="h-3.5 w-3.5 shrink-0 text-indigo-600" aria-hidden="true" />;
   }
@@ -126,6 +144,8 @@ const TAG_PILL_STYLES: Record<string, string> = {
   chapter: 'bg-blue-100 text-blue-800',
   part: 'bg-slate-200 text-slate-700',
   appendix: 'bg-blue-100 text-blue-800',
+  appendices: 'bg-blue-100 text-blue-800',
+  booklist: 'bg-indigo-100 text-indigo-800',
   topichead: 'bg-slate-200 text-slate-700',
   topicgroup: 'bg-slate-100 text-slate-500',
   frontmatter: 'bg-indigo-100 text-indigo-800',
@@ -138,7 +158,7 @@ const TAG_PILL_STYLES: Record<string, string> = {
   tablelist: 'bg-indigo-100 text-indigo-800',
   glossarylist: 'bg-violet-100 text-violet-800',
   indexlist: 'bg-indigo-100 text-indigo-800',
-  abbreviatedlist: 'bg-indigo-100 text-indigo-800',
+  abbrevlist: 'bg-indigo-100 text-indigo-800',
   trademarklist: 'bg-indigo-100 text-indigo-800',
   bibliolist: 'bg-indigo-100 text-indigo-800',
   colophon: 'bg-slate-100 text-slate-600',
@@ -171,14 +191,24 @@ export function createMapTreeNodeRenderer(actions: MapNodeRowActions) {
         actions.onDragTagChange?.(null);
       }
     }, [actions, node, node.isDragging, data.tagName]);
-    const mapKind = actions.mapKind ?? 'map';
+    // Each row validates against ITS OWN map. A `<topicref>` into a `<bookmap>` child map must not
+    // be judged by the root map's `<map>` content model (and vice versa).
+    const mapKind = actions.mapKindByPath?.[data.ownerMapPath] ?? actions.mapKind ?? 'map';
     const draggingTag = actions.draggingTag ?? null;
+    /** Whether `tag` may live directly inside this row (submap rows accept their own root). */
+    const rowAccepts = (tag: string): boolean => {
+      if (!data.isSubmapRef) return canMapNodeAcceptChild(data.tagName, tag, mapKind);
+      const submapKind =
+        (data.resolvedTargetPath ? actions.mapKindByPath?.[data.resolvedTargetPath] : undefined) ??
+        mapKind;
+      const submapRootTag = submapKind === 'bookmap' ? 'bookmap' : 'map';
+      return canMapNodeAcceptChild(submapRootTag, tag, submapKind);
+    };
+    const canAcceptTopic = data.isSubmapRef || canMapNodeAcceptChild(data.tagName, 'topicref', mapKind);
     const dropValidity =
-      draggingTag && !node.isDragging
-        ? canMapNodeAcceptChild(data.tagName, draggingTag, mapKind)
-          ? 'valid'
-          : 'invalid'
-        : null;
+      draggingTag && !node.isDragging ? (rowAccepts(draggingTag) ? 'valid' : 'invalid') : null;
+    const structureIssue =
+      actions.structureIssueByNode?.[mapNodeIssueKey(data.ownerMapPath, data.elementPath)];
     // A `missing` target is a to-do (amber hint + quick fix); `escaped` / `cycle` are real errors.
     const targetStatus =
       data.targetStatus ?? (data.href && !data.targetExists ? 'missing' : undefined);
@@ -376,6 +406,20 @@ export function createMapTreeNodeRenderer(actions: MapNodeRowActions) {
           </button>
         ) : null}
 
+        {/* Content-model violation reported by `checkXmlStructure()` for the active map */}
+        {structureIssue ? (
+          <span
+            data-testid="map-structure-badge"
+            className="flex shrink-0 items-center"
+            title={t('mapTree.structureBadgeTitle', { message: structureIssue })}
+          >
+            <AlertTriangle
+              className="h-3.5 w-3.5 text-rose-500"
+              aria-label={t('mapTree.structureBadgeTitle', { message: structureIssue })}
+            />
+          </span>
+        ) : null}
+
         {/* Compact Tag Pill */}
         {data.tagName !== 'topicref' ? (
           <span
@@ -388,19 +432,24 @@ export function createMapTreeNodeRenderer(actions: MapNodeRowActions) {
 
         {/* Hover Actions */}
         <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={(ev) => {
-              ev.stopPropagation();
-              actions.onQuickAddChildTopic(data);
-            }}
-            title={t('mapNode.createChildTitle')}
-            aria-label={t('mapNode.createChildAria')}
-            className="rounded p-0.5 text-slate-400 hover:bg-blue-100 hover:text-blue-700"
-          >
-            <FilePlus2 className="h-3 w-3" aria-hidden="true" />
-          </button>
+          {/* Quick-add only where a `<topicref>` is actually legal: never on `<toc>`,
+              `<indexlist>`, `<colophon>`, `<booklists>`, `<appendices>`, … */}
+          {canAcceptTopic ? (
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="map-row-quick-add"
+              onClick={(ev) => {
+                ev.stopPropagation();
+                actions.onQuickAddChildTopic(data);
+              }}
+              title={t('mapNode.createChildTitle')}
+              aria-label={t('mapNode.createChildAria')}
+              className="rounded p-0.5 text-slate-400 hover:bg-blue-100 hover:text-blue-700"
+            >
+              <FilePlus2 className="h-3 w-3" aria-hidden="true" />
+            </button>
+          ) : null}
           <button
             type="button"
             tabIndex={-1}

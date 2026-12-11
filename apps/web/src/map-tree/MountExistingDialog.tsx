@@ -1,11 +1,29 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { classifyDitaFileKind, computeRelativeDitaHref } from '@dita/core';
+import { classifyDitaFileKind, computeRelativeDitaHref, type DitaMapKind } from '@dita/core';
 import { Check, Link2, Search, X } from 'lucide-react';
 import { useI18n } from '../i18n/index.js';
 import type { MountExistingBatchItem } from '../store/editor-store/types';
 
 /** Stable empty set so a host without mount information does not re-create it on every render. */
 const NO_MOUNTED_FILES: ReadonlySet<string> = new Set<string>();
+
+/**
+ * Placement decision for a batch mount at a `<bookmap>` root: the store needs to know whether to
+ * wrap the batch in a new `<chapter>`, mount the topics as top-level `<chapter>`/`<appendix>`, or
+ * place them inside an existing container (`targetParentPath`).
+ */
+export interface MountExistingPlacement {
+  targetParentPath?: number[] | null;
+  wrapInNewChapterTitle?: string;
+  rootMountTag?: 'chapter' | 'appendix';
+}
+
+/** Existing bookmap container the author may mount into (`<chapter>`, `<part>`, `<frontmatter>`…). */
+export interface MountTargetContainer {
+  label: string;
+  tagName: string;
+  parentPath: number[];
+}
 
 export interface MountExistingDialogProps {
   open: boolean;
@@ -15,11 +33,22 @@ export interface MountExistingDialogProps {
   topicTitles: Record<string, string>;
   /** Files the target map already references — shown as a `Mounted` badge, never hidden. */
   mountedFiles?: ReadonlySet<string>;
+  /** Real kind of the target map, so a `<bookmap>` root offers book-safe placements only. */
+  mapKind?: DitaMapKind;
+  /** Tag of the receiving element; `'bookmap'` marks the root-mount case. */
+  parentTag?: string;
+  /** Existing containers of the target map, offered as explicit mount targets. */
+  targetContainers?: readonly MountTargetContainer[];
+  /** false when `<appendices>` already exists, because a top-level `<appendix>` would be invalid. */
+  allowRootAppendix?: boolean;
   onClose: () => void;
   /** Legacy single-file contract; still used when only one file is selected. */
-  onConfirm?: (options: { targetFilePath: string; tagName: string; navtitle?: string }) => void;
+  onConfirm?: (
+    options: { targetFilePath: string; tagName: string; navtitle?: string },
+    placement?: MountExistingPlacement,
+  ) => void;
   /** Batch contract: one atomic map edit (a single undo step) for every selected file. */
-  onConfirmBatch?: (items: MountExistingBatchItem[]) => void;
+  onConfirmBatch?: (items: MountExistingBatchItem[], placement?: MountExistingPlacement) => void;
 }
 
 /**
@@ -38,6 +67,10 @@ export function MountExistingDialog({
   availableFiles,
   topicTitles,
   mountedFiles = NO_MOUNTED_FILES,
+  mapKind,
+  parentTag,
+  targetContainers,
+  allowRootAppendix = true,
   onClose,
   onConfirm,
   onConfirmBatch,
@@ -51,6 +84,10 @@ export function MountExistingDialog({
   const [selected, setSelected] = useState<string[]>([]);
   const [tagName, setTagName] = useState('topicref');
   const [navtitle, setNavtitle] = useState('');
+  // Bookmap root only: explicit placement (`new-chapter` / `root-chapter` / `root-appendix` /
+  // `container:<index>`). `null` means “no explicit choice yet”, which follows the smart default.
+  const [mountTargetChoice, setMountTargetChoice] = useState<string | null>(null);
+  const [chapterTitle, setChapterTitle] = useState('');
 
   const mountableFiles = useMemo(
     () => availableFiles.filter((p) => p !== mapPath),
@@ -66,6 +103,8 @@ export function MountExistingDialog({
     setSelected([]);
     setTagName('topicref');
     setNavtitle('');
+    setMountTargetChoice(null);
+    setChapterTitle('');
   }, [open]);
 
   useEffect(() => {
@@ -109,6 +148,50 @@ export function MountExistingDialog({
     : tagName;
   const previewHref = singleSelection ? computeRelativeDitaHref(mapPath, singleSelection) : '';
 
+  // ---- Bookmap root placement ---------------------------------------------------------------
+  // A `<topicref>` / `<mapref>` may never be a direct child of `<bookmap>`, so a root mount always
+  // resolves to a chapter/appendix wrapper or an existing container. The default follows the batch:
+  // several files or any sub-map need a new `<chapter>` (a `<mapref>` cannot be a bookmap child),
+  // a single topic goes into an existing `<chapter>` when the book already has one.
+  const isBookmapRoot = mapKind === 'bookmap' && parentTag === 'bookmap';
+  const containers = targetContainers ?? [];
+  const anySubmapSelected = selected.some((path) => classifyDitaFileKind(path) === 'ditamap');
+  const defaultChapterTitle = t('mountDialog.defaultChapterTitle');
+  const preferredChapterIndex = containers.findIndex((c) => c.tagName === 'chapter');
+  const defaultMountTarget = !isBookmapRoot
+    ? null
+    : selected.length > 1 || anySubmapSelected || preferredChapterIndex < 0
+      ? 'new-chapter'
+      : `container:${preferredChapterIndex}`;
+
+  // An explicit choice is honoured only while it still describes a legal placement.
+  const resolvedMountTarget = (() => {
+    if (!isBookmapRoot) return 'parent';
+    const raw = mountTargetChoice ?? defaultMountTarget ?? 'new-chapter';
+    if (raw.startsWith('container:')) {
+      if (containers[Number(raw.slice('container:'.length))]) return raw;
+      return preferredChapterIndex >= 0 ? `container:${preferredChapterIndex}` : 'new-chapter';
+    }
+    if (raw === 'root-chapter') return anySubmapSelected ? 'new-chapter' : 'root-chapter';
+    if (raw === 'root-appendix') {
+      return !allowRootAppendix || anySubmapSelected ? 'new-chapter' : 'root-appendix';
+    }
+    return 'new-chapter';
+  })();
+
+  const placementForTarget = (): MountExistingPlacement | undefined => {
+    if (!isBookmapRoot) return undefined;
+    if (resolvedMountTarget === 'new-chapter') {
+      return { wrapInNewChapterTitle: chapterTitle.trim() || defaultChapterTitle };
+    }
+    if (resolvedMountTarget.startsWith('container:')) {
+      const container = containers[Number(resolvedMountTarget.slice('container:'.length))];
+      if (container) return { targetParentPath: container.parentPath };
+      return { wrapInNewChapterTitle: chapterTitle.trim() || defaultChapterTitle };
+    }
+    return { rootMountTag: resolvedMountTarget === 'root-appendix' ? 'appendix' : 'chapter' };
+  };
+
   const toggleFile = (path: string) => {
     const next = selected.includes(path)
       ? selected.filter((p) => p !== path)
@@ -141,8 +224,18 @@ export function MountExistingDialog({
     e.preventDefault();
     if (selected.length === 0) return;
     const items = buildItems();
-    if (onConfirmBatch) onConfirmBatch(items);
-    else if (onConfirm) for (const item of items) onConfirm(item);
+    // Only pass a placement for a bookmap-root mount, so every non-bookmap host keeps the
+    // original single-argument callback contract.
+    const placement = placementForTarget();
+    if (onConfirmBatch) {
+      if (placement) onConfirmBatch(items, placement);
+      else onConfirmBatch(items);
+    } else if (onConfirm) {
+      for (const item of items) {
+        if (placement) onConfirm(item, placement);
+        else onConfirm(item);
+      }
+    }
     dialogRef.current?.close('ok');
   };
 
@@ -286,6 +379,100 @@ export function MountExistingDialog({
             })
           )}
         </div>
+
+        {isBookmapRoot ? (
+          <div
+            data-testid="mount-bookmap-target"
+            className="rounded-lg border border-sky-200 bg-sky-50/60 px-3 py-2"
+          >
+            <p className="text-[11px] font-semibold text-sky-900">{t('mountDialog.bookmapTarget')}</p>
+            <div className="mt-1.5 space-y-1">
+              <label className="flex items-start gap-1.5 text-[11px] text-slate-700">
+                <input
+                  type="radio"
+                  name="mount-bookmap-target"
+                  data-testid="mount-target-new-chapter"
+                  checked={resolvedMountTarget === 'new-chapter'}
+                  onChange={() => setMountTargetChoice('new-chapter')}
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                />
+                <span>{t('mountDialog.newChapterOption')}</span>
+              </label>
+              {resolvedMountTarget === 'new-chapter' ? (
+                <div className="ml-5">
+                  <label
+                    htmlFor="mount-new-chapter-title"
+                    className="mb-1 block text-[10px] font-medium text-slate-600"
+                  >
+                    {t('mountDialog.newChapterTitle')}
+                  </label>
+                  <input
+                    id="mount-new-chapter-title"
+                    type="text"
+                    value={chapterTitle}
+                    onChange={(e) => setChapterTitle(e.target.value)}
+                    placeholder={defaultChapterTitle}
+                    data-testid="mount-new-chapter-title"
+                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1 text-xs focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+              ) : null}
+              {containers.map((container, index) => (
+                <label
+                  key={`${container.tagName}-${index}`}
+                  className="flex items-start gap-1.5 text-[11px] text-slate-700"
+                >
+                  <input
+                    type="radio"
+                    name="mount-bookmap-target"
+                    data-testid={`mount-target-container-${container.tagName}`}
+                    checked={resolvedMountTarget === `container:${index}`}
+                    onChange={() => setMountTargetChoice(`container:${index}`)}
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                  />
+                  <span>{container.label}</span>
+                  <code className="font-mono text-[10px] text-slate-500">
+                    &lt;{container.tagName}&gt;
+                  </code>
+                </label>
+              ))}
+              <label className="flex items-start gap-1.5 text-[11px] text-slate-700">
+                <input
+                  type="radio"
+                  name="mount-bookmap-target"
+                  data-testid="mount-target-root-chapter"
+                  disabled={anySubmapSelected}
+                  checked={resolvedMountTarget === 'root-chapter'}
+                  onChange={() => setMountTargetChoice('root-chapter')}
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                />
+                <span>{t('mountDialog.rootChapterOption')}</span>
+              </label>
+              <label className="flex items-start gap-1.5 text-[11px] text-slate-700">
+                <input
+                  type="radio"
+                  name="mount-bookmap-target"
+                  data-testid="mount-target-root-appendix"
+                  disabled={anySubmapSelected || !allowRootAppendix}
+                  checked={resolvedMountTarget === 'root-appendix'}
+                  onChange={() => setMountTargetChoice('root-appendix')}
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                />
+                <span>{t('mountDialog.rootAppendixOption')}</span>
+              </label>
+              {anySubmapSelected ? (
+                <p data-testid="mount-bookmap-submap-hint" className="text-[10px] leading-snug text-amber-700">
+                  {t('mountDialog.bookmapMaprefHint')}
+                </p>
+              ) : null}
+              {!allowRootAppendix ? (
+                <p data-testid="mount-bookmap-appendix-hint" className="text-[10px] leading-snug text-amber-700">
+                  {t('mountDialog.appendixUnavailable')}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
 
         <div className="grid grid-cols-2 gap-3">
           <div>

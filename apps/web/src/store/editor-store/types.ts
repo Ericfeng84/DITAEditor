@@ -393,7 +393,20 @@ export interface EditorWorkbenchState {
     mapPath: string;
     parentPath: number[] | null;
     items: MountExistingBatchItem[];
+    /**
+     * Bookmap-safe batch placement: create this `<chapter>` first and mount every item inside it
+     * (one atomic, single-undo edit). Required when the target is a `<bookmap>` root and the batch
+     * mixes `.ditamap` / `.bookmap` files.
+     */
+    wrapInNewChapterTitle?: string;
+    /** Bookmap-safe batch placement: mount every `.dita` topic directly as `<chapter>` / `<appendix>`. */
+    rootMountTag?: 'chapter' | 'appendix';
   }) => Promise<void>;
+  /**
+   * One-click Bookmap structure repair (`repairBookmapStructure`): stray `<keydef>`, direct
+   * navigation entries, backmatter lists and child order are fixed in ONE undoable map edit.
+   */
+  repairMapStructure: (mapPath: string) => Promise<void>;
   insertMapStructureNode: (options: {
     mapPath: string;
     parentPath: number[] | null;

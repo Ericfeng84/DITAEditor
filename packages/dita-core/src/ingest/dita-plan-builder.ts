@@ -22,6 +22,15 @@ import type {
 
 const ELEMENT_NODE = 1;
 
+/** Direct `<bookmap>` slots that must stay behind the last `<chapter>` (OASIS `bookmap.mod`). */
+const BOOKMAP_CHAPTER_TRAILING_TAGS: ReadonlySet<string> = new Set([
+  'part',
+  'appendices',
+  'appendix',
+  'backmatter',
+  'reltable',
+]);
+
 const DEFAULT_FOLDER_BY_TYPE: Record<DitaTopicTemplateType, string> = {
   concept: 'concepts',
   task: 'tasks',
@@ -411,13 +420,19 @@ export function mountTopicsIntoExistingMap(
     throw new Error('Mount parent element path does not resolve inside the map.');
   }
 
-  const tagName = options.mountTagName?.trim() || 'topicref';
+  // A `<bookmap>` root has no `<topicref>` slot: imported topics become chapters, and the insertion
+  // anchor is the first OASIS slot that must stay behind every `<chapter>`.
+  const isBookmapRoot = parent === root && root.tagName === 'bookmap';
+  const tagName = options.mountTagName?.trim() || (isBookmapRoot ? 'chapter' : 'topicref');
 
   const anchor =
     parent === root
       ? (Array.from(parent.childNodes).find(
           (child): child is slimdom.Element =>
-            child.nodeType === ELEMENT_NODE && (child as slimdom.Element).tagName === 'reltable',
+            child.nodeType === ELEMENT_NODE &&
+            (isBookmapRoot
+              ? BOOKMAP_CHAPTER_TRAILING_TAGS.has((child as slimdom.Element).tagName)
+              : (child as slimdom.Element).tagName === 'reltable'),
         ) ?? null)
       : null;
 

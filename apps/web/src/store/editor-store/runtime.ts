@@ -65,6 +65,9 @@ export function createStoreRuntime(set: StoreSet, get: StoreGet) {
       storeRuntimeState.semanticsDebounceTimer = null;
       if (generation !== storeRuntimeState.workspaceGeneration) return;
       void get().refreshSemantics();
+      // A map / DITAVAL edit changes keyspace and structure diagnostics too, so the Problems panel
+      // must refresh on the same debounce — previously only topics were reactive.
+      void get().refreshDiagnostics();
     }, 400);
   };
 

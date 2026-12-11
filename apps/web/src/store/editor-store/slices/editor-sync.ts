@@ -222,7 +222,10 @@ export function createEditorSyncSlice(
       }
 
       if (state.workspaceMode === 'memory') {
-        if ((isMap || active?.kind === 'ditaval') && checkOk) {
+        // Maps and DITAVALs drive the keyspace, the Problems panel and the bookmap repair offer, so
+        // the semantics/diagnostics refresh must also run for a mid-keystroke malformed buffer —
+        // otherwise an XML syntax error typed into a `.ditamap` never surfaces reactively.
+        if (isMap || active?.kind === 'ditaval') {
           runtime.scheduleSemanticsRefresh();
         } else if (active?.kind === 'topic') {
           runtime.scheduleOverlayRefresh(activePath, xml);

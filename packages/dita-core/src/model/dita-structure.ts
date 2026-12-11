@@ -37,6 +37,18 @@ export type SequenceOccurrence = 'required' | 'optional' | 'zeroOrMore' | 'oneOr
 export interface DitaSequenceSlot {
   readonly tags: readonly string[];
   readonly occurrence: SequenceOccurrence;
+  /**
+   * The alternatives are mutually exclusive even when the slot repeats — e.g. the OASIS
+   * `(appendices? | appendix*)` slot of a bookmap, where `<appendices>` and a bare `<appendix>`
+   * must never be mixed.
+   */
+  readonly exclusive?: boolean;
+  /**
+   * Per-tag occurrence override for a slot whose alternatives have different cardinality,
+   * e.g. `{ appendices: 'optional', appendix: 'zeroOrMore' }`. When present it replaces the
+   * slot-wide `occurrence` for cardinality checks of the listed tags.
+   */
+  readonly tagOccurrences?: Readonly<Record<string, SequenceOccurrence>>;
 }
 
 export type StructureIssueCode =
@@ -92,11 +104,25 @@ export function formatStructureIssue(
   issue: StructureIssueMessageInput,
   locale: UiLocale | string = 'zh-CN',
 ): string {
-  return coreT(locale, STRUCTURE_MESSAGE_KEYS[issue.code], {
+  const key = structureMessageKey(issue);
+  return coreT(locale, key, {
     parent: issue.parentTag,
     child: issue.childTag,
     expected: (issue.expectedTags ?? []).map((tag) => `<${tag}>`).join(' | '),
   });
+}
+
+/**
+ * Pick the accurate i18n key for a structure issue. `child-not-allowed` is the one code whose
+ * explanation depends on the container: nearly every instance is an ordinary OASIS content-model
+ * violation, only the strict `task.dtd` narrowing of `<taskbody>` deserves the shell-specific
+ * message, and an `EMPTY` element has no content model at all.
+ */
+function structureMessageKey(issue: StructureIssueMessageInput): CoreMessageKey {
+  if (issue.code !== 'child-not-allowed') return STRUCTURE_MESSAGE_KEYS[issue.code];
+  if (issue.parentTag === 'taskbody') return 'structure.strictTaskChildNotAllowed';
+  if (!issue.expectedTags || issue.expectedTags.length === 0) return 'structure.emptyChildNotAllowed';
+  return 'structure.childNotAllowed';
 }
 
 const required = (...tags: string[]): DitaSequenceSlot => ({ tags, occurrence: 'required' });
@@ -383,18 +409,25 @@ export const DITA_SEQUENCE_MODEL: Readonly<Record<string, readonly DitaSequenceS
   dlentry: [some('dt'), some('dd')],
 
   // OASIS DITA 1.3 bookmap.mod — the book hierarchy is strictly ordered.
-  // `bookmap.content` = (booktitle?, bookmeta?, frontmatter?, (part | chapter)*,
-  //                      appendix*, backmatter?, reltable*)
+  // `bookmap.content` = ((title | booktitle)?, bookmeta?, frontmatter?, chapter*, part*,
+  //                      (appendices | appendix*), backmatter?, reltable*)
   bookmap: [
-    optional('booktitle'),
+    optional('title', 'booktitle'),
     optional('bookmeta'),
     optional('frontmatter'),
-    many('part', 'chapter'),
-    many('appendix'),
+    many('chapter'),
+    many('part'),
+    {
+      tags: ['appendices', 'appendix'],
+      occurrence: 'zeroOrMore',
+      exclusive: true,
+      tagOccurrences: { appendices: 'optional', appendix: 'zeroOrMore' },
+    },
     optional('backmatter'),
     many('reltable'),
   ],
-  booktitle: [optional('booklibrary'), required('mainbooktitle'), optional('booktitlealt')],
+  // `booktitle.content` = (booklibrary?, mainbooktitle, booktitlealt*)
+  booktitle: [optional('booklibrary'), required('mainbooktitle'), many('booktitlealt')],
   // `bookmeta.content` (OASIS `bookmap.mod`): author* comes before bookid?, and the
   // `publisher`/`publishername` specializations of `data` come after `printlocation`/`published`.
   bookmeta: [
@@ -419,18 +452,20 @@ export const DITA_SEQUENCE_MODEL: Readonly<Record<string, readonly DitaSequenceS
     many('bookrights'),
     many('data'),
   ],
+  // `bookid.content` = (bookpartno?, edition?, isbn?, booknumber?, volume?, maintainer?)
   bookid: [
-    many('bookpartno'),
+    optional('bookpartno'),
     optional('edition'),
     optional('isbn'),
     optional('booknumber'),
-    many('volume'),
+    optional('volume'),
     optional('maintainer'),
   ],
+  // `bookrights.content` = (copyrfirst, copyrlast?, bookowner, bookrestriction?, summary?)
   bookrights: [
     optional('copyrfirst'),
     optional('copyrlast'),
-    optional('bookowner'),
+    required('bookowner'),
     optional('bookrestriction'),
     optional('summary'),
   ],
@@ -441,49 +476,143 @@ export const DITA_SEQUENCE_MODEL: Readonly<Record<string, readonly DitaSequenceS
     many('published'),
     many('publisher', 'publishername', 'publishtype', 'data'),
   ],
-  bookchangehistory: [some('bookevent')],
+  // `bookchangehistory.content` = (reviewed | edited | tested | approved | bookevent)*
+  bookchangehistory: [
+    many('reviewed'),
+    many('edited'),
+    many('tested'),
+    many('approved'),
+    many('bookevent'),
+  ],
   bookevent: [
     optional('bookeventtype'),
-    optional('revision'),
-    optional('person', 'organization'),
+    many('organization', 'person'),
+    optional('revisionid'),
+    optional('started'),
+    optional('completed'),
+    optional('summary'),
+    many('data'),
+  ],
+  // reviewed / edited / tested / approved: ((organization | person)*, (revisionid)?, started?,
+  // completed?, summary?) — reviewed additionally omits the revision/date slots.
+  reviewed: [many('organization', 'person'), optional('summary')],
+  edited: [
+    many('organization', 'person'),
+    optional('revisionid'),
+    optional('started'),
+    optional('completed'),
     optional('summary'),
   ],
-  frontmatter: [
-    optional('bookabstract'),
-    optional('draftintro'),
-    optional('dedication'),
-    optional('preface'),
-    optional('notices'),
-    optional('booklists'),
-    optional('colophon'),
+  tested: [
+    many('organization', 'person'),
+    optional('revisionid'),
+    optional('started'),
+    optional('completed'),
+    optional('summary'),
   ],
-  backmatter: [
-    optional('amendments'),
-    optional('booklists'),
-    optional('colophon'),
-    optional('dedication'),
-    optional('glossarylist'),
-    optional('indexlist'),
-    optional('notices'),
+  approved: [
+    many('organization', 'person'),
+    optional('revisionid'),
+    optional('started'),
+    optional('completed'),
+    optional('summary'),
   ],
-  booklists: [
-    optional('toc'),
-    optional('figurelist'),
-    optional('tablelist'),
-    optional('glossarylist'),
-    optional('indexlist'),
-    optional('abbreviatedlist'),
-    optional('trademarklist'),
-    optional('bibliolist'),
+  started: [required('year'), required('month'), required('day')],
+  completed: [required('year'), required('month'), required('day')],
+  // `frontmatter` / `backmatter` / `booklists` are unordered `(...)*` content models in
+  // OASIS `bookmap.mod`, so they intentionally have no ordered slots here.
+  appendices: [optional('topicmeta'), many('appendix')],
+  // Bookmap navigation containers: the leading `<topicmeta>` slot is ordered, the topicref tail is
+  // an unordered repeating mix (drag-and-drop reorder inside a chapter must stay free).
+  part: [
+    optional('topicmeta'),
+    many(
+      'chapter',
+      'topicref',
+      'mapref',
+      'topichead',
+      'topicgroup',
+      'keydef',
+      'topicset',
+      'anchorref',
+      'ditavalref',
+      'glossref',
+    ),
   ],
-  // Navigation containers: the leading `<topicmeta>` slot is ordered, the topicref tail is an
-  // unordered repeating mix (drag-and-drop reorder inside a chapter must stay free).
-  part: [optional('topicmeta'), many('chapter'), many('topicref', 'mapref', 'topichead', 'topicgroup', 'keydef', 'topicset', 'anchorref', 'ditavalref')],
-  chapter: [optional('topicmeta'), many('topicref', 'mapref', 'topichead', 'topicgroup', 'keydef', 'topicset', 'anchorref', 'ditavalref')],
-  appendix: [optional('topicmeta'), many('topicref', 'mapref', 'topichead', 'topicgroup', 'keydef', 'topicset', 'anchorref', 'ditavalref')],
-  preface: [optional('topicmeta'), many('topicref', 'mapref', 'topichead', 'topicgroup', 'keydef', 'topicset', 'anchorref', 'ditavalref')],
-  notices: [optional('topicmeta'), many('topicref', 'mapref', 'topichead', 'topicgroup', 'keydef', 'topicset', 'anchorref', 'ditavalref')],
-  glossarylist: [optional('topicmeta'), many('glossref', 'topicref', 'mapref', 'keydef', 'topichead', 'topicgroup')],
+  chapter: [
+    optional('topicmeta'),
+    many(
+      'topicref',
+      'mapref',
+      'topichead',
+      'topicgroup',
+      'keydef',
+      'topicset',
+      'anchorref',
+      'ditavalref',
+      'glossref',
+    ),
+  ],
+  appendix: [
+    optional('topicmeta'),
+    many(
+      'topicref',
+      'mapref',
+      'topichead',
+      'topicgroup',
+      'keydef',
+      'topicset',
+      'anchorref',
+      'ditavalref',
+      'glossref',
+    ),
+  ],
+  draftintro: [
+    optional('topicmeta'),
+    many(
+      'topicref',
+      'mapref',
+      'topichead',
+      'topicgroup',
+      'keydef',
+      'topicset',
+      'anchorref',
+      'ditavalref',
+      'glossref',
+    ),
+  ],
+  preface: [
+    optional('topicmeta'),
+    many(
+      'topicref',
+      'mapref',
+      'topichead',
+      'topicgroup',
+      'keydef',
+      'topicset',
+      'anchorref',
+      'ditavalref',
+      'glossref',
+    ),
+  ],
+  notices: [
+    optional('topicmeta'),
+    many(
+      'topicref',
+      'mapref',
+      'topichead',
+      'topicgroup',
+      'keydef',
+      'topicset',
+      'anchorref',
+      'ditavalref',
+      'glossref',
+    ),
+  ],
+  glossarylist: [
+    optional('topicmeta'),
+    many('glossref', 'topicref', 'mapref', 'keydef', 'topichead', 'topicgroup'),
+  ],
   glossref: [optional('topicmeta')],
 };
 
@@ -554,6 +683,8 @@ export function validateChildSequence(
 
   const issues: StructureIssue[] = [];
   const counts = new Map<number, number>();
+  /** Per-slot, per-tag counts used by `tagOccurrences` slots like `(appendices? | appendix*)`. */
+  const tagCounts = new Map<number, Map<string, number>>();
   const slotTags = new Map<number, Set<string>>();
   let lastRank = -1;
 
@@ -594,13 +725,19 @@ export function validateChildSequence(
     }
 
     const slot = slots[rank]!;
-    const single = isSingleOccurrence(slot);
     const seen = slotTags.get(rank) ?? new Set<string>();
     const prevCount = counts.get(rank) ?? 0;
+    const prevTagCount = tagCounts.get(rank)?.get(childTag) ?? 0;
+    const occurrenceForTag = slot.tagOccurrences?.[childTag] ?? slot.occurrence;
+    const atMostOne = occurrenceForTag === 'required' || occurrenceForTag === 'optional';
+    // `exclusive` slots (`(appendices? | appendix*)`) never mix alternatives, even though the
+    // slot repeats; a single-occurrence `(a | b)?` slot is implicitly exclusive.
+    const exclusiveChoice =
+      slot.exclusive === true || (isSingleOccurrence(slot) && slot.tags.length > 1);
 
-    // 1. Exclusive choice violation on a single-occurrence `(a | b)?` slot takes precedence over
-    //    out-of-order: moving the element elsewhere cannot resolve an exclusive conflict.
-    if (single && slot.tags.length > 1 && seen.size > 0 && !seen.has(childTag)) {
+    // 1. Exclusive choice violation takes precedence over out-of-order: moving the element
+    //    elsewhere cannot resolve an exclusive conflict.
+    if (exclusiveChoice && seen.size > 0 && !seen.has(childTag)) {
       issues.push({
         code: 'slot-exclusive',
         parentTag,
@@ -612,9 +749,10 @@ export function validateChildSequence(
       continue;
     }
 
-    // 2. Single-occurrence cardinality violation takes precedence over out-of-order: a second
-    //    `<title>` after `<body>` must be removed/merged, not moved before `<body>`.
-    if (single && prevCount >= 1) {
+    // 2. Cardinality violation takes precedence over out-of-order: a second `<title>` after
+    //    `<body>` must be removed/merged, not moved before `<body>`. For `tagOccurrences` slots
+    //    the per-tag occurrence decides (`appendices?` allows one, `appendix*` allows many).
+    if (atMostOne && (slot.tagOccurrences ? prevTagCount : prevCount) >= 1) {
       counts.set(rank, prevCount + 1);
       issues.push({
         code: 'child-cardinality',
@@ -630,6 +768,9 @@ export function validateChildSequence(
     seen.add(childTag);
     slotTags.set(rank, seen);
     counts.set(rank, prevCount + 1);
+    const rankTagCounts = tagCounts.get(rank) ?? new Map<string, number>();
+    rankTagCounts.set(childTag, prevTagCount + 1);
+    tagCounts.set(rank, rankTagCounts);
 
     // 3. Sequence violation: this child belongs earlier than at least one preceding element.
     if (rank < lastRank) {
@@ -662,6 +803,20 @@ export function validateChildSequence(
 
   for (let rank = 0; rank < slots.length; rank++) {
     const slot = slots[rank]!;
+    if (slot.tagOccurrences) {
+      for (const [tagName, occurrence] of Object.entries(slot.tagOccurrences)) {
+        if (occurrence !== 'required' && occurrence !== 'oneOrMore') continue;
+        if ((tagCounts.get(rank)?.get(tagName) ?? 0) > 0) continue;
+        issues.push({
+          code: 'missing-required-child',
+          parentTag,
+          childTag: tagName,
+          expectedTags: slot.tags,
+          severity: occurrence === 'required' ? 'error' : 'warning',
+        });
+      }
+      continue;
+    }
     if (slot.occurrence !== 'required' && slot.occurrence !== 'oneOrMore') continue;
     if ((counts.get(rank) ?? 0) > 0) continue;
     issues.push({
@@ -695,6 +850,49 @@ const EXHAUSTIVE_MEMBERSHIP_CONTAINERS: ReadonlySet<string> = new Set([
   'bodydiv',
   'conbody',
   'conbodydiv',
+  // OASIS `bookmap.mod` containers: every child list in `DITA_CONTENT_MODEL` is complete, so a
+  // legal DITA block written outside its slot (e.g. `<topicref>` directly under `<bookmap>`)
+  // must surface instead of being silently absorbed.
+  'bookmap',
+  'booktitle',
+  'bookmeta',
+  'bookid',
+  'bookrights',
+  'bookowner',
+  'publisherinformation',
+  'bookchangehistory',
+  'bookevent',
+  'reviewed',
+  'edited',
+  'tested',
+  'approved',
+  'started',
+  'completed',
+  'frontmatter',
+  'backmatter',
+  'booklists',
+  'part',
+  'chapter',
+  'appendices',
+  'appendix',
+  'draftintro',
+  'preface',
+  'notices',
+  'glossarylist',
+  'glossref',
+  // OASIS `bookmap.mod` EMPTY elements (`<!ELEMENT x EMPTY>`): any child is illegal.
+  'bookabstract',
+  'dedication',
+  'amendments',
+  'colophon',
+  'toc',
+  'figurelist',
+  'tablelist',
+  'abbrevlist',
+  'trademarklist',
+  'bibliolist',
+  'indexlist',
+  'booklist',
 ]);
 
 /**
@@ -760,6 +958,27 @@ export function getInsertionSlot(
     preferredIndex === undefined
       ? existingChildTags.length
       : Math.max(0, Math.min(existingChildTags.length, preferredIndex));
+  // Exhaustive containers (`EMPTY` bookmap elements, `<bookmap>`, `<frontmatter>`, `<chapter>`, ...)
+  // list every legal child: a known DITA block outside that list must never be offered for
+  // insertion. Unknown / specialized elements stay permissive so passthrough stays lossless.
+  if (EXHAUSTIVE_MEMBERSHIP_CONTAINERS.has(parentTag) && DITA_BLOCK_TAGS.has(tag)) {
+    const allowed = getAllowedChildElementTags(parentTag);
+    if (!allowed.includes(tag)) {
+      return {
+        ok: false,
+        index: fallbackIndex,
+        minIndex: 0,
+        maxIndex: existingChildTags.length,
+        issue: {
+          code: 'child-not-allowed',
+          parentTag,
+          childTag: tag,
+          expectedTags: allowed,
+          severity: 'error',
+        },
+      };
+    }
+  }
   if (!slots) {
     return { ok: true, index: fallbackIndex, minIndex: 0, maxIndex: existingChildTags.length };
   }
@@ -775,6 +994,7 @@ export function getInsertionSlot(
   }
 
   let count = 0;
+  let sameTagCount = 0;
   const seen = new Set<string>();
   let lastLowerIdx = -1;
   let firstHigherIdx = existingChildTags.length;
@@ -790,6 +1010,7 @@ export function getInsertionSlot(
     } else if (rank === targetRank) {
       count++;
       seen.add(childTag);
+      if (childTag === tag) sameTagCount++;
     }
   }
 
@@ -804,37 +1025,40 @@ export function getInsertionSlot(
 
   if (targetRank !== TAIL_RANK) {
     const slot = slots[targetRank]!;
-    if (isSingleOccurrence(slot)) {
-      if (slot.tags.length > 1 && seen.size > 0 && !seen.has(tag)) {
-        return {
-          ok: false,
-          index,
-          minIndex,
-          maxIndex,
-          issue: {
-            code: 'slot-exclusive',
-            parentTag,
-            childTag: tag,
-            expectedTags: slot.tags,
-            severity: 'error',
-          },
-        };
-      }
-      if (count > 0) {
-        return {
-          ok: false,
-          index,
-          minIndex,
-          maxIndex,
-          issue: {
-            code: 'child-cardinality',
-            parentTag,
-            childTag: tag,
-            expectedTags: slot.tags,
-            severity: 'error',
-          },
-        };
-      }
+    const occurrenceForTag = slot.tagOccurrences?.[tag] ?? slot.occurrence;
+    const atMostOne = occurrenceForTag === 'required' || occurrenceForTag === 'optional';
+    const exclusiveChoice =
+      slot.exclusive === true || (isSingleOccurrence(slot) && slot.tags.length > 1);
+
+    if (exclusiveChoice && seen.size > 0 && !seen.has(tag)) {
+      return {
+        ok: false,
+        index,
+        minIndex,
+        maxIndex,
+        issue: {
+          code: 'slot-exclusive',
+          parentTag,
+          childTag: tag,
+          expectedTags: slot.tags,
+          severity: 'error',
+        },
+      };
+    }
+    if (atMostOne && (slot.tagOccurrences ? sameTagCount : count) > 0) {
+      return {
+        ok: false,
+        index,
+        minIndex,
+        maxIndex,
+        issue: {
+          code: 'child-cardinality',
+          parentTag,
+          childTag: tag,
+          expectedTags: slot.tags,
+          severity: 'error',
+        },
+      };
     }
   }
 

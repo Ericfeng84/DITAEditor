@@ -757,7 +757,7 @@ export class DitaSemanticIndex {
         continue;
       }
 
-      if (kind !== 'topic') continue;
+      if (kind !== 'topic' && kind !== 'ditamap') continue;
 
       const parsed = this.getParsedDoc(filePath);
       if (parsed) {
@@ -779,6 +779,10 @@ export class DitaSemanticIndex {
             message: formatStructureIssue(issue, this.uiLocale),
           });
         }
+
+        // Maps are checked for content-model structure only; the remaining checks below are
+        // topic-specific (image refs, link targets, …).
+        if (kind === 'ditamap') continue;
 
         const images = parsed.document.getElementsByTagName('image');
         for (const imgEl of Array.from(images)) {

@@ -142,14 +142,15 @@ describe('concept grammar (DITA 1.3 concept.dtd)', () => {
       'conbodydiv',
       'p',
     ]);
+    // OASIS `topic.mod` `section.cnt` allows neither a nested `<section>` nor an `<example>`, so the
+    // insert menu must not offer them (the structure diagnostic flags them the same way).
     expect(getInsertableTagsBySequence('section', ['title'], ['sectiondiv', 'p', 'example'])).toEqual(
-      ['sectiondiv', 'p', 'example'],
+      ['sectiondiv', 'p'],
     );
-    // concept-body division contents
+    // concept-body division contents: OASIS `conbodydiv.cnt` = `(section | example)*` only.
     expect(getInsertableTagsBySequence('conbodydiv', [], ['section', 'example', 'p'])).toEqual([
       'section',
       'example',
-      'p',
     ]);
   });
 

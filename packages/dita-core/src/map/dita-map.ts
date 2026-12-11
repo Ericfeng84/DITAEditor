@@ -1,12 +1,19 @@
 import type * as slimdom from 'slimdom';
 import { extractElementAttrs } from '../cals/cals-table.js';
 import {
+  DITA_BLOCK_TAGS,
+  DITA_BOOKMAP_EMPTY_TAGS,
   DITA_MAP_CONTAINER_NODE_TAGS,
   DITA_MAP_ROOT_TAGS,
   DITA_MAP_TREE_NODE_TAGS,
   DITA_TOPIC_ROOT_TAGS,
 } from '../model/dita-elements.js';
 import { getRawAttr, setRawAttr } from '../model/dita-rules.js';
+import {
+  getInsertionSlot,
+  type StructureIssue,
+  type StructureIssueCode,
+} from '../model/dita-structure.js';
 import { checkXmlWellFormed, getNodeSourceRange, parseXml } from '../xml/parser.js';
 import { serializeXml } from '../xml/serializer.js';
 import type { DitaTopicTemplateType } from '../templates/topic-templates.js';
@@ -378,12 +385,16 @@ function applyElementAttrsPreservingOrder(
  * `<chapter>` keep tree-index semantics so drag-and-drop reordering inside them still works.
  */
 const MAP_CHILD_SLOT_GROUPS: Readonly<Record<string, readonly (readonly string[])[]>> = {
+  // OASIS `bookmap.content` = ((title | booktitle)?, bookmeta?, frontmatter?, chapter*, part*,
+  // (appendices | appendix*), backmatter?, reltable*). `<title>` and `<booktitle>` share one slot,
+  // and `<appendices>` / `<appendix>` share the mutually exclusive appendices slot.
   bookmap: [
-    ['booktitle'],
+    ['title', 'booktitle'],
     ['bookmeta'],
     ['frontmatter'],
-    ['part', 'chapter'],
-    ['appendix'],
+    ['chapter'],
+    ['part'],
+    ['appendices', 'appendix'],
     ['backmatter'],
     ['reltable'],
   ],
@@ -458,43 +469,94 @@ function findSlotOrderedAnchor(
   return null;
 }
 
+export interface DomInsertionResult {
+  /** Sibling to insert before (`null` = append at the end of the parent). */
+  anchor: slimdom.Node | null;
+  /** Effective tree index of the insertion after clamping into the target OASIS slot. */
+  index: number;
+  /** True when the requested tree index had to be clamped into the target slot's legal range. */
+  clampedToSlot: boolean;
+}
+
+/**
+ * Legal insertion-index range (relative to `remainingTreeChildren`) for the OASIS slot that
+ * `insertedTagNames` belongs to. Returns `null` when the container has no ordered model for them.
+ *
+ * A slot's legal range runs from just after the last lower-ranked sibling to just before the first
+ * higher-ranked sibling, so a same-slot drag can land at any position inside the slot (e.g. moving
+ * chapter 2 before chapter 1) while a cross-slot drag is clamped into the correct slot.
+ */
+function resolveSlotTreeRange(
+  groups: readonly (readonly string[])[],
+  remainingTreeChildren: readonly slimdom.Element[],
+  insertedTagNames: readonly string[],
+): { min: number; max: number } | null {
+  const ranks = insertedTagNames
+    .map((tag) => slotRankOf(groups, tag))
+    .filter((rank) => rank >= 0);
+  if (ranks.length === 0) return null;
+  const slotRank = Math.max(...ranks);
+
+  let min = 0;
+  let firstHigher = -1;
+  for (let i = 0; i < remainingTreeChildren.length; i++) {
+    const rank = slotRankOf(groups, remainingTreeChildren[i]!.tagName);
+    if (rank < 0) continue;
+    if (rank < slotRank) {
+      min = i + 1;
+    } else if (rank > slotRank && firstHigher < 0) {
+      firstHigher = i;
+    }
+  }
+  const max = Math.max(min, firstHigher < 0 ? remainingTreeChildren.length : firstHigher);
+  return { min, max };
+}
+
 /**
  * Find the DOM sibling node before which a newly moved/inserted tree element should be placed
  * inside `parentEl` so non-tree metadata (`<title>`, `<booktitle>`, `<bookmeta>`, `<topicmeta>`)
  * stays at the top and trailing `<reltable>` remains at the end.
  *
  * When the parent declares an OASIS slot order (Bookmap families) and the inserted tags belong to
- * it, the slot order wins over the requested tree index so a drop can never produce invalid XML.
+ * it, the requested tree index is clamped into that slot's range — same-slot reordering keeps the
+ * requested position, cross-slot drops land in the correct slot instead of appending to its end.
  */
-function findDomInsertionAnchor(
+export function findDomInsertionAnchor(
   parentEl: slimdom.Element,
   remainingTreeChildren: readonly slimdom.Element[],
   adjustedTreeIndex: number,
   insertedTagNames: readonly string[] = [],
-): slimdom.Node | null {
+): DomInsertionResult {
   const groups = MAP_CHILD_SLOT_GROUPS[parentEl.tagName];
+  const requested = Math.max(0, Math.min(adjustedTreeIndex, remainingTreeChildren.length));
+  let effective = requested;
+  let clampedToSlot = false;
+
   if (groups && insertedTagNames.length > 0) {
-    const slotAnchor = findSlotOrderedAnchor(parentEl, groups, insertedTagNames);
-    if (slotAnchor !== undefined) return slotAnchor;
-  }
-
-  const clamped = Math.max(0, Math.min(adjustedTreeIndex, remainingTreeChildren.length));
-  if (clamped < remainingTreeChildren.length) {
-    return remainingTreeChildren[clamped]!;
-  }
-  if (remainingTreeChildren.length > 0) {
-    return remainingTreeChildren[remainingTreeChildren.length - 1]!.nextSibling;
-  }
-
-  for (const child of parentEl.childNodes) {
-    if (child.nodeType === ELEMENT_NODE) {
-      const childEl = child as slimdom.Element;
-      if (childEl.tagName === 'reltable') {
-        return childEl;
-      }
+    const range = resolveSlotTreeRange(groups, remainingTreeChildren, insertedTagNames);
+    if (range) {
+      const clamped = Math.max(range.min, Math.min(range.max, requested));
+      clampedToSlot = clamped !== requested;
+      effective = clamped;
     }
   }
-  return null;
+
+  const resolveNode = (index: number): slimdom.Node | null => {
+    if (index < remainingTreeChildren.length) {
+      return remainingTreeChildren[index]!;
+    }
+    if (remainingTreeChildren.length > 0) {
+      return remainingTreeChildren[remainingTreeChildren.length - 1]!.nextSibling;
+    }
+    for (const child of parentEl.childNodes) {
+      if (child.nodeType === ELEMENT_NODE && (child as slimdom.Element).tagName === 'reltable') {
+        return child;
+      }
+    }
+    return null;
+  };
+
+  return { anchor: resolveNode(effective), index: effective, clampedToSlot };
 }
 
 /**
@@ -760,17 +822,106 @@ function resolveTargetParentElement(
   return findDomElementByPath(parsed.document, parentPath);
 }
 
+/** Whether a tag is an OASIS `bookmap.mod` `EMPTY` element that can never receive children. */
+/**
+ * Any tag the kernel models as a known DITA element (topic-model block or map-tree node).
+ * Used to distinguish "known but not allowed here" (reject) from unknown/specialized
+ * passthrough elements (stay permissive so lossless round-trip keeps working).
+ */
+function isKnownDitaTag(tagName: string): boolean {
+  return DITA_BLOCK_TAGS.has(tagName) || DITA_MAP_TREE_NODE_TAGS.has(tagName);
+}
+
+/** All direct element children of `parentEl` in document order (metadata included). */
+function directChildTags(parentEl: slimdom.Element): string[] {
+  const tags: string[] = [];
+  for (const child of parentEl.childNodes) {
+    if (child.nodeType === ELEMENT_NODE) tags.push((child as slimdom.Element).tagName);
+  }
+  return tags;
+}
+
+export function isMapEmptyElement(tagName: string): boolean {
+  return DITA_BOOKMAP_EMPTY_TAGS.has(tagName);
+}
+
+function mapKindOf(root: slimdom.Element): DitaMapKind {
+  return root.tagName === 'bookmap' ? 'bookmap' : 'map';
+}
+
+/**
+ * The modelled child list of `parentTag` for a map of `mapKind`, or `undefined` when the parent has
+ * no modelled content model (specialized / unknown containers must stay permissive).
+ */
+function modelledMapChildTags(
+  parentTag: string,
+  mapKind: DitaMapKind,
+): readonly string[] | undefined {
+  if (mapKind === 'bookmap') {
+    const book = BOOKMAP_ALLOWED_CHILD_TAGS[parentTag];
+    if (book !== undefined) return book;
+  }
+  return MAP_ALLOWED_CHILD_TAGS[parentTag];
+}
+
+/**
+ * Why `childTag` may not be added as a new direct child of `parentEl`, or `null` when it is legal.
+ *
+ * Checks OASIS `bookmap.mod` / `map.mod` membership, `EMPTY` parents, cardinality (`frontmatter?`,
+ * `backmatter?`) and the mutually exclusive `(appendices | appendix*)` slot. Unknown / specialized
+ * tags are never blocked, so passthrough content stays lossless.
+ */
+function mapChildInsertionIssue(
+  parentEl: slimdom.Element,
+  childTag: string,
+  mapKind: DitaMapKind,
+  existingChildTags: readonly string[],
+): StructureIssue | null {
+  const parentTag = parentEl.tagName;
+  if (isMapEmptyElement(parentTag)) {
+    return {
+      code: 'child-not-allowed',
+      parentTag,
+      childTag,
+      expectedTags: [],
+      severity: 'error',
+    };
+  }
+  const allowed = modelledMapChildTags(parentTag, mapKind);
+  if (allowed && isKnownDitaTag(childTag) && !allowed.includes(childTag)) {
+    return {
+      code: 'child-not-allowed',
+      parentTag,
+      childTag,
+      expectedTags: allowed,
+      severity: 'error',
+    };
+  }
+  const slot = getInsertionSlot(parentTag, existingChildTags, childTag);
+  if (!slot.ok && slot.issue) return slot.issue;
+  return null;
+}
+
+function pathsEqual(a: readonly number[], b: readonly number[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((value, index) => value === b[index]);
+}
+
 /**
  * Move one or more map tree nodes inside the same `.ditamap` DOM while preserving
  * all metadata, comments, PIs, DOCTYPE, and attribute order.
  * Follows `react-arborist` pre-removal `index` semantics.
+ *
+ * Moves that would break the destination's content model (membership, `EMPTY` target, cardinality
+ * or the exclusive `(appendices | appendix*)` slot) are rejected with a `blockedReason` instead of
+ * writing invalid XML. Reordering inside the SAME parent never violates cardinality/exclusivity.
  */
 export function moveMapNodes(
   xml: string,
   dragPaths: readonly (readonly number[])[],
   targetParentPath: number[] | null,
   targetTreeIndex: number,
-): { xml: string; moved: boolean } {
+): { xml: string; moved: boolean; blockedReason?: StructureIssueCode; clampedToSlot?: boolean } {
   if (dragPaths.length === 0) return { xml, moved: false };
 
   const parsed = parseXml(xml, { position: false });
@@ -808,6 +959,17 @@ export function moveMapNodes(
     }
   }
 
+  // Guard the destination content model: only NEW children (from another parent or this one but
+  // not a direct child) can violate membership, cardinality or the appendices exclusivity slot.
+  const mapKind = mapKindOf(root);
+  const targetExistingTags = getDirectTreeChildrenElements(targetParentEl).map((el) => el.tagName);
+  for (const el of topDragged) {
+    if (el.parentNode === targetParentEl) continue;
+    const issue = mapChildInsertionIssue(targetParentEl, el.tagName, mapKind, targetExistingTags);
+    if (issue) return { xml, moved: false, blockedReason: issue.code };
+    targetExistingTags.push(el.tagName);
+  }
+
   // Compute post-removal index matching react-arborist pre-removal slot semantics
   const preRemovalTreeChildren = getDirectTreeChildrenElements(targetParentEl);
   const slot = Math.max(0, Math.min(targetTreeIndex, preRemovalTreeChildren.length));
@@ -825,7 +987,7 @@ export function moveMapNodes(
   }
 
   const remainingTreeChildren = getDirectTreeChildrenElements(targetParentEl);
-  const anchor = findDomInsertionAnchor(
+  const insertion = findDomInsertionAnchor(
     targetParentEl,
     remainingTreeChildren,
     adjustedTreeIndex,
@@ -833,12 +995,13 @@ export function moveMapNodes(
   );
 
   for (const el of topDragged) {
-    targetParentEl.insertBefore(el, anchor);
+    targetParentEl.insertBefore(el, insertion.anchor);
   }
 
   return {
     xml: serializeXml(parsed),
     moved: true,
+    clampedToSlot: insertion.clampedToSlot,
   };
 }
 
@@ -869,7 +1032,13 @@ export function transferMapNode(
   targetParentPath: readonly number[] | null,
   targetTreeIndex: number,
   rewriteHref?: (href: string) => string,
-): { sourceXml: string; targetXml: string; moved: boolean } {
+): {
+  sourceXml: string;
+  targetXml: string;
+  moved: boolean;
+  blockedReason?: StructureIssueCode;
+  clampedToSlot?: boolean;
+} {
   if (sourcePath.length === 0) {
     return { sourceXml, targetXml, moved: false };
   }
@@ -899,14 +1068,31 @@ export function transferMapNode(
     rewriteSubtreeHrefs(imported, rewriteHref);
   }
 
+  // Guard the destination content model. A move inside the same parent/map only reorders, so it
+  // never violates cardinality or the appendices exclusivity slot.
+  const mapKind = mapKindOf(targetRoot);
+  const targetExistingTags = getDirectTreeChildrenElements(targetParentEl).map((el) => el.tagName);
+  const sameDocument = sourceXml === targetXml;
+  const sameParent =
+    sameDocument &&
+    pathsEqual(
+      sourcePath.slice(0, -1),
+      targetParentEl === targetRoot ? [] : [...(targetParentPath ?? [])],
+    );
+  const checkTags = sameParent
+    ? targetExistingTags.filter((tagName) => tagName !== sourceEl.tagName)
+    : targetExistingTags;
+  const issue = mapChildInsertionIssue(targetParentEl, sourceEl.tagName, mapKind, checkTags);
+  if (issue) return { sourceXml, targetXml, moved: false, blockedReason: issue.code };
+
   const remainingTreeChildren = getDirectTreeChildrenElements(targetParentEl);
-  const anchor = findDomInsertionAnchor(
+  const insertion = findDomInsertionAnchor(
     targetParentEl,
     remainingTreeChildren,
     targetTreeIndex,
     [imported.tagName],
   );
-  targetParentEl.insertBefore(imported, anchor);
+  targetParentEl.insertBefore(imported, insertion.anchor);
 
   sourceEl.parentNode.removeChild(sourceEl);
 
@@ -914,6 +1100,7 @@ export function transferMapNode(
     sourceXml: serializeXml(parsedSource),
     targetXml: serializeXml(parsedTarget),
     moved: true,
+    clampedToSlot: insertion.clampedToSlot,
   };
 }
 
@@ -929,6 +1116,39 @@ export interface InsertMapNodeOptions {
   keydefLinktext?: string;
   /** Store `navtitle` inside `<topicmeta><navtitle>` instead of `@navtitle` attribute. */
   useTopicmetaNavtitle?: boolean;
+  /**
+   * Bookmap convenience: a `<keydef>` dropped on the `<bookmap>` root is routed into its OASIS
+   * `<frontmatter>` slot (reusing the existing one, or creating it before `<chapter>` / `<part>` /
+   * `<appendices>` / `<appendix>` / `<backmatter>` / `<reltable>`). Never affects `<map>` documents.
+   */
+  autoRouteBookmapKeydef?: boolean;
+}
+
+/**
+ * Insert a `<keydef>` into a map, auto-routing it into `<frontmatter>` when the target is a
+ * `<bookmap>` root. Thin, intent-revealing wrapper around `insertMapNode`.
+ */
+export interface InsertMapKeydefOptions {
+  parentPath?: number[] | null;
+  index?: number;
+  attrs?: readonly XmlAttributeEntry[];
+  keydefKeyword?: string;
+  keydefLinktext?: string;
+}
+
+export function insertMapKeydef(
+  xml: string,
+  options: InsertMapKeydefOptions = {},
+): { xml: string; insertedPath: number[] } {
+  return insertMapNode(xml, {
+    tagName: 'keydef',
+    parentPath: options.parentPath ?? null,
+    index: options.index,
+    attrs: options.attrs,
+    keydefKeyword: options.keydefKeyword,
+    keydefLinktext: options.keydefLinktext,
+    autoRouteBookmapKeydef: true,
+  });
 }
 
 /**
@@ -946,7 +1166,30 @@ export function insertMapNode(
   }
 
   const doc = parsed.document;
-  const parentEl = resolveTargetParentElement(parsed, options.parentPath) ?? root;
+  let parentEl = resolveTargetParentElement(parsed, options.parentPath) ?? root;
+  let insertionIndex = options.index;
+
+  // OASIS `bookmap.mod` has no `<keydef>` slot on the `<bookmap>` root: route it into `<frontmatter>`
+  // (reusing the existing one) so the guided insert can never write invalid XML.
+  if (
+    options.autoRouteBookmapKeydef &&
+    options.tagName === 'keydef' &&
+    root.tagName === 'bookmap' &&
+    parentEl === root
+  ) {
+    let frontmatter = findDirectChildElement(root, 'frontmatter');
+    if (!frontmatter) {
+      frontmatter = doc.createElementNS(null, 'frontmatter');
+      const rootTreeChildren = getDirectTreeChildrenElements(root);
+      const insertion = findDomInsertionAnchor(root, rootTreeChildren, rootTreeChildren.length, [
+        'frontmatter',
+      ]);
+      root.insertBefore(frontmatter, insertion.anchor);
+    }
+    parentEl = frontmatter;
+    insertionIndex = undefined;
+  }
+
   const el = doc.createElementNS(null, options.tagName);
 
   let finalAttrs: XmlAttributeEntry[] = [...(options.attrs ?? [])];
@@ -989,14 +1232,14 @@ export function insertMapNode(
 
   const existingTreeChildren = getDirectTreeChildrenElements(parentEl);
   const targetIdx =
-    options.index === undefined
+    insertionIndex === undefined
       ? existingTreeChildren.length
-      : Math.max(0, Math.min(options.index, existingTreeChildren.length));
-  const anchor = findDomInsertionAnchor(parentEl, existingTreeChildren, targetIdx, [
+      : Math.max(0, Math.min(insertionIndex, existingTreeChildren.length));
+  const insertion = findDomInsertionAnchor(parentEl, existingTreeChildren, targetIdx, [
     options.tagName,
   ]);
 
-  parentEl.insertBefore(el, anchor);
+  parentEl.insertBefore(el, insertion.anchor);
 
   return {
     xml: serializeXml(parsed),
@@ -1501,11 +1744,13 @@ const BOOKMAP_NAV_CHILDREN: readonly string[] = [
 /** Tags a `<bookmap>` (and its specializations) may directly contain, in OASIS order. */
 const BOOKMAP_ALLOWED_CHILD_TAGS: Readonly<Record<string, readonly string[]>> = {
   bookmap: [
+    'title',
     'booktitle',
     'bookmeta',
     'frontmatter',
-    'part',
     'chapter',
+    'part',
+    'appendices',
     'appendix',
     'backmatter',
     'reltable',
@@ -1539,43 +1784,86 @@ const BOOKMAP_ALLOWED_CHILD_TAGS: Readonly<Record<string, readonly string[]>> = 
   // `publisher` is a base-metadata element that OASIS does not allow inside
   // `publisherinformation`; the publisher's name belongs in `<organization>` / `<person>`.
   publisherinformation: ['person', 'organization', 'printlocation', 'published', 'publishtype'],
-  bookchangehistory: ['bookevent'],
-  bookevent: ['bookeventtype', 'revision', 'person', 'organization', 'summary'],
+  bookchangehistory: ['reviewed', 'edited', 'tested', 'approved', 'bookevent'],
+  bookevent: [
+    'bookeventtype',
+    'organization',
+    'person',
+    'revisionid',
+    'started',
+    'completed',
+    'summary',
+    'data',
+  ],
+  reviewed: [
+    'revisionid',
+    'started',
+    'completed',
+    'summary',
+    'organization',
+    'person',
+    'data',
+  ],
+  edited: ['revisionid', 'started', 'completed', 'summary', 'organization', 'person', 'data'],
+  tested: ['revisionid', 'started', 'completed', 'summary', 'organization', 'person', 'data'],
+  approved: ['revisionid', 'started', 'completed', 'summary', 'organization', 'person', 'data'],
+  started: ['year', 'month', 'day'],
+  completed: ['year', 'month', 'day'],
+  // OASIS keeps `frontmatter` / `backmatter` / `booklists` unordered (`(...)*`), so these lists are
+  // membership-only and drive `getInsertableMapChildTags()` rather than an ordered sequence.
   frontmatter: [
     'bookabstract',
-    'draftintro',
-    'dedication',
-    'preface',
-    'notices',
     'booklists',
     'colophon',
+    'dedication',
+    'draftintro',
+    'notices',
+    'preface',
+    ...BOOKMAP_NAV_CHILDREN,
+    'glossref',
   ],
   backmatter: [
     'amendments',
     'booklists',
     'colophon',
     'dedication',
-    'glossarylist',
-    'indexlist',
     'notices',
-    'topicref',
+    ...BOOKMAP_NAV_CHILDREN,
+    'glossref',
   ],
   booklists: [
-    'toc',
+    'abbrevlist',
+    'bibliolist',
+    'booklist',
     'figurelist',
-    'tablelist',
     'glossarylist',
     'indexlist',
-    'abbreviatedlist',
+    'tablelist',
     'trademarklist',
-    'bibliolist',
+    'toc',
   ],
-  part: ['topicmeta', 'chapter', ...BOOKMAP_NAV_CHILDREN],
-  chapter: ['topicmeta', ...BOOKMAP_NAV_CHILDREN],
-  appendix: ['topicmeta', ...BOOKMAP_NAV_CHILDREN],
-  preface: ['topicmeta', ...BOOKMAP_NAV_CHILDREN],
-  notices: ['topicmeta', ...BOOKMAP_NAV_CHILDREN],
+  appendices: ['topicmeta', 'appendix'],
+  draftintro: ['topicmeta', ...BOOKMAP_NAV_CHILDREN, 'glossref'],
+  part: ['topicmeta', 'chapter', ...BOOKMAP_NAV_CHILDREN, 'glossref'],
+  chapter: ['topicmeta', ...BOOKMAP_NAV_CHILDREN, 'glossref'],
+  appendix: ['topicmeta', ...BOOKMAP_NAV_CHILDREN, 'glossref'],
+  preface: ['topicmeta', ...BOOKMAP_NAV_CHILDREN, 'glossref'],
+  notices: ['topicmeta', ...BOOKMAP_NAV_CHILDREN, 'glossref'],
   glossarylist: ['topicmeta', 'glossref', 'topicref', 'mapref', 'keydef', 'topichead', 'topicgroup'],
+  glossref: ['topicmeta'],
+  // OASIS `bookmap.mod` `EMPTY` elements: modelled precisely, so they accept no children at all.
+  bookabstract: [],
+  dedication: [],
+  amendments: [],
+  colophon: [],
+  toc: [],
+  figurelist: [],
+  tablelist: [],
+  abbrevlist: [],
+  trademarklist: [],
+  bibliolist: [],
+  indexlist: [],
+  booklist: [],
 };
 
 /**
@@ -1599,17 +1887,89 @@ export function getAllowedMapChildTags(
 /**
  * Whether `parentTag` may directly contain `childTag` in a map of `mapKind`.
  *
- * Parents without a modelled content model return `true` so specialized / unknown elements are
- * never blocked — this is guidance for the UI, not a hard gate on the XML.
+ * Modelled `EMPTY` tags (`<toc>`, `<booklist>`, …) accept nothing. Parents without a modelled
+ * content model still return `true` so specialized / unknown elements are never blocked — this is
+ * guidance for the UI, not a hard gate on the XML.
  */
 export function canMapNodeAcceptChild(
   parentTag: string,
   childTag: string,
   mapKind: DitaMapKind,
 ): boolean {
-  const allowed = getAllowedMapChildTags(parentTag, mapKind);
-  if (allowed.length === 0) return true;
+  if (isMapEmptyElement(parentTag)) return false;
+  const allowed = modelledMapChildTags(parentTag, mapKind);
+  if (allowed === undefined) return true;
   return allowed.includes(childTag);
+}
+
+/** Result of a content-model aware map child insertion check. */
+export interface MapChildInsertionCheck {
+  ok: boolean;
+  /** Sequence-correct insertion index inside the resolved parent (only when `ok`). */
+  index?: number;
+  issue?: StructureIssue;
+}
+
+/**
+ * Content-model aware check for adding `childTag` under the map node at `parentPath`
+ * (`null` = document root). Validates the actual map `kind`, OASIS membership, `EMPTY` parents,
+ * cardinality (`frontmatter?`, `backmatter?`) and the exclusive `(appendices | appendix*)` slot.
+ */
+export function checkMapChildInsertion(
+  xml: string,
+  parentPath: readonly number[] | null,
+  childTag: string,
+): MapChildInsertionCheck {
+  const parsed = parseXml(xml, { position: false });
+  const root = parsed.document.documentElement;
+  if (!root) {
+    return {
+      ok: false,
+      issue: {
+        code: 'child-not-allowed',
+        parentTag: '',
+        childTag,
+        expectedTags: [],
+        severity: 'error',
+      },
+    };
+  }
+  const parentEl = resolveTargetParentElement(parsed, parentPath ? [...parentPath] : null) ?? root;
+  const mapKind = mapKindOf(root);
+  // Count every direct element child (metadata slots included) so `title`/`booktitle`,
+  // `frontmatter?` and `backmatter?` cardinality and exclusivity stay accurate. The returned
+  // `index` is therefore an element-child index, matching `findDomElementByPath()` paths.
+  const existingChildTags = directChildTags(parentEl);
+  const issue = mapChildInsertionIssue(parentEl, childTag, mapKind, existingChildTags);
+  if (issue) return { ok: false, issue };
+  const slot = getInsertionSlot(parentEl.tagName, existingChildTags, childTag);
+  return { ok: true, index: slot.index };
+}
+
+/**
+ * Tags that may be added right now under the map node at `parentPath`, honouring membership,
+ * `EMPTY` parents, cardinality and exclusivity. Unknown / specialized parents return an empty list
+ * unless an explicit `candidateTags` list is supplied (lossless passthrough stays untouched).
+ */
+export function getInsertableMapChildTags(
+  xml: string,
+  parentPath: readonly number[] | null,
+  candidateTags?: readonly string[],
+): string[] {
+  const parsed = parseXml(xml, { position: false });
+  const root = parsed.document.documentElement;
+  if (!root) return [];
+  const parentEl = resolveTargetParentElement(parsed, parentPath ? [...parentPath] : null) ?? root;
+  const parentTag = parentEl.tagName;
+  if (isMapEmptyElement(parentTag)) return [];
+  const mapKind = mapKindOf(root);
+  const existingChildTags = directChildTags(parentEl);
+  const allowed = modelledMapChildTags(parentTag, mapKind);
+  const candidates = candidateTags ?? allowed ?? [];
+  return candidates.filter((tag) => {
+    if (allowed && isKnownDitaTag(tag) && !allowed.includes(tag)) return false;
+    return getInsertionSlot(parentTag, existingChildTags, tag).ok;
+  });
 }
 
 /**

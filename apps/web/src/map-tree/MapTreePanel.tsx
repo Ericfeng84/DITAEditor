@@ -1,7 +1,17 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Tree, type TreeApi } from 'react-arborist';
 import type { DitavalDisplayMode, ParsedDitaMap, ParsedDitaval } from '@dita/core';
-import { canMapNodeAcceptChild, getAllowedMapChildTags, type DitaMapKind } from '@dita/core';
+import {
+  canMapNodeAcceptChild,
+  checkMapChildInsertion,
+  checkXmlStructure,
+  formatStructureIssue,
+  getAllowedMapChildTags,
+  getInsertableMapChildTags,
+  repairBookmapStructure,
+  type DitaMapKind,
+  type XmlStructureIssue,
+} from '@dita/core';
 import { useI18n } from '../i18n/index.js';
 import {
   AlertTriangle,
@@ -30,6 +40,7 @@ import type { IdentityUser } from '../services/identity-api';
 import { resolveFileEditability, type FileEditability } from '../services/lock-helpers';
 import {
   buildCompositeMapTree,
+  mapKindOfXml,
   stripKeydefNodes,
   type CompositeMapTreeNode,
   type MapBufferState,
@@ -38,7 +49,7 @@ import { MapNodeContextMenu, type MapNodeMenuTarget } from './MapNodeContextMenu
 import { MapTargetFixPopover, type MapTargetFixTarget } from './MapTargetFixPopover';
 import { RootMapSwitcher } from './RootMapSwitcher';
 import { ToolbarMenu } from './ToolbarMenu';
-import { createMapTreeNodeRenderer } from './MapTreeNodeRenderer';
+import { createMapTreeNodeRenderer, mapNodeIssueKey } from './MapTreeNodeRenderer';
 import { INSERTABLE_MAP_CHILD_TAGS, localizedMapTagLabel } from './map-tag-labels';
 
 /** Phase 23: workspace tools hosted *inside* the Map panel instead of their own sidebar tab. */
@@ -93,6 +104,11 @@ export interface MapTreePanelProps {
     parentPath: number[] | null,
     tagName: string,
   ) => void;
+  /**
+   * One-click Bookmap structure repair (the banner's “Fix Bookmap Structure” action). Omitted for
+   * read-only hosts, which then only get the banner plus “Open Source”.
+   */
+  onRepairStructure?: (mapPath: string) => void;
   onDeleteNode: (mapPath: string, elementPath: number[]) => void;
   /** Creates the topic a dangling `topicref` points at, keeping the node and its `href` intact. */
   onCreateMissingTarget: (node: CompositeMapTreeNode) => void;
@@ -436,6 +452,7 @@ export function MapTreePanel({
   onOpenMountExisting,
   onOpenIngestTopic,
   onInsertStructure,
+  onRepairStructure,
   onDeleteNode,
   onCreateMissingTarget,
   onShowWhereUsed,
@@ -459,7 +476,7 @@ export function MapTreePanel({
   onChangeToolView,
   toolPanelSlot,
 }: MapTreePanelProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const treeHostRef = useRef<HTMLDivElement | null>(null);
   const treeApiRef = useRef<TreeApi<CompositeMapTreeNode> | undefined>(undefined);
   const { width, height } = useContainerDimensions(treeHostRef);
@@ -531,6 +548,120 @@ export function MapTreePanel({
   const canRedo = Boolean(activeBuffer && activeBuffer.redoStack.length > 0);
 
   /**
+   * One structure pass over the active map drives three surfaces: the banner above the tree, the
+   * per-row rose badge, and the “Fix Bookmap Structure” offer. It is skipped while the source is
+   * unparseable (`parseError` already owns that state) so a broken document never reports dozens of
+   * derived issues.
+   */
+  const structureIssues: readonly XmlStructureIssue[] = useMemo(() => {
+    if (!activeBuffer?.xml || treeResult.parseError || activeBuffer.xmlError) return [];
+    const checked = checkXmlStructure(activeBuffer.xml);
+    return checked.ok ? checked.issues : [];
+  }, [activeBuffer?.xml, treeResult.parseError, activeBuffer?.xmlError]);
+
+  const firstStructureIssue = structureIssues[0];
+
+  // Offer repair only when the kernel would actually change something.
+  const bookmapRepairNeeded = useMemo(() => {
+    if (mapKind !== 'bookmap' || !activeBuffer?.xml) return false;
+    if (treeResult.parseError || activeBuffer.xmlError) return false;
+    if (structureIssues.length === 0) return false;
+    try {
+      return repairBookmapStructure(activeBuffer.xml).changed;
+    } catch {
+      // A mid-keystroke malformed buffer must never take the tree down.
+      return false;
+    }
+  }, [
+    mapKind,
+    activeBuffer?.xml,
+    activeBuffer?.xmlError,
+    treeResult.parseError,
+    structureIssues,
+  ]);
+
+  /** Real kind of every buffered map, so submap children are judged by THEIR OWN content model. */
+  const mapKindByPath = useMemo(() => {
+    const byPath: Record<string, DitaMapKind> = {};
+    for (const [path, buf] of Object.entries(mapBuffers)) {
+      if (buf?.xml) byPath[path] = buf.parsed?.kind ?? mapKindOfXml(buf.xml);
+    }
+    return byPath;
+  }, [mapBuffers]);
+
+  /**
+   * Structure issues are reported per line, so a row is flagged when its own map's issue list has
+   * an entry on that row's opening line. Only the active (root) map is checked here — submap rows
+   * keep their own diagnostics in the source/health surfaces.
+   */
+  const structureIssueByNode = useMemo(() => {
+    if (structureIssues.length === 0 || !rootMapPath) return {};
+    const byLine = new Map<number, XmlStructureIssue>();
+    for (const issue of structureIssues) {
+      if (!byLine.has(issue.line)) byLine.set(issue.line, issue);
+    }
+    const byNode: Record<string, string> = {};
+    const walk = (nodes: readonly CompositeMapTreeNode[]) => {
+      for (const node of nodes) {
+        if (node.ownerMapPath === rootMapPath && typeof node.line === 'number') {
+          const issue = byLine.get(node.line);
+          if (issue) {
+            byNode[mapNodeIssueKey(node.ownerMapPath, node.elementPath)] = formatStructureIssue(
+              issue,
+              locale,
+            );
+          }
+        }
+        if (node.children?.length) walk(node.children);
+      }
+    };
+    walk(treeNodes);
+    return byNode;
+  }, [structureIssues, rootMapPath, treeNodes, locale]);
+
+  /**
+   * Bookmap root slots: every `<bookmap>` child tag stays visible (the book skeleton is part of the
+   * documentation model), but cardinality / exclusivity means most of them are unavailable *now* —
+   * e.g. only one `<frontmatter>`, and `<appendices>` excludes direct `<appendix>` children.
+   */
+  const insertableRootTags = useMemo(() => {
+    if (mapKind !== 'bookmap' || !activeBuffer?.xml) return new Set(rootAddChildTags);
+    if (treeResult.parseError || activeBuffer.xmlError) return new Set(rootAddChildTags);
+    try {
+      return new Set(getInsertableMapChildTags(activeBuffer.xml, null, rootAddChildTags));
+    } catch {
+      return new Set(rootAddChildTags);
+    }
+  }, [mapKind, activeBuffer?.xml, activeBuffer?.xmlError, treeResult.parseError, rootAddChildTags]);
+
+  const rootTagHints = useMemo(() => {
+    const hints: Record<string, string> = {};
+    if (mapKind !== 'bookmap' || !activeBuffer?.xml) return hints;
+    if (treeResult.parseError || activeBuffer.xmlError) return hints;
+    for (const tag of rootAddChildTags) {
+      if (insertableRootTags.has(tag)) continue;
+      try {
+        const check = checkMapChildInsertion(activeBuffer.xml, null, tag);
+        hints[tag] = check.issue
+          ? formatStructureIssue(check.issue, locale)
+          : t('mapTree.addTagUnavailable', { tag, reason: '' });
+      } catch {
+        hints[tag] = t('mapTree.addTagUnavailable', { tag, reason: '' });
+      }
+    }
+    return hints;
+  }, [
+    mapKind,
+    activeBuffer?.xml,
+    activeBuffer?.xmlError,
+    treeResult.parseError,
+    rootAddChildTags,
+    insertableRootTags,
+    locale,
+    t,
+  ]);
+
+  /**
    * Lock props only exist in API mode; without them the panel renders exactly as before (the
    * offline demo and every existing test keep their untouched DOM).
    */
@@ -573,6 +704,8 @@ export function MapTreePanel({
         ditavalActive: Boolean(activeDitaval),
         ditavalDisplayMode,
         mapKind,
+        mapKindByPath,
+        structureIssueByNode,
         draggingTag,
         onDragTagChange: (tag) => setDraggingTag((prev) => (prev === tag ? prev : tag)),
         onOpenTarget: (node) => {
@@ -596,6 +729,8 @@ export function MapTreePanel({
       activeDitaval,
       ditavalDisplayMode,
       mapKind,
+      mapKindByPath,
+      structureIssueByNode,
       draggingTag,
       onOpenTopicOrMap,
       onOpenCreateAndMount,
@@ -828,26 +963,40 @@ export function MapTreePanel({
               }
             >
               {mapKind === 'bookmap'
-                ? rootAddChildTags.map((tag) => (
-                    <button
-                      key={tag}
-                      type="button"
-                      role="menuitem"
-                      data-testid={`map-root-add-${tag}`}
-                      onClick={() => {
-                        setGroupMenuOpen(false);
-                        onInsertStructure(rootMapPath, null, tag);
-                      }}
-                    >
-                      <FolderPlus className="dita-ctx-icon text-slate-600" aria-hidden="true" />
-                      <span className="flex flex-col">
-                        <span>{localizedMapTagLabel(t, tag)}</span>
-                        <span className="font-mono text-[10px] leading-tight text-slate-500">
-                          {tag}
+                ? rootAddChildTags.map((tag) => {
+                    const hint = rootTagHints[tag];
+                    const unavailable = !insertableRootTags.has(tag);
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        role="menuitem"
+                        data-testid={`map-root-add-${tag}`}
+                        disabled={unavailable}
+                        aria-disabled={unavailable || undefined}
+                        title={hint}
+                        className={unavailable ? 'dita-ctx-item-unavailable opacity-50' : undefined}
+                        onClick={() => {
+                          if (unavailable) return;
+                          setGroupMenuOpen(false);
+                          onInsertStructure(rootMapPath, null, tag);
+                        }}
+                      >
+                        <FolderPlus className="dita-ctx-icon text-slate-600" aria-hidden="true" />
+                        <span className="flex min-w-0 flex-1 flex-col text-left">
+                          <span>{localizedMapTagLabel(t, tag)}</span>
+                          <span className="font-mono text-[10px] leading-tight text-slate-500">
+                            {tag}
+                          </span>
+                          {hint ? (
+                            <span className="whitespace-normal break-words text-[10px] leading-tight text-amber-700">
+                              {hint}
+                            </span>
+                          ) : null}
                         </span>
-                      </span>
-                    </button>
-                  ))
+                      </button>
+                    );
+                  })
                 : (
                   <>
                     <button
@@ -1108,6 +1257,53 @@ export function MapTreePanel({
         </div>
       ) : null}
 
+      {/* Guided structure warning: a bookmap can lose its OASIS child order through Source Mode or
+          a hand-written fragment, which DITA-OT then rejects. The banner names the first violation,
+          offers the one-click bookmap repair and always links back to the offending source line. */}
+      {!treeResult.parseError && firstStructureIssue ? (
+        <div
+          data-testid="map-structure-error-banner"
+          role="status"
+          className="mx-2.5 mt-2 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11px] text-rose-800"
+        >
+          <div className="flex items-start gap-1.5">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" aria-hidden="true" />
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">
+                {t('mapTree.structureBannerSummary', { count: structureIssues.length })}
+              </p>
+              <p className="mt-0.5 break-words text-rose-700">
+                {formatStructureIssue(firstStructureIssue, locale)}
+              </p>
+            </div>
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            {mapKind === 'bookmap' && bookmapRepairNeeded && onRepairStructure ? (
+              <button
+                type="button"
+                data-testid="map-structure-auto-fix"
+                disabled={
+                  mapEditability?.state === 'viewer' || mapEditability?.state === 'locked-by-other'
+                }
+                title={t('mapTree.fixStructureHint')}
+                onClick={() => onRepairStructure(rootMapPath)}
+                className="rounded bg-rose-600 px-2 py-0.5 font-medium text-white hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {t('mapTree.fixStructure')}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              data-testid="map-structure-open-source"
+              onClick={() => onJumpToSource(rootMapPath, firstStructureIssue.line)}
+              className="rounded border border-rose-300 bg-white px-2 py-0.5 font-medium text-rose-700 hover:bg-rose-100"
+            >
+              {t('mapTree.openSource')}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {/* Virtualized Drag-and-Drop Map Tree (react-arborist) */}
       <div
         ref={treeHostRef}
@@ -1169,16 +1365,54 @@ export function MapTreePanel({
               }
             }}
             onMove={({ dragNodes, parentNode, index }) => {
-              // Phase 25 Stage 3 — guided drop: an OASIS-invalid container keeps the tree intact and
-              // explains why instead of writing invalid XML.
+              // Guided drop: the destination is judged by ITS OWN map kind (a `.bookmap` submap has a
+              // different content model than the root `.ditamap`) and by the kernel's content-model
+              // check, which covers empty containers, membership, cardinality and exclusive slots.
               const parentTag = parentNode ? parentNode.data.tagName : rootTag;
-              const blocked = dragNodes.find(
-                (n) => !canMapNodeAcceptChild(parentTag, n.data.tagName, mapKind),
-              );
-              if (blocked) {
+              const targetMapPath = parentNode ? parentNode.data.ownerMapPath : rootMapPath;
+              const targetParentPath = parentNode ? parentNode.data.elementPath : null;
+              const targetBuffer = mapBuffers[targetMapPath];
+              const targetMapKind: DitaMapKind =
+                targetBuffer?.parsed?.kind ?? (targetBuffer ? mapKindOfXml(targetBuffer.xml) : mapKind);
+
+              // Reordering inside one parent never violates cardinality or exclusivity: the node is
+              // already a legal child and only its index changes.
+              const isSameParentReorder =
+                targetParentPath !== null &&
+                dragNodes.every(
+                  (n) =>
+                    n.data.ownerMapPath === targetMapPath &&
+                    n.data.elementPath.length === targetParentPath.length + 1 &&
+                    targetParentPath.every((seg, i) => n.data.elementPath[i] === seg),
+                );
+
+              if (!isSameParentReorder && targetBuffer) {
+                for (const node of dragNodes) {
+                  const check = checkMapChildInsertion(
+                    targetBuffer.xml,
+                    targetParentPath,
+                    node.data.tagName,
+                  );
+                  if (!check.ok) {
+                    setDropHint(
+                      check.issue
+                        ? formatStructureIssue(check.issue, locale)
+                        : t('mapTree.dropBlocked', {
+                            child: localizedMapTagLabel(t, node.data.tagName),
+                            parent: localizedMapTagLabel(t, parentTag),
+                          }),
+                    );
+                    return;
+                  }
+                }
+              } else if (
+                !isSameParentReorder &&
+                !canMapNodeAcceptChild(parentTag, dragNodes[0]?.data.tagName ?? '', targetMapKind)
+              ) {
+                // No buffer for the destination (not loaded yet) — fall back to the tag-level rule.
                 setDropHint(
                   t('mapTree.dropBlocked', {
-                    child: localizedMapTagLabel(t, blocked.data.tagName),
+                    child: localizedMapTagLabel(t, dragNodes[0]?.data.tagName ?? ''),
                     parent: localizedMapTagLabel(t, parentTag),
                   }),
                 );
@@ -1214,6 +1448,24 @@ export function MapTreePanel({
         target={menuTarget}
         onClose={() => setMenuTarget(null)}
         mapKind={mapKind}
+        ownerMapKind={
+          menuTarget
+            ? mapKindByPath[
+                menuTarget.node.isSubmapRef && menuTarget.node.resolvedTargetPath
+                  ? menuTarget.node.resolvedTargetPath
+                  : menuTarget.node.ownerMapPath
+              ] ?? mapKind
+            : mapKind
+        }
+        ownerMapXml={
+          menuTarget
+            ? mapBuffers[
+                menuTarget.node.isSubmapRef && menuTarget.node.resolvedTargetPath
+                  ? menuTarget.node.resolvedTargetPath
+                  : menuTarget.node.ownerMapPath
+              ]?.xml
+            : activeBuffer?.xml
+        }
         locks={locks}
         currentUserId={currentUser?.id ?? null}
         currentUserRole={currentUser?.role ?? null}

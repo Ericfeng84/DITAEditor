@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef } from 'react';
 import {
+  canMapNodeAcceptChild,
   getAllowedMapChildTags,
+  getInsertableMapChildTags,
+  isMapEmptyElement,
   type DitaMapKind,
 } from '@dita/core';
 import {
@@ -49,6 +52,14 @@ export interface MapNodeContextMenuProps {
    * `<bookmap>` instead of the flat `<map>` one. Defaults to `'map'`.
    */
   mapKind?: DitaMapKind;
+  /** The map that actually owns the targeted node (`<map>` vs `<bookmap>`), overriding `mapKind`. */
+  ownerMapKind?: DitaMapKind;
+  /**
+   * XML of the map that owns the targeted node. When supplied, child-insertion items are filtered by
+   * `getInsertableMapChildTags()`, so cardinality (`frontmatter?`, `backmatter?`) and the exclusive
+   * `(appendices | appendix*)` slot are enforced in the menu as well.
+   */
+  ownerMapXml?: string;
   onInspectNode: (node: CompositeMapTreeNode) => void;
   onRemoveNode: (node: CompositeMapTreeNode) => void;
   /** Phase 23: Where-Used for the node's resolved local file (omitted for read-only hosts). */
@@ -91,6 +102,8 @@ export function MapNodeContextMenu({
   onImportTopics,
   onInsertStructure,
   mapKind = 'map',
+  ownerMapKind,
+  ownerMapXml,
   onInspectNode,
   onRemoveNode,
   onShowWhereUsed,
@@ -289,13 +302,33 @@ export function MapNodeContextMenu({
   };
 
   const node = target?.node ?? null;
+  // The node's own map decides the content model — a `<topicref>` inside a `<bookmap>` child map
+  // must not be judged by a `<map>` root.
+  const nodeMapKind = ownerMapKind ?? mapKind;
+  const nodeIsEmpty = node ? isMapEmptyElement(node.tagName) : false;
   // Phase 25 Stage 3 — context-aware "Add child" list. A parent without a modelled content model
   // yields no guidance, so the legacy topichead / topicgroup buttons stay in place for it.
-  const allowedChildTags = node ? getAllowedMapChildTags(node.tagName, mapKind) : [];
-  const addChildTags = allowedChildTags.filter((tag) => INSERTABLE_MAP_CHILD_TAGS.has(tag));
+  const allowedChildTags = node ? getAllowedMapChildTags(node.tagName, nodeMapKind) : [];
+  const insertableCandidates = allowedChildTags.filter((tag) => INSERTABLE_MAP_CHILD_TAGS.has(tag));
+  const addChildTags = !node || nodeIsEmpty
+    ? []
+    : ownerMapXml && !node.isSubmapRef
+      ? getInsertableMapChildTags(
+          ownerMapXml,
+          node.elementPath,
+          insertableCandidates.length > 0 ? insertableCandidates : undefined,
+        )
+      : insertableCandidates;
   const hasChildGuidance = allowedChildTags.length > 0;
+  // `<booklists>`, `<appendices>` and every OASIS `EMPTY` tag (`<toc>`, `<indexlist>`, …) accept no
+  // `<topicref>`, so the three mount entries are disabled instead of writing invalid XML.
+  const canMountTopics =
+    node !== null &&
+    !nodeIsEmpty &&
+    (node.isSubmapRef || canMapNodeAcceptChild(node.tagName, 'topicref', nodeMapKind));
   const canNestChildren =
     node !== null &&
+    !nodeIsEmpty &&
     (node.isSubmapRef ||
       ['topicref', 'topichead', 'topicgroup'].includes(node.tagName) ||
       addChildTags.length > 0);
@@ -395,7 +428,8 @@ export function MapNodeContextMenu({
 
           <button
             type="button"
-            disabled={!canNestChildren}
+            data-testid="map-menu-create-child"
+            disabled={!canMountTopics}
             onPointerMove={handlePointerMoveItem}
             onClick={(ev) => runAction(ev, onCreateChildTopic)}
           >
@@ -404,7 +438,8 @@ export function MapNodeContextMenu({
           </button>
           <button
             type="button"
-            disabled={!canNestChildren}
+            data-testid="map-menu-mount-existing"
+            disabled={!canMountTopics}
             onPointerMove={handlePointerMoveItem}
             onClick={(ev) => runAction(ev, onMountExisting)}
           >
@@ -414,7 +449,8 @@ export function MapNodeContextMenu({
           {onImportTopics ? (
             <button
               type="button"
-              disabled={!canNestChildren}
+              data-testid="map-menu-import-topics"
+              disabled={!canMountTopics}
               onPointerMove={handlePointerMoveItem}
               onClick={(ev) => runAction(ev, onImportTopics)}
             >

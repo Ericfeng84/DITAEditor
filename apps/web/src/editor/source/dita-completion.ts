@@ -2,6 +2,7 @@ import type { Completion, CompletionContext, CompletionResult } from '@codemirro
 import { getCurrentLocale, translate } from '../../i18n/index.js';
 import {
   areConrefTagsCompatible,
+  DITA_BOOKMAP_EMPTY_TAGS,
   DITA_ELEMENT_SPECS,
   DITA_PROFILING_ATTRS,
   getAllowedChildElementTags,
@@ -190,8 +191,8 @@ export function createDitaXmlCompletionSource(
           tag === 'topicref' ||
           tag === 'mapref' ||
           tag === 'keydef' ||
-          tag === 'toc' ||
-          tag === 'glossref';
+          tag === 'glossref' ||
+          DITA_BOOKMAP_EMPTY_TAGS.has(tag);
         return {
           label: tag,
           type: 'type',

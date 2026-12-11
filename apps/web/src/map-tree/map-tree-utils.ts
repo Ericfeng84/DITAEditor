@@ -1,17 +1,21 @@
 import { getCurrentLocale, translate } from '../i18n/index.js';
 import {
+  checkMapChildInsertion,
   computeRelativeDitaHref,
   DITA_MAP_CONTAINER_NODE_TAGS,
   evaluateElementConditions,
+  formatStructureIssue,
   moveMapNodes,
   resolveDitaHref,
   transferMapNode,
   tryParseDitaMap,
+  type DitaMapKind,
   type DitaMapTreeNode,
   type DitavalDisplayMode,
   type ElementConditionEvaluation,
   type ParsedDitaMap,
   type ParsedDitaval,
+  type StructureIssueCode,
   type XmlAttributeEntry,
   type XmlParseError,
 } from '@dita/core';
@@ -396,7 +400,33 @@ function subtreeReferencesMap(node: CompositeMapTreeNode, targetMapPath: string)
 export interface PlannedMapMoveResult {
   ok: boolean;
   updates: { mapPath: string; xml: string }[];
+  /** Localized explanation when the move was rejected (EMPTY container, cardinality, …). */
   reason?: string;
+  /** The kernel moved the node into its OASIS slot instead of the requested one. */
+  clampedToSlot?: boolean;
+}
+
+/** Parse only the map `kind` of a buffer, never assuming the root map's kind. */
+export function mapKindOfXml(xml: string): DitaMapKind {
+  const parsed = tryParseDitaMap(xml);
+  return parsed.ok ? parsed.parsed.kind : 'map';
+}
+
+function sameParentPath(a: readonly number[], b: readonly number[] | null): boolean {
+  const target = b ?? [];
+  return a.length === target.length && a.every((value, index) => value === target[index]);
+}
+
+/** Localized reason for a rejected move, reusing the shared structure wording. */
+function blockedMoveReason(
+  parentTag: string,
+  childTag: string,
+  code: StructureIssueCode,
+): string {
+  return formatStructureIssue(
+    { code, parentTag, childTag },
+    getCurrentLocale(),
+  );
 }
 
 /**
@@ -447,6 +477,14 @@ export function planMapNodeMove(options: {
     return { ok: false, updates: [] };
   }
 
+  // The destination map's REAL kind — a submap child may be a bookmap under a map root.
+  const targetParsed = tryParseDitaMap(targetBuffer.xml);
+  const targetParentTag = targetParentPath
+    ? (targetParentNode?.tagName ?? (targetParsed.ok ? targetParsed.parsed.rootTag : 'map'))
+    : targetParsed.ok
+      ? targetParsed.parsed.rootTag
+      : 'map';
+
   // Filter out dragged nodes whose ancestor is also dragged
   const dragIds = new Set(dragNodes.map((n) => n.id));
   const topDragged = dragNodes.filter((node) => {
@@ -477,6 +515,26 @@ export function planMapNodeMove(options: {
     }
   }
 
+  // Content-model pre-check: a reorder inside the SAME parent is always legal, everything else
+  // must satisfy membership, EMPTY parents, cardinality and the exclusive bookmap slots.
+  // Cross-map batches are validated up front so a partial batch never mutates only one map.
+  for (const dragged of topDragged) {
+    if (
+      dragged.ownerMapPath === targetMapPath &&
+      sameParentPath(dragged.elementPath.slice(0, -1), targetParentPath)
+    ) {
+      continue;
+    }
+    const check = checkMapChildInsertion(targetBuffer.xml, targetParentPath, dragged.tagName);
+    if (!check.ok && check.issue) {
+      return {
+        ok: false,
+        updates: [],
+        reason: formatStructureIssue(check.issue, getCurrentLocale()),
+      };
+    }
+  }
+
   // Case A: all dragged nodes belong to `targetMapPath` -> atomic single-DOM move
   if (topDragged.every((n) => n.ownerMapPath === targetMapPath)) {
     const res = moveMapNodes(
@@ -485,10 +543,19 @@ export function planMapNodeMove(options: {
       targetParentPath,
       targetIndex,
     );
-    if (!res.moved) return { ok: false, updates: [] };
+    if (!res.moved) {
+      return {
+        ok: false,
+        updates: [],
+        reason: res.blockedReason
+          ? blockedMoveReason(targetParentTag, topDragged[0]!.tagName, res.blockedReason)
+          : undefined,
+      };
+    }
     return {
       ok: true,
       updates: [{ mapPath: targetMapPath, xml: res.xml }],
+      ...(res.clampedToSlot ? { clampedToSlot: true } : {}),
     };
   }
 
@@ -514,6 +581,7 @@ export function planMapNodeMove(options: {
 
   const touchedMaps = new Set<string>();
   let insertOffset = targetIndex;
+  let clampedToSlot = false;
 
   for (const node of ordered) {
     const srcXml = workingBuffers[node.ownerMapPath];
@@ -522,11 +590,19 @@ export function planMapNodeMove(options: {
 
     if (node.ownerMapPath === targetMapPath) {
       const moved = moveMapNodes(dstXml, [node.elementPath], targetParentPath, insertOffset);
-      if (moved.moved) {
-        workingBuffers[targetMapPath] = moved.xml;
-        touchedMaps.add(targetMapPath);
-        insertOffset++;
+      if (!moved.moved) {
+        return {
+          ok: false,
+          updates: [],
+          reason: moved.blockedReason
+            ? blockedMoveReason(targetParentTag, node.tagName, moved.blockedReason)
+            : undefined,
+        };
       }
+      workingBuffers[targetMapPath] = moved.xml;
+      touchedMaps.add(targetMapPath);
+      insertOffset++;
+      if (moved.clampedToSlot) clampedToSlot = true;
     } else {
       const res = transferMapNode(
         srcXml,
@@ -543,13 +619,22 @@ export function planMapNodeMove(options: {
           return resolved.fragment ? `${rel}#${resolved.fragment}` : rel;
         },
       );
-      if (res.moved) {
-        workingBuffers[node.ownerMapPath] = res.sourceXml;
-        workingBuffers[targetMapPath] = res.targetXml;
-        touchedMaps.add(node.ownerMapPath);
-        touchedMaps.add(targetMapPath);
-        insertOffset++;
+      if (!res.moved) {
+        // Discard every intermediate buffer: never leave a batch half-applied across maps.
+        return {
+          ok: false,
+          updates: [],
+          reason: res.blockedReason
+            ? blockedMoveReason(targetParentTag, node.tagName, res.blockedReason)
+            : undefined,
+        };
       }
+      workingBuffers[node.ownerMapPath] = res.sourceXml;
+      workingBuffers[targetMapPath] = res.targetXml;
+      touchedMaps.add(node.ownerMapPath);
+      touchedMaps.add(targetMapPath);
+      insertOffset++;
+      if (res.clampedToSlot) clampedToSlot = true;
     }
   }
 
@@ -563,6 +648,7 @@ export function planMapNodeMove(options: {
       mapPath,
       xml: workingBuffers[mapPath]!,
     })),
+    ...(clampedToSlot ? { clampedToSlot: true } : {}),
   };
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { DitaTopicTemplateType } from '@dita/core';
+import type { DitaMapKind, DitaTopicTemplateType } from '@dita/core';
 import { BookOpen, FileCode, FileUp, ListChecks, Network, TableProperties, Wrench, X } from 'lucide-react';
 import { useI18n, type MessageKey } from '../i18n/index.js';
 import { TopicStructurePreview } from './TopicAuthoringGuide';
@@ -9,6 +9,16 @@ export interface NewTopicMountContext {
   parentLabel: string;
   defaultDir: string;
   defaultTagName: string;
+  /** Element path of the receiving container (`null` = the map root). */
+  parentPath?: number[] | null;
+  /** Real kind of the target map, so a `<bookmap>` root offers book-safe placements only. */
+  mapKind?: DitaMapKind;
+  /** Tag of the receiving element; `'bookmap'` marks the root-mount case. */
+  parentTag?: string;
+  /** Root tags that are legal right now (`<chapter>` always, `<appendix>` unless `<appendices>`). */
+  allowedMountTags?: readonly string[];
+  /** Existing containers (label + element path) the new topic can be placed inside. */
+  targetContainers?: readonly { label: string; tagName: string; parentPath: number[] }[];
 }
 
 export interface NewTopicDialogProps {
@@ -25,6 +35,8 @@ export interface NewTopicDialogProps {
     lang: string,
     targetDir: string,
     mountTagName: string,
+    /** Element path the new reference is inserted into; `null` = the map root. */
+    targetParentPath?: number[] | null,
   ) => void;
 }
 
@@ -35,6 +47,15 @@ const TOPIC_OPTIONS: {
   descKey: MessageKey;
   icon: typeof BookOpen;
 }[] = [
+  {
+    // Generic <topic> leads: it is the base content model every other type specialises, so it is
+    // the natural first choice when an author has not yet decided on a semantic type.
+    type: 'topic',
+    labelKey: 'newTopic.topic.label',
+    subtitle: '<topic>',
+    descKey: 'newTopic.topic.desc',
+    icon: FileCode,
+  },
   {
     type: 'concept',
     labelKey: 'newTopic.concept.label',
@@ -55,13 +76,6 @@ const TOPIC_OPTIONS: {
     subtitle: '<reference>',
     descKey: 'newTopic.reference.desc',
     icon: TableProperties,
-  },
-  {
-    type: 'topic',
-    labelKey: 'newTopic.topic.label',
-    subtitle: '<topic>',
-    descKey: 'newTopic.topic.desc',
-    icon: FileCode,
   },
   {
     type: 'troubleshooting',
@@ -100,26 +114,32 @@ export function NewTopicDialog({
   const titleId = useId();
   const dirListId = useId();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const [topicType, setTopicType] = useState<DitaTopicTemplateType>('concept');
+  const [topicType, setTopicType] = useState<DitaTopicTemplateType>('topic');
   const [docId, setDocId] = useState('');
   const [docTitle, setDocTitle] = useState('');
   // The document language follows the UI language by default (still user-overridable).
   const defaultDocLang = locale === 'en' ? 'en-US' : 'zh-CN';
   const [lang, setLang] = useState(defaultDocLang);
-  const [targetDir, setTargetDir] = useState('concepts');
+  const [targetDir, setTargetDir] = useState('topics');
   const [mountTagName, setMountTagName] = useState('topicref');
+  // Bookmap root only: `root-chapter` / `root-appendix` mount on the `<bookmap>` itself, while
+  // `container:<n>` places the new `<topicref>` inside an existing `<chapter>` / `<part>` / …
+  const [bookmapTarget, setBookmapTarget] = useState('root-chapter');
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
     if (open) {
-      setTopicType('concept');
-      setDocId(`concept_${Date.now().toString(36).slice(-4)}`);
+      setTopicType('topic');
+      setDocId(`topic_${Date.now().toString(36).slice(-4)}`);
       setDocTitle('');
       setLang(defaultDocLang);
-      setTargetDir(mountContext?.defaultDir ?? 'concepts');
+      setTargetDir(mountContext?.defaultDir ?? 'topics');
       setMountTagName(mountContext?.defaultTagName ?? 'topicref');
+      setBookmapTarget(
+        mountContext?.allowedMountTags?.includes('chapter') ? 'root-chapter' : 'root-appendix',
+      );
       if (!dialog.open) {
         dialog.showModal();
       }
@@ -172,6 +192,33 @@ export function NewTopicDialog({
     };
   }, [onClose]);
 
+  const isBookmapRoot = mountContext?.mapKind === 'bookmap' && (mountContext.parentPath ?? null) === null;
+  const rootMountTags = isBookmapRoot
+    ? (mountContext?.allowedMountTags ?? ['chapter', 'appendix']).filter(
+        (tag) => tag === 'chapter' || tag === 'appendix',
+      )
+    : [];
+  const targetContainers = isBookmapRoot ? (mountContext?.targetContainers ?? []) : [];
+  const selectedContainer =
+    isBookmapRoot && bookmapTarget.startsWith('container:')
+      ? targetContainers[Number(bookmapTarget.slice('container:'.length))]
+      : undefined;
+
+  // Resolve the placement the store will act on: a container placement always mounts a plain
+  // `<topicref>`, a bookmap root placement uses `<chapter>`/`<appendix>` and no parent path.
+  const effectiveMountTagName = isBookmapRoot
+    ? selectedContainer
+      ? 'topicref'
+      : bookmapTarget === 'root-appendix'
+        ? 'appendix'
+        : 'chapter'
+    : mountTagName;
+  const effectiveParentPath = isBookmapRoot
+    ? selectedContainer
+      ? selectedContainer.parentPath
+      : null
+    : (mountContext?.parentPath ?? null);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onCreate(
@@ -180,7 +227,8 @@ export function NewTopicDialog({
       docTitle || t('newTopic.fallbackTitle', { type: topicType }),
       lang,
       targetDir,
-      mountTagName,
+      effectiveMountTagName,
+      effectiveParentPath,
     );
     dialogRef.current?.close('create');
   };
@@ -259,6 +307,55 @@ export function NewTopicDialog({
 
         <TopicStructurePreview type={topicType} />
 
+        {isBookmapRoot ? (
+          <div
+            data-testid="new-topic-bookmap-target"
+            className="rounded-lg border border-sky-200 bg-sky-50/60 px-3 py-2"
+          >
+            <p className="text-[11px] font-semibold text-sky-900">{t('newTopic.bookmapTarget')}</p>
+            <div className="mt-1.5 space-y-1">
+              {rootMountTags.map((tag) => (
+                <label
+                  key={tag}
+                  className="flex items-start gap-1.5 text-[11px] text-slate-700"
+                >
+                  <input
+                    type="radio"
+                    name="new-topic-bookmap-target"
+                    data-testid={`new-topic-root-${tag}`}
+                    checked={bookmapTarget === `root-${tag}`}
+                    onChange={() => setBookmapTarget(`root-${tag}`)}
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                  />
+                  <span>
+                    {tag === 'chapter'
+                      ? t('newTopic.rootChapterOption')
+                      : t('newTopic.rootAppendixOption')}
+                  </span>
+                  <code className="font-mono text-[10px] text-slate-500">&lt;{tag}&gt;</code>
+                </label>
+              ))}
+              {targetContainers.map((container, index) => (
+                <label
+                  key={`${container.tagName}-${index}`}
+                  className="flex items-start gap-1.5 text-[11px] text-slate-700"
+                >
+                  <input
+                    type="radio"
+                    name="new-topic-bookmap-target"
+                    data-testid={`new-topic-container-${container.tagName}`}
+                    checked={bookmapTarget === `container:${index}`}
+                    onChange={() => setBookmapTarget(`container:${index}`)}
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                  />
+                  <span>{t('newTopic.containerOption', { tag: container.tagName })}</span>
+                  <span className="truncate text-[10px] text-slate-500">{container.label}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
         <div className="space-y-3">
           <div>
             <label htmlFor="new-topic-title" className="mb-1 block text-xs font-medium text-slate-700">
@@ -332,7 +429,7 @@ export function NewTopicDialog({
               </datalist>
             </div>
 
-            {mountContext ? (
+            {mountContext && !isBookmapRoot ? (
               <div>
                 <label htmlFor="new-topic-mount-tag" className="mb-1 block text-xs font-medium text-slate-700">
                   {t('newTopic.mountLabel')}

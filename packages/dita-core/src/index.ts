@@ -26,6 +26,7 @@ export * from './templates/map-templates.js';
 // DITA Map tree engine & isomorphic POSIX path utils
 export * from './map/path-utils.js';
 export * from './map/dita-map.js';
+export * from './map/bookmap-repair.js';
 export * from './map/reltable.js';
 
 // OASIS CALS table adapter

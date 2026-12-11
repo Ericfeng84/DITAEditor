@@ -14,6 +14,7 @@ import {
   getPmDocTitle,
   getPmNodeRawAttrs,
   getPmNodeTagName,
+  getInsertableMapChildTags,
   getRawAttr,
   isDitaMapPath,
   pmDocToXml,
@@ -195,6 +196,8 @@ import {
   whereUsedSafeRenameRequest,
 } from './services/refactor-sync.js';
 import type {
+  DitaMapKind,
+  DitaMapTreeNode,
   KeyDefinition,
   RefactorRequest,
   WhereUsedResult,
@@ -204,6 +207,15 @@ import type {
   WorkspaceSearchQuery,
   WorkspaceSearchResult,
 } from '@dita/core';
+
+/** Bookmap elements that can receive a new `<topicref>` (OASIS `bookmap` navigation containers). */
+const BOOKMAP_MOUNT_CONTAINER_TAGS: ReadonlySet<string> = new Set([
+  'frontmatter',
+  'chapter',
+  'part',
+  'appendix',
+  'backmatter',
+]);
 
 /** Phase 23 · Where-Used drawer view state (one drawer, many targets). */
 interface WhereUsedViewState {
@@ -401,6 +413,7 @@ export function App({
   const mountExistingFileInMap = useEditorStore((s) => s.mountExistingFileInMap);
   const mountExistingFilesInMap = useEditorStore((s) => s.mountExistingFilesInMap);
   const insertMapStructureNode = useEditorStore((s) => s.insertMapStructureNode);
+  const repairMapStructure = useEditorStore((s) => s.repairMapStructure);
   const updateMapAttr = useEditorStore((s) => s.updateMapAttr);
   const updateMapNavtitle = useEditorStore((s) => s.updateMapNavtitle);
   const renameMapKey = useEditorStore((s) => s.renameMapKey);
@@ -1791,6 +1804,58 @@ export function App({
     }
     return set;
   }, [mountExistingTarget, mapBuffers, fileSet]);
+
+  /**
+   * Guided Bookmap mounting. `<bookmap>` forbids `<topicref>` / `<mapref>` as direct children, so
+   * both mount dialogs need the book's real containers, the root tags that are still legal (a second
+   * `<frontmatter>` is not, and `<appendices>` excludes a top-level `<appendix>`) and the book kind.
+   */
+  const bookmapMountInfo = useCallback(
+    (mapPath: string) => {
+      const buf = mapBuffers[mapPath];
+      const parsed = buf?.parsed;
+      if (!buf || !parsed || parsed.kind !== 'bookmap') return null;
+      const containers: { label: string; tagName: string; parentPath: number[] }[] = [];
+      const walk = (nodes: readonly DitaMapTreeNode[], depth: number) => {
+        for (const node of nodes) {
+          // Depth 0 = direct bookmap children; depth 1 = `<chapter>` / `<appendix>` inside a `<part>`.
+          if (depth <= 1 && BOOKMAP_MOUNT_CONTAINER_TAGS.has(node.tagName)) {
+            containers.push({
+              label: node.label || node.tagName,
+              tagName: node.tagName,
+              parentPath: node.elementPath,
+            });
+          }
+          if (node.children?.length) walk(node.children, depth + 1);
+        }
+      };
+      walk(parsed.nodes, 0);
+      const rootTags = getInsertableMapChildTags(buf.xml, null, [
+        'frontmatter',
+        'chapter',
+        'part',
+        'appendices',
+        'appendix',
+        'backmatter',
+      ]);
+      return { containers, rootTags };
+    },
+    [mapBuffers],
+  );
+
+  const mountExistingMapKind: DitaMapKind | undefined = mountExistingTarget
+    ? mapBuffers[mountExistingTarget.mapPath]?.parsed?.kind
+    : undefined;
+  const mountExistingBookInfo = useMemo(
+    () =>
+      mountExistingTarget && mountExistingTarget.parentPath === null
+        ? bookmapMountInfo(mountExistingTarget.mapPath)
+        : null,
+    [mountExistingTarget, bookmapMountInfo],
+  );
+  const newKeyTargetMapKind: DitaMapKind | undefined = newKeyRequest
+    ? mapBuffers[newKeyRequest.mapPath]?.parsed?.kind
+    : undefined;
   /** Edit-mode image dialog target (null = insert mode). */
   const [imageEditTarget, setImageEditTarget] = useState<{
     docPath: string | null;
@@ -2273,18 +2338,35 @@ export function App({
   const handleOpenCreateAndMount = useCallback(
     (parent: { mapPath: string; parentPath: number[] | null; parentLabel: string }) => {
       const mapDir = dirnamePosix(parent.mapPath);
+      const buf = mapBuffers[parent.mapPath];
+      const mapKind = buf?.parsed?.kind;
+      const isRoot = parent.parentPath === null;
+      // A new topic on a `<bookmap>` root becomes its own `<chapter>` (a bare `<topicref>` would be
+      // invalid XML), and the dialog offers the book's existing containers as alternatives.
+      const bookInfo = isRoot ? bookmapMountInfo(parent.mapPath) : null;
       setTopicMountContext({
         mount: {
           mapPath: parent.mapPath,
           parentLabel: parent.parentLabel,
           defaultDir: mapDir ? `${mapDir}/topics` : 'concepts',
-          defaultTagName: 'topicref',
+          defaultTagName: isRoot && mapKind === 'bookmap' ? 'chapter' : 'topicref',
+          parentPath: parent.parentPath,
+          ...(mapKind ? { mapKind } : {}),
+          ...(isRoot && buf?.parsed ? { parentTag: buf.parsed.rootTag } : {}),
+          ...(bookInfo
+            ? {
+                allowedMountTags: bookInfo.rootTags.filter(
+                  (tag) => tag === 'chapter' || tag === 'appendix',
+                ),
+                targetContainers: bookInfo.containers,
+              }
+            : {}),
         },
         parentPath: parent.parentPath,
       });
       setNewTopicOpen(true);
     },
-    [],
+    [mapBuffers, bookmapMountInfo],
   );
 
   /**
@@ -2425,11 +2507,12 @@ export function App({
       lang: string,
       targetDir: string,
       mountTagName: string,
+      targetParentPath?: number[] | null,
     ) => {
       if (topicMountContext) {
         void createTopicAndMountInMap({
           mapPath: topicMountContext.mount.mapPath,
-          parentPath: topicMountContext.parentPath,
+          parentPath: targetParentPath !== undefined ? targetParentPath : topicMountContext.parentPath,
           tagName: mountTagName,
           topicType: type,
           id,
@@ -3169,6 +3252,7 @@ export function App({
                         navtitle: tagName === 'chapter' ? t('app.newChapter') : t('app.newGroup'),
                       })
                     }
+                    onRepairStructure={(mapPath) => void repairMapStructure(mapPath)}
                     onDeleteNode={deleteMapTreeNode}
                     onCreateMissingTarget={handleCreateMissingTarget}
                     onShowWhereUsed={(filePath) => openFileWhereUsed(filePath)}
@@ -4060,6 +4144,16 @@ export function App({
           availableFiles={workspaceMountables}
           topicTitles={topicTitles}
           mountedFiles={mountedFiles}
+          {...(mountExistingMapKind ? { mapKind: mountExistingMapKind } : {})}
+          {...(mountExistingTarget.parentPath === null &&
+          mountExistingMapKind === 'bookmap' &&
+          mapBuffers[mountExistingTarget.mapPath]?.parsed
+            ? { parentTag: mapBuffers[mountExistingTarget.mapPath]?.parsed?.rootTag ?? 'bookmap' }
+            : {})}
+          {...(mountExistingBookInfo ? { targetContainers: mountExistingBookInfo.containers } : {})}
+          {...(mountExistingBookInfo
+            ? { allowRootAppendix: mountExistingBookInfo.rootTags.includes('appendix') }
+            : {})}
           onClose={() => setMountExistingTarget(null)}
           onConfirm={(opts) => {
             mountExistingFileInMap({
@@ -4071,11 +4165,18 @@ export function App({
             });
             setMountExistingTarget(null);
           }}
-          onConfirmBatch={(items) => {
+          onConfirmBatch={(items, placement) => {
             mountExistingFilesInMap({
               mapPath: mountExistingTarget.mapPath,
-              parentPath: mountExistingTarget.parentPath,
+              parentPath:
+                placement && placement.targetParentPath !== undefined
+                  ? placement.targetParentPath
+                  : mountExistingTarget.parentPath,
               items,
+              ...(placement && placement.wrapInNewChapterTitle !== undefined
+                ? { wrapInNewChapterTitle: placement.wrapInNewChapterTitle }
+                : {}),
+              ...(placement && placement.rootMountTag ? { rootMountTag: placement.rootMountTag } : {}),
             });
             setMountExistingTarget(null);
           }}
@@ -4127,6 +4228,7 @@ export function App({
         availableFiles={availableKeyFiles}
         topicTitles={topicTitles}
         keyspace={keyspace}
+        {...(newKeyTargetMapKind ? { targetMapKind: newKeyTargetMapKind } : {})}
         onClose={() => setNewKeyRequest(null)}
         onCreate={(options) => createMapKey(options)}
         onCreated={(qualifiedKey) => newKeyRequest?.onCreated?.(qualifiedKey)}

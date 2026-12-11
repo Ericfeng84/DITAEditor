@@ -57,3 +57,24 @@ describe('CodeMirror 6 DITA 1.3 XML Autocomplete', () => {
     expect(topicrefAttrs!.options.some((o) => o.label === 'processing-role')).toBe(true);
   });
 });
+
+describe('CodeMirror 6 DITA 1.3 Bookmap EMPTY completion', () => {
+  it('self-closes every OASIS bookmap EMPTY element', () => {
+    const res = completeAtEnd('<bookmap id="b"><booklists><');
+    expect(res).not.toBeNull();
+    const options = res!.options;
+    for (const tag of ['abbrevlist', 'bibliolist', 'booklist', 'indexlist', 'toc', 'figurelist']) {
+      const option = options.find((o) => o.label === tag);
+      expect(option, tag).toBeTruthy();
+      // The opening `<` is already typed, so only the element name + `/>` is applied.
+      expect(option!.apply, tag).toBe(`${tag} />`);
+    }
+  });
+
+  it('never emits a paired tag for <indexlist> or <abbrevlist>', () => {
+    const res = completeAtEnd('<bookmap id="b"><booklists><');
+    const applies = (res?.options ?? []).map((o) => o.apply);
+    expect(applies).not.toContain('<indexlist></indexlist>');
+    expect(applies).not.toContain('<abbrevlist></abbrevlist>');
+  });
+});

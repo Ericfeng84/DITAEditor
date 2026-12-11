@@ -354,19 +354,25 @@ describe('updateBookmapMetadata — lossless minimal-diff patching', () => {
 
 describe('Guided constraints — getAllowedMapChildTags / canMapNodeAcceptChild', () => {
   it('offers the OASIS bookmap hierarchy on a <bookmap> root', () => {
+    // Exact OASIS `bookmap.mod` order: title|booktitle, bookmeta, frontmatter, chapter*, part*,
+    // (appendices | appendix*), backmatter, reltable*.
     expect(getAllowedMapChildTags('bookmap', 'bookmap')).toEqual([
+      'title',
       'booktitle',
       'bookmeta',
       'frontmatter',
-      'part',
       'chapter',
+      'part',
+      'appendices',
       'appendix',
       'backmatter',
       'reltable',
     ]);
     expect(canMapNodeAcceptChild('bookmap', 'chapter', 'bookmap')).toBe(true);
+    expect(canMapNodeAcceptChild('bookmap', 'appendices', 'bookmap')).toBe(true);
     expect(canMapNodeAcceptChild('bookmap', 'topicref', 'bookmap')).toBe(false);
-    expect(canMapNodeAcceptChild('bookmap', 'title', 'bookmap')).toBe(false);
+    expect(canMapNodeAcceptChild('bookmap', 'title', 'bookmap')).toBe(true);
+    expect(canMapNodeAcceptChild('bookmap', 'keydef', 'bookmap')).toBe(false);
   });
 
   it('offers chapters inside a part and topicrefs inside a chapter / appendix', () => {
@@ -387,14 +393,15 @@ describe('Guided constraints — getAllowedMapChildTags / canMapNodeAcceptChild'
     expect(canMapNodeAcceptChild('glossarylist', 'glossref', 'bookmap')).toBe(true);
     expect(canMapNodeAcceptChild('glossarylist', 'chapter', 'bookmap')).toBe(false);
     expect(getAllowedMapChildTags('booklists', 'bookmap')).toEqual([
-      'toc',
+      'abbrevlist',
+      'bibliolist',
+      'booklist',
       'figurelist',
-      'tablelist',
       'glossarylist',
       'indexlist',
-      'abbreviatedlist',
+      'tablelist',
       'trademarklist',
-      'bibliolist',
+      'toc',
     ]);
   });
 

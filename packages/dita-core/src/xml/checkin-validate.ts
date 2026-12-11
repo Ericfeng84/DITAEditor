@@ -98,8 +98,8 @@ export function validateDitaFileForCheckin(
     ];
   }
 
-  if (kind !== 'topic') return [];
-
+  // Topics and maps are both checked against the DITA 1.3 ordered content model (`bookmap.mod`
+  // included); `taskModel: 'auto'` is a no-op for map roots.
   const structure = checkXmlStructure(input.content, { taskModel: 'auto' });
   if (!structure.ok) {
     // The well-formedness check above already passed; a parse failure here is defensive only.

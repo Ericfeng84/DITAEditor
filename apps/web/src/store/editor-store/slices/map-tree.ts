@@ -1,12 +1,16 @@
 import {
+  checkMapChildInsertion,
   classifyDitaFileKind,
   computeRelativeDitaHref,
   createTopicTemplate,
   deleteMapNode,
   DITA_KEY_NAME_PATTERN,
+  formatStructureIssue,
+  insertMapKeydef,
   insertMapNode,
   removeMapNodeKey,
   renameMapNodeKeyToken,
+  repairBookmapStructure,
   tryParseDitaMap,
   updateMapKeyValueText,
   updateMapNodeAttr,
@@ -19,7 +23,7 @@ import {
 } from '@dita/core';
 import { planMapNodeMove } from '../../../map-tree/map-tree-utils';
 import { mapRefTargetsChanged } from '../../../map-tree/map-closure';
-import { t } from '../../../i18n/index.js';
+import { getCurrentLocale, t } from '../../../i18n/index.js';
 import {
   createWorkspaceFile,
 } from '../../../services/workspace-api';
@@ -28,7 +32,7 @@ import {
   nextWorkbenchAlert,
 } from '../internals.js';
 import { ensureFileCheckedOut } from '../../git-store';
-import type { EditorWorkbenchState, StoreGet, StoreSet } from '../types.js';
+import type { EditorWorkbenchState, MountExistingBatchItem, StoreGet, StoreSet } from '../types.js';
 import type { StoreRuntime } from '../runtime.js';
 
 /** Map a workspace asset path to the DITA `@format` token used on `<keydef>`. */
@@ -250,8 +254,14 @@ export function createMapTreeSlice(
         if (!(await get().ensureMapEditable(mapPath))) return;
       }
 
+      // The kernel may have placed the node in its OASIS slot instead of the requested one
+      // (e.g. an `<appendices>` child always lands in the bookmap `(appendices | appendix*)` slot).
+      const announcement = plan.clampedToSlot
+        ? t('mapTree.moveClamped', { tag: dragNodes[0]?.tagName ?? '' })
+        : t('status.mapStructureUpdated');
+
       for (const upd of plan.updates) {
-        get().mutateMapXml(upd.mapPath, upd.xml, t('status.mapStructureUpdated'));
+        get().mutateMapXml(upd.mapPath, upd.xml, announcement);
       }
     },
 
@@ -321,6 +331,20 @@ export function createMapTreeSlice(
       const buf = state.mapBuffers[mapPath];
       if (!buf) return;
 
+      // Never write an invalid map. A bare `<topicref>` on a `<bookmap>` root is upgraded to
+      // `<chapter>` (its OASIS-specialized navigation container); any other illegal placement is
+      // reported with the shared structure wording instead of mutating the XML.
+      const mapKind = buf.parsed?.kind ?? 'map';
+      let effectiveTagName = tagName;
+      if (parentPath === null && mapKind === 'bookmap' && effectiveTagName === 'topicref') {
+        effectiveTagName = 'chapter';
+      }
+      const insertionCheck = checkMapChildInsertion(buf.xml, parentPath, effectiveTagName);
+      if (!insertionCheck.ok && insertionCheck.issue) {
+        set({ statusMessage: formatStructureIssue(insertionCheck.issue, getCurrentLocale()) });
+        return;
+      }
+
       const cleanId =
         id
           .trim()
@@ -362,7 +386,7 @@ export function createMapTreeSlice(
       const latestMapXml = get().mapBuffers[mapPath]?.xml ?? buf.xml;
       const inserted = insertMapNode(latestMapXml, {
         parentPath,
-        tagName,
+        tagName: effectiveTagName,
         attrs,
         navtitle: title,
       });
@@ -386,7 +410,13 @@ export function createMapTreeSlice(
       });
     },
 
-    async mountExistingFilesInMap({ mapPath, parentPath, items }) {
+    async mountExistingFilesInMap({
+      mapPath,
+      parentPath,
+      items,
+      wrapInNewChapterTitle,
+      rootMountTag,
+    }) {
       if (items.length === 0) return;
       // Check out once for the whole batch: N check-outs would each round-trip the lock API.
       if (!(await get().ensureMapEditable(mapPath))) return;
@@ -394,18 +424,62 @@ export function createMapTreeSlice(
       const buf = state.mapBuffers[mapPath];
       if (!buf) return;
 
+      const mapKind = buf.parsed?.kind ?? 'map';
+      const atBookmapRoot = parentPath === null && mapKind === 'bookmap';
+      const isSubmapItem = (item: MountExistingBatchItem) =>
+        classifyDitaFileKind(item.targetFilePath) === 'ditamap' || item.tagName === 'mapref';
+      const allTopics = items.every((item) => !isSubmapItem(item));
+      const anySubmap = items.some(isSubmapItem);
+
+      // A `<bookmap>` accepts neither `<mapref>` nor a bare `<topicref>`: navigation entries must
+      // live in `<chapter>` / `<part>` / `<appendix>`. The dialog requests an explicit target, and
+      // this is the safety net when an unchecked caller reaches the store.
+      const wrapRequested = wrapInNewChapterTitle !== undefined;
+      const wrapInChapter =
+        wrapRequested || (atBookmapRoot && (anySubmap || !allTopics || rootMountTag === undefined));
+
       let nextXml = buf.xml;
+      let insertParentPath: number[] | null = parentPath;
       let lastInsertedPath: number[] | null = null;
       const mountedPaths: string[] = [];
+
+      if (atBookmapRoot && wrapInChapter) {
+        const chapterCheck = checkMapChildInsertion(nextXml, null, 'chapter');
+        if (!chapterCheck.ok && chapterCheck.issue) {
+          set({ statusMessage: formatStructureIssue(chapterCheck.issue, getCurrentLocale()) });
+          return;
+        }
+        const chapterTitle =
+          wrapInNewChapterTitle?.trim() || t('bookmap.repair.defaultChapterTitle');
+        const chapter = insertMapNode(nextXml, {
+          parentPath: null,
+          tagName: 'chapter',
+          navtitle: chapterTitle,
+        });
+        nextXml = chapter.xml;
+        insertParentPath = chapter.insertedPath;
+        lastInsertedPath = chapter.insertedPath;
+      }
 
       for (const item of items) {
         const targetFilePath = item.targetFilePath;
         const relativeHref = computeRelativeDitaHref(mapPath, targetFilePath);
-        const kind = classifyDitaFileKind(targetFilePath);
-        // The file decides the reference element: a map cannot be mounted as a plain topicref,
-        // so a `.ditamap` / `.bookmap` target always becomes `<mapref>` (format=ditamap|bookmap).
-        const isSubmap = kind === 'ditamap' || item.tagName === 'mapref';
-        const tagName = isSubmap ? 'mapref' : 'topicref';
+        const isSubmap = isSubmapItem(item);
+        // Directly under `<bookmap>` a `.dita` topic becomes `<chapter>` / `<appendix>`;
+        // inside a chapter (or any other container) it stays `<topicref>`.
+        const tagName: string =
+          atBookmapRoot && !wrapInChapter && rootMountTag
+            ? rootMountTag
+            : isSubmap
+              ? 'mapref'
+              : 'topicref';
+
+        const insertionCheck = checkMapChildInsertion(nextXml, insertParentPath, tagName);
+        if (!insertionCheck.ok && insertionCheck.issue) {
+          // Nothing was mutated yet: the whole batch is rejected, never half-applied.
+          set({ statusMessage: formatStructureIssue(insertionCheck.issue, getCurrentLocale()) });
+          return;
+        }
 
         const attrs: XmlAttributeEntry[] = [
           { name: 'href', value: relativeHref, namespaceURI: null },
@@ -425,7 +499,7 @@ export function createMapTreeSlice(
           (items.length === 1 ? state.topicTitles[targetFilePath] : undefined);
 
         const inserted = insertMapNode(nextXml, {
-          parentPath,
+          parentPath: insertParentPath,
           tagName,
           attrs,
           navtitle: derivedTitle,
@@ -440,7 +514,8 @@ export function createMapTreeSlice(
           ? t('status.mounted', { path: mountedPaths[0]! })
           : t('status.mountedBatch', { count: mountedPaths.length });
 
-      // Exactly one `mutateMapXml` call => one undo entry for the whole batch.
+      // Exactly one `mutateMapXml` call => one undo entry for the whole batch (including the
+      // wrapping `<chapter>`).
       get().mutateMapXml(mapPath, nextXml, announcement);
       set({
         ...(lastInsertedPath
@@ -454,6 +529,22 @@ export function createMapTreeSlice(
       if (!(await get().ensureMapEditable(mapPath))) return;
       const buf = get().mapBuffers[mapPath];
       if (!buf) return;
+
+      // A `<keydef>` on a `<bookmap>` root is auto-routed into `<frontmatter>`, so only the other
+      // placements go through the content-model check.
+      const routedKeydef = tagName === 'keydef' && parentPath === null;
+      if (!routedKeydef) {
+        const check = checkMapChildInsertion(buf.xml, parentPath, tagName);
+        if (!check.ok && check.issue) {
+          set({
+            statusMessage: t('mapTree.insertBlocked', {
+              tag: tagName,
+              reason: formatStructureIssue(check.issue, getCurrentLocale()),
+            }),
+          });
+          return;
+        }
+      }
 
       const attrs: XmlAttributeEntry[] = [];
       if (tagName === 'keydef') {
@@ -609,12 +700,13 @@ export function createMapTreeSlice(
       if (keyscope) attrs.push({ name: 'keyscope', value: keyscope, namespaceURI: null });
       attrs.push({ name: 'processing-role', value: 'resource-only', namespaceURI: null });
 
-      const inserted = insertMapNode(buf.xml, {
+      // `insertMapKeydef` routes a `<keydef>` on a `<bookmap>` root into `<frontmatter>` (creating
+      // the OASIS slot when absent) and leaves `<map>` documents exactly where the caller asked.
+      const inserted = insertMapKeydef(buf.xml, {
         parentPath: options.parentPath,
-        tagName: 'keydef',
         attrs,
-        keydefKeyword,
-        keydefLinktext,
+        ...(keydefKeyword !== undefined ? { keydefKeyword } : {}),
+        ...(keydefLinktext !== undefined ? { keydefLinktext } : {}),
       });
 
       get().mutateMapXml(mapPath, inserted.xml, t('status.keyCreated', { key: trimmedKey }));
@@ -736,6 +828,36 @@ export function createMapTreeSlice(
         get().mutateMapXml(mapPath, res.xml, t('status.nodeRemoved'));
         set({ selectedMapNode: { mapPath, elementPath: null } });
       }
+    },
+
+    /**
+     * One-click Bookmap repair: route a stray `<keydef>` into `<frontmatter>`, wrap direct
+     * navigation entries in a `<chapter>`, move backmatter lists into `<booklists>` and reorder the
+     * bookmap children into their OASIS sequence — all in ONE undoable map edit.
+     */
+    async repairMapStructure(mapPath) {
+      if (!(await get().ensureMapEditable(mapPath))) return;
+      const buf = get().mapBuffers[mapPath];
+      if (!buf) return;
+
+      const result = repairBookmapStructure(buf.xml, {
+        wrappedChapterTitle: t('bookmap.repair.defaultChapterTitle'),
+      });
+      if (!result.changed || result.xml === buf.xml) {
+        set({ statusMessage: t('bookmap.repair.nothingToFix') });
+        return;
+      }
+
+      // A single `mutateMapXml` => one undo step, with a localized summary of what changed.
+      get().mutateMapXml(
+        mapPath,
+        result.xml,
+        t('bookmap.repair.summary', {
+          count: result.actions.length,
+          remaining: result.remainingIssues.length,
+        }),
+      );
+      set({ selectedMapNode: { mapPath, elementPath: null } });
     },
 
     async jumpToMapNodeSource(mapPath, line) {

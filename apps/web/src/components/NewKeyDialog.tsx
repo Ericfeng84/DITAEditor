@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { DITA_KEY_NAME_PATTERN, type KeyspaceResult } from '@dita/core';
+import { DITA_KEY_NAME_PATTERN, type DitaMapKind, type KeyspaceResult } from '@dita/core';
 import { AlertTriangle, FileText, Globe2, KeyRound, Link2, X } from 'lucide-react';
 import { useI18n } from '../i18n/index.js';
 import type { CreateMapKeyOptions } from '../store/editor-store/types.js';
@@ -22,6 +22,14 @@ export interface NewKeyDialogProps {
   availableFiles: string[];
   topicTitles: Record<string, string>;
   keyspace: KeyspaceResult | null;
+  /**
+   * Real kind of the target map. When it is a `<bookmap>` and the key is added at the root, the
+   * `<keydef>` is routed into `<frontmatter>` (OASIS Bookmap content model), so the dialog explains
+   * that instead of showing a placement the author cannot see.
+   */
+  targetMapKind?: DitaMapKind;
+  /** Per-map kinds, so the optional target-map switch keeps the hint truthful. */
+  mapKindByPath?: Readonly<Record<string, DitaMapKind>>;
   onClose: () => void;
   onCreate: (options: CreateMapKeyOptions) => Promise<{ ok: boolean; qualifiedKey?: string }>;
   onCreated?: (qualifiedKey: string) => void;
@@ -140,6 +148,8 @@ export function NewKeyDialog({
   availableFiles,
   topicTitles,
   keyspace,
+  targetMapKind,
+  mapKindByPath,
   onClose,
   onCreate,
   onCreated,
@@ -218,6 +228,10 @@ export function NewKeyDialog({
   const previewXml = validationError ? '' : buildKeydefPreviewXml(draft);
 
   const canPickTargetMap = context?.parentPath === null && availableMaps.length > 1;
+  const resolvedTargetMapKind: DitaMapKind | undefined =
+    mapKindByPath?.[targetMapPath] ?? targetMapKind;
+  const showBookmapFrontmatterHint =
+    resolvedTargetMapKind === 'bookmap' && (context?.parentPath ?? null) === null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -295,6 +309,16 @@ export function NewKeyDialog({
               : t('newKey.placementChild', { label: context?.parentLabel ?? '' })}
           </span>
         </div>
+
+        {showBookmapFrontmatterHint ? (
+          <p
+            data-testid="new-key-bookmap-frontmatter-hint"
+            className="flex items-start gap-1.5 rounded-lg border border-sky-200 bg-sky-50/70 px-2.5 py-1.5 text-[11px] leading-snug text-sky-900"
+          >
+            <KeyRound className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-600" aria-hidden="true" />
+            <span>{t('newKey.bookmapFrontmatterHint')}</span>
+          </p>
+        ) : null}
 
         {/* Key name */}
         <div>

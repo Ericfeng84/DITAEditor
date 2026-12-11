@@ -48,7 +48,10 @@ export const coreMessagesZh = {
   'structure.childCardinality': '<{parent}> 中 <{child}> 最多只能出现一次',
   'structure.slotExclusive': '<{parent}> 中 {expected} 只能选择其一，不能与 <{child}> 同时出现',
   'structure.childNotAllowed':
+    'DITA 1.3 内容模型不允许在 <{parent}> 中直接包含 <{child}>（允许：{expected}）',
+  'structure.strictTaskChildNotAllowed':
     '严格任务模型（task.dtd）不允许 <{parent}> 中出现 <{child}>；可改用 generalTask.dtd / ditabase.dtd，或删除该元素',
+  'structure.emptyChildNotAllowed': 'DITA 1.3 规范中 <{parent}> 为空元素，不允许包含子节点 <{child}>',
 
   // AI target extraction
   'ai.unsupportedMode': '不支持的 AI 定位模式：{mode}',
@@ -158,7 +161,11 @@ export const coreMessagesEn: Record<CoreMessageKey, string> = {
   'structure.childCardinality': '<{child}> may appear at most once inside <{parent}>',
   'structure.slotExclusive': 'Inside <{parent}>, {expected} is a choice — <{child}> cannot appear together with it',
   'structure.childNotAllowed':
+    'DITA 1.3 does not allow <{child}> directly inside <{parent}> (allowed: {expected})',
+  'structure.strictTaskChildNotAllowed':
     'The strict task model (task.dtd) does not allow <{child}> inside <{parent}>; switch to generalTask.dtd / ditabase.dtd or remove the element',
+  'structure.emptyChildNotAllowed':
+    'In DITA 1.3, <{parent}> is an empty element and cannot contain <{child}>',
 
   'ai.unsupportedMode': 'Unsupported AI targeting mode: {mode}',
   'ai.elementPathRequired': 'Element targeting requires elementPath ([] = root element, [0] = first element child).',
