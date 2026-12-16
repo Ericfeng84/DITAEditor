@@ -302,6 +302,8 @@ export const apiMessagesZh = {
   'locks.handoffViewerForbidden': '只读角色不能接收文件移交',
   'drafts.ownedByOther': '该文件已有其他用户的草稿：{path}',
   'ingest.viewerForbidden': '只读角色无法导入文档',
+  'ingest.aiNotConfigured':
+    '尚未配置 AI 模型（缺少 API Key），请先在 AI 设置中配置后再导入文档。',
   'ingest.adminOnly': '只有管理员可以修改或测试解析器配置',
   'ingest.jobNotFound': '导入任务不存在',
   'ingest.markdownMissing': '该任务还没有可查看的 Markdown 内容',
@@ -703,6 +705,8 @@ export const apiMessagesEn: Record<ApiMessageKey, string> = {
   'locks.handoffViewerForbidden': 'A read-only role cannot receive a file handoff',
   'drafts.ownedByOther': 'Another user already has a draft for this file: {path}',
   'ingest.viewerForbidden': 'A read-only role cannot import documents',
+  'ingest.aiNotConfigured':
+    'No AI model is configured (missing API key). Configure one in AI Settings before importing documents.',
   'ingest.adminOnly': 'Only administrators can change or test parser settings',
   'ingest.jobNotFound': 'Ingest job not found',
   'ingest.markdownMissing': 'This job has no Markdown content yet',

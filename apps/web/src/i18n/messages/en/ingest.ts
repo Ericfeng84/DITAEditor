@@ -38,6 +38,9 @@ export const enIngest = {
   'ingest.upload.tooLarge': 'The file exceeds the {maxMb} MB limit. Split or compress it and retry.',
   'ingest.upload.needFile': 'Choose a document first.',
   'ingest.upload.needManualName': 'Enter a name for the new manual.',
+  'ingest.upload.llmRequired':
+    'No AI model is configured yet. Add an AI provider and API key before importing — conversion needs the AI model to plan and generate DITA topics.',
+  'ingest.upload.openAiSettings': 'Configure AI',
   'ingest.upload.formatsTitle': 'Parsing chain',
 
   // --- readiness ----------------------------------------------------------

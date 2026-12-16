@@ -255,8 +255,23 @@ export function DocumentIngestDialog({
       },
       onError: (message) => {
         setStreamError(t('ingest.error.jobFailed', { message }));
+        // The API emits `error` (which stops the stream reader) and then a `status: failed`
+        // event the client never reads. Mark the job failed and leave the progress view
+        // right away so the result step shows the failure instead of an endless spinner.
+        setJob((previous) =>
+          previous ? { ...previous, status: 'failed', error: previous.error ?? message } : previous,
+        );
+        setStep('result');
         void fetchIngestJob(streamJobId)
-          .then((next) => setJob(next))
+          .then((next) => {
+            setJob((previous) => {
+              if (isIngestTerminal(next.status)) return next;
+              // Defensive: if the job fetch raced the DB failure patch, keep the optimistic
+              // failure so the result step never reverts to a non-terminal job.
+              if (!previous) return next;
+              return { ...next, status: 'failed', error: next.error ?? message };
+            });
+          })
           .catch(() => {});
       },
     };

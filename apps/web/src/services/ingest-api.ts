@@ -499,6 +499,11 @@ export async function subscribeIngestStream(
     throw error;
   } finally {
     signal?.removeEventListener('abort', onAbort);
+    if (terminal) {
+      // We stop reading at the terminal event; cancel defensively so an already-ended stream
+      // never lingers until GC (cancel on a closed stream is a harmless no-op).
+      void reader.cancel().catch(() => {});
+    }
     try {
       reader.releaseLock();
     } catch {

@@ -71,8 +71,15 @@ import {
   type MaterializerDeps,
 } from './materializer.js';
 import { parseDocumentToMarkdown } from './parsers/parser-router.js';
-import type { ParseDocumentInput, ParsedDocumentOutput } from './parsers/types.js';
-import type { ParserSettingsService } from './parser-settings-service.js';
+import {
+  DIRECT_EXTENSIONS,
+  normalizeExtension,
+  type ParseDocumentInput,
+  type ParsedDocumentOutput,
+  type ParserRuntimeAvailability,
+  type ResolvedParserConfig,
+} from './parsers/types.js';
+import { toParserAvailability, type ParserSettingsService } from './parser-settings-service.js';
 
 export type IngestTargetMode = 'new_manual' | 'single_topic' | 'multi_topic';
 
@@ -98,6 +105,9 @@ const ACTIVE_STATUSES: IngestJobStatus[] = [
   'repairing',
   'materializing',
 ];
+
+/** Live parser probes spawn CLI processes / hit the network, so reuse a recent snapshot. */
+const PARSER_AVAILABILITY_TTL_MS = 30_000;
 
 /** Everything the wizard may tune for one import. Persisted in `ingest_jobs.options_json`. */
 export interface IngestJobOptions {
@@ -331,6 +341,11 @@ export class IngestService {
   private running = 0;
   private stopped = false;
   private cleanupTimer: NodeJS.Timeout | null = null;
+  private parserAvailabilityCache: {
+    key: string;
+    expiresAt: number;
+    availability: ParserRuntimeAvailability;
+  } | null = null;
 
   constructor(options: IngestServiceOptions) {
     this.db = options.db;
@@ -463,6 +478,9 @@ export class IngestService {
     const locale = input.locale;
     if (input.user.role === 'viewer') {
       throw httpError(403, 'ingest.viewerForbidden');
+    }
+    if (!this.agentDeps.settings.resolveConfig().apiKey?.trim()) {
+      throw httpError(400, 'ingest.aiNotConfigured');
     }
     const options = normalizeIngestOptions({
       ...input.options,
@@ -887,6 +905,36 @@ export class IngestService {
   /* Phase A — parse + plan                                                                   */
   /* ---------------------------------------------------------------------------------------- */
 
+  /**
+   * Probes configured parser runtimes (respecting injected fetch/command boundaries) so the
+   * router never assumes a CLI is installed. Direct extensions skip this entirely; repeated
+   * jobs reuse a short-lived snapshot of the same parser configuration.
+   */
+  private async resolveParserAvailability(
+    config: ResolvedParserConfig,
+  ): Promise<ParserRuntimeAvailability> {
+    const key = JSON.stringify(config);
+    const now = Date.now();
+    if (
+      this.parserAvailabilityCache &&
+      this.parserAvailabilityCache.key === key &&
+      this.parserAvailabilityCache.expiresAt > now
+    ) {
+      return this.parserAvailabilityCache.availability;
+    }
+    const detection = await this.settings.detectRuntimes({
+      ...(this.fetchImpl ? { fetchImpl: this.fetchImpl } : {}),
+      ...(this.commandRunner ? { commandRunner: this.commandRunner } : {}),
+    });
+    const availability = toParserAvailability(detection);
+    this.parserAvailabilityCache = {
+      key,
+      expiresAt: now + PARSER_AVAILABILITY_TTL_MS,
+      availability,
+    };
+    return availability;
+  }
+
   private async runPhaseA(jobId: string, signal: AbortSignal): Promise<IngestOutlinePlan | null> {
     const row = this.requireRow(jobId);
     const locale = this.localeForRow(row);
@@ -904,6 +952,11 @@ export class IngestService {
       topics: [],
     });
 
+    const extension = normalizeExtension(row.sourceExt);
+    const availability = (DIRECT_EXTENSIONS as readonly string[]).includes(extension)
+      ? undefined
+      : await this.resolveParserAvailability(config);
+
     const parsed = await this.parseDocument({
       inputPath: sourcePath,
       outputDir: stagingDir,
@@ -912,6 +965,7 @@ export class IngestService {
       config,
       requestedEngine: row.requestedEngine,
       signal,
+      ...(availability ? { availability } : {}),
       ...(this.fetchImpl ? { fetchImpl: this.fetchImpl } : {}),
       ...(this.commandRunner ? { commandRunner: this.commandRunner } : {}),
     });

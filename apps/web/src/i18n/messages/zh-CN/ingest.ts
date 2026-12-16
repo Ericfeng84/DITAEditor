@@ -37,6 +37,9 @@ export const zhCNIngest = {
   'ingest.upload.tooLarge': '文件超过 {maxMb} MB 上限，请拆分或压缩后重试。',
   'ingest.upload.needFile': '请先选择一个文档。',
   'ingest.upload.needManualName': '请填写新手册的名称。',
+  'ingest.upload.llmRequired':
+    '尚未配置 AI 模型。导入前请先配置 AI 服务商与 API Key——解析完成后需要由 AI 模型规划大纲并生成 DITA 主题。',
+  'ingest.upload.openAiSettings': '配置 AI',
   'ingest.upload.formatsTitle': '解析链路',
 
   // --- 就绪状态 -----------------------------------------------------------

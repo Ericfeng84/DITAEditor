@@ -157,8 +157,11 @@ export function IngestUploadStep({
     }
   }, [config]);
 
-  const extensions = config?.supportedExtensions ?? detection?.supportedExtensions ?? [];
+  // Prefer the probed runtime detection: it only lists formats that have an installed engine,
+  // whereas the static config can advertise extensions no parser can actually handle yet.
+  const extensions = detection?.supportedExtensions ?? config?.supportedExtensions ?? [];
   const maxFileMb = config?.maxFileMb ?? 0;
+  const llmMissing = llmConfigured === false;
   const isMarkdown = Boolean(file && /\.(md|markdown|txt)$/iu.test(file.name));
   const pdfWarning = needsScannedPdfWarning(file?.name ?? null, engine);
   const showMountOption = origin === 'editor' && Boolean(mountContext) && targetMode !== 'new_manual';
@@ -194,6 +197,10 @@ export function IngestUploadStep({
 
   const handleSubmit = () => {
     setLocalError(null);
+    if (llmMissing) {
+      setLocalError(t('ingest.upload.llmRequired'));
+      return;
+    }
     if (!file) {
       setLocalError(t('ingest.upload.needFile'));
       return;
@@ -338,6 +345,27 @@ export function IngestUploadStep({
           </p>
         ) : null}
       </section>
+
+      {llmMissing ? (
+        <p
+          data-testid="ingest-llm-required"
+          className="flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[10.5px] text-amber-900"
+        >
+          <AlertCircle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1">{t('ingest.upload.llmRequired')}</span>
+          {canConfigureLlm && onOpenSettings ? (
+            <button
+              type="button"
+              data-testid="ingest-llm-open-settings"
+              onClick={onOpenSettings}
+              className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-300 bg-white px-1.5 py-0.5 text-[9.5px] font-medium text-amber-800 hover:bg-amber-100"
+            >
+              <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
+              {t('ingest.upload.openAiSettings')}
+            </button>
+          ) : null}
+        </p>
+      ) : null}
 
       <section
         onDragOver={(event) => {
@@ -600,7 +628,8 @@ export function IngestUploadStep({
           type="button"
           data-testid="ingest-upload-submit"
           onClick={handleSubmit}
-          disabled={submitting}
+          disabled={submitting || llmMissing}
+          title={llmMissing ? t('ingest.upload.llmRequired') : undefined}
           className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-3 py-1 text-[11px] font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {submitting ? (

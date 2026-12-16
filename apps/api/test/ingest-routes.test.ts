@@ -1,5 +1,13 @@
 import { execSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, cpSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AIMessage } from '@langchain/core/messages';
@@ -12,6 +20,7 @@ import type {
   StrictValidationResult,
 } from '../src/modules/validate/strict-validator.js';
 import type { IngestStreamEvent } from '../src/modules/ingest/ingest-service.js';
+import type { CommandRunner } from '../src/modules/ingest/parsers/types.js';
 
 /* ------------------------------------------------------------------------------------------ */
 /* Fixtures                                                                                   */
@@ -182,6 +191,7 @@ function createApp(
   fixture: Fixture,
   factory: AiModelFactory,
   strictValidator: () => Promise<StrictValidationResult> = async () => STRICT_OK,
+  extra: Partial<Parameters<typeof createServer>[0]> = {},
 ): App {
   return createServer({
     workspaceDir: fixture.projectDir,
@@ -193,6 +203,7 @@ function createApp(
     ingestStrictValidator: strictValidator,
     aiModelFactory: factory,
     logger: false,
+    ...extra,
   });
 }
 
@@ -398,6 +409,113 @@ describe('ingest parser configuration', () => {
     app = createApp(fixture, script.factory);
     const response = await upload(app, VIEWER, { targetMode: 'new_manual', autoApprove: true });
     expect(response.statusCode).toBe(403);
+  });
+
+  it('rejects job creation without an AI key before writing anything, while viewers stay 403', async () => {
+    delete process.env.DEEPSEEK_API_KEY;
+    const script = scriptedModel({ planner: ['{}'], writer: [conceptReply({ topicId: 'c', title: 'C' })] });
+    app = createApp(fixture, script.factory);
+
+    const viewer = await upload(app, VIEWER, { targetMode: 'new_manual', autoApprove: true });
+    expect(viewer.statusCode).toBe(403);
+
+    const created = await upload(
+      app,
+      { ...ADMIN, 'x-dita-locale': 'en' },
+      { targetMode: 'new_manual', autoApprove: true, manualName: 'No Key' },
+    );
+    expect(created.statusCode).toBe(400);
+    const body = created.json() as { error: string; key: string | null };
+    expect(body.key).toBe('ingest.aiNotConfigured');
+    expect(body.error).toMatch(/AI model is configured/i);
+    expect(body.error).not.toBe('ingest.aiNotConfigured');
+
+    const zh = await upload(
+      app,
+      { ...ADMIN, 'x-dita-locale': 'zh-CN' },
+      { targetMode: 'new_manual', autoApprove: true, manualName: 'No Key' },
+    );
+    expect(zh.statusCode).toBe(400);
+    expect((zh.json() as { error: string }).error).toContain('尚未配置 AI 模型');
+
+    const listed = await app.inject({ method: 'GET', url: '/api/ingest/jobs', headers: ADMIN });
+    expect(listed.statusCode).toBe(200);
+    expect((listed.json() as { jobs: unknown[] }).jobs).toEqual([]);
+    expect(existsSync(fixture.ingestRootDir)).toBe(false);
+  });
+
+  it('routes a PDF using live parser availability instead of assuming Docling is installed', async () => {
+    const calls: Array<{ command: string; args: string[] }> = [];
+    const runner: CommandRunner = {
+      async run(command, args) {
+        calls.push({ command, args: [...args] });
+        if (args.includes('--version')) {
+          if (command === 'docling') throw new Error('docling: not found on PATH');
+          return { stdout: 'markitdown 0.1.1\n', stderr: '', exitCode: 0 };
+        }
+        if (command === 'markitdown') {
+          const outFlag = args.indexOf('-o');
+          const outPath = args[outFlag + 1]!;
+          mkdirSync(path.dirname(outPath), { recursive: true });
+          writeFileSync(
+            outPath,
+            '# PDF Overview\n\nThe PDF was converted by MarkItDown with enough extractable body text to confirm routing.\n',
+          );
+          return { stdout: '', stderr: '', exitCode: 0 };
+        }
+        if (command === 'docling') {
+          const outDir = args[args.indexOf('--output') + 1]!;
+          mkdirSync(outDir, { recursive: true });
+          writeFileSync(path.join(outDir, 'pdf-overview.md'), '# Docling should not run\n');
+          return { stdout: '', stderr: '', exitCode: 0 };
+        }
+        return { stdout: '', stderr: `unexpected command: ${command}`, exitCode: 1 };
+      },
+      async isAvailable(command) {
+        return command === 'markitdown';
+      },
+    };
+    const script = scriptedModel({
+      planner: [
+        planReply({
+          title: 'PDF Overview',
+          rootMapPath: 'pdf-overview.ditamap',
+          topics: [
+            {
+              topicId: 'concept_pdf_overview',
+              title: 'PDF Overview',
+              type: 'concept',
+              filePath: 'pdf-overview.dita',
+            },
+          ],
+        }),
+      ],
+      writer: [conceptReply({ topicId: 'concept_pdf_overview', title: 'PDF Overview' })],
+    });
+    app = createApp(fixture, script.factory, undefined, { ingestCommandRunner: runner });
+
+    const created = await upload(
+      app,
+      ADMIN,
+      { targetMode: 'new_manual', autoApprove: false, language: 'en' },
+      { filename: 'guide.pdf', content: '%PDF-1.4 demo' },
+    );
+    expect(created.statusCode).toBe(202);
+    const jobId = (created.json() as { id: string }).id;
+    const paused = await waitForJob(app, jobId, ADMIN, ['awaiting_plan_approval', 'failed']);
+    expect(paused.status, JSON.stringify(paused.error)).toBe('awaiting_plan_approval');
+    expect(paused.engineUsed).toBe('markitdown-cli');
+    expect(
+      calls.filter((call) => !call.args.includes('--version')).map((call) => call.command),
+    ).toEqual(['markitdown']);
+
+    const markdown = await app.inject({
+      method: 'GET',
+      url: `/api/ingest/jobs/${jobId}/markdown`,
+      headers: ADMIN,
+    });
+    expect(markdown.statusCode).toBe(200);
+    expect((markdown.json() as { markdown: string }).markdown).toContain('PDF Overview');
   });
 });
 
