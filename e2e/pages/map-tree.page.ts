@@ -244,17 +244,19 @@ export class MapMountPage extends MapTreePage {
     await this.clickMenuItem('Mount Existing');
     const dialog = this.page.getByRole('dialog', { name: /Mount Existing Topic/i });
     await expect(dialog).toBeVisible();
-    const fileSelect = dialog.locator('#mount-file-select');
     // The picker is fed by a fresh workspace scan, so the new file can appear a beat later.
-    await expect
-      .poll(async () =>
-        fileSelect.locator('option').evaluateAll((els) =>
-          els.map((el) => (el as HTMLOptionElement).value),
-        ),
-      )
-      .toContain(options.file);
-    await fileSelect.selectOption(options.file);
-    await dialog.locator('#mount-tag-select').selectOption(options.tag ?? 'topicref');
+    // Phase 25 replaced the single <select> with a searchable checkbox list.
+    const fileRow = dialog.getByTestId(`mount-existing-${options.file}`);
+    await expect(fileRow).toBeVisible({ timeout: 10_000 });
+    const fileCheckbox = dialog.getByTestId(`mount-existing-checkbox-${options.file}`);
+    await fileCheckbox.check();
+    await expect(fileCheckbox).toBeChecked();
+    const tagSelect = dialog.locator('#mount-tag-select');
+    if (await tagSelect.isEnabled()) {
+      await tagSelect.selectOption(options.tag ?? 'topicref');
+    } else {
+      await expect(tagSelect).toHaveValue(options.tag ?? 'mapref');
+    }
     if (options.navtitle) await dialog.locator('#mount-navtitle').fill(options.navtitle);
     await dialog.getByRole('button', { name: 'Mount into Map' }).click();
     await expect(dialog).toBeHidden();
