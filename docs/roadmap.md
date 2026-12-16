@@ -1,7 +1,7 @@
 # DITAEditor 产品路线图：商业化对标差距分析与核心功能迭代规划
 
 > 文档状态：规划草案（Roadmap · 待逐阶段排期确认）  
-> 基线版本：Phase 0–24 已实现基线（参考 [architecture-and-plan.md](./architecture-and-plan.md)）  
+> 基线版本：Phase 0–25 已实现基线（参考 [architecture-and-plan.md](./architecture-and-plan.md)）  
 > 最后更新：2026-12-03
 
 ---

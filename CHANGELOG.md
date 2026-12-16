@@ -3,6 +3,34 @@
 DITAEditor 的重要变更记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.17.0] — 2026-12-16
+
+**高频写作体验与完整 DITA 1.3 信息架构（Phase 25）**。补齐 `troubleshooting` 与 `glossentry` 全链路建模、Smart Paste 智能粘贴、Bookmap 一等公民支持，以及 `.ditaval` / `<reltable>` 可视化编辑器；同时用 `@assistant-ui/react` 重构 AI 助手、按写作场景重组 Git 面板，并在顶栏把 DITAVAL 过滤胶囊移到模式切换旁。
+
+### Added
+
+- **DITA 1.3 核心元素补全（`@dita/core`）**：`troubleshooting`（`trouble` / `condition` / `remedy` / `responsible`）与 `glossentry`（`glossterm` / `glossdef` / `glossBody` / `glossAlt` / `glossAbbreviation` / `glossAcronym` / `glossShortForm` / `glossSynonym`）的 schema、属性文档、期望孩子与规则、模板与结构引导；新增 `semantics/glossary.ts` 术语语义索引（缩写、简称与同义词），驱动悬停释义卡片与引导插入。
+- **Smart Paste 智能粘贴引擎（`packages/dita-core/src/paste/`）**：HTML 规范化、Markdown 启发式识别、CALS 表格构造、ProseMirror fragment 生成与 DITA 有序容器包裹；Web 端粘贴插件支持纯文本 / HTML / Markdown / 图片，支持标签外（GapCursor）插入、间隙粘贴按钮、标签节点选中，并以 Toast 回显结果；粘贴内容按 `DITA_SEQUENCE_MODEL` 自动落入合法容器。
+- **Bookmap 一等公民（`@dita/core` + `@dita/web`）**：bookmap 内容模型与规则、map 模板、新键位放置引导、Bookmap 元数据卡片与一键无损修复 `repairBookmapStructure()`（只重写违规子元素顺序与缺失 wrapper，保留 XML 声明、DOCTYPE、注释与 PI）；Web 端新增新建 Bookmap 入口、头部过滤、行内 `keyref` 包裹与批量挂载。
+- **`.ditaval` 与 `<reltable>` 可视化编辑器**：`ditaval-editor.ts` 无损编辑模型（默认动作、`val` 规则增删改、排序、`style-conflict` 与 `flag`）、`NewDitavalDialog`、`DitavalVisualEditor`（可视化 + 源码）；`map/reltable.ts` 关系表解析与行列 / 单元格增删改，`ReltableEditorPane` 以矩阵方式编辑 `<reltable>`。
+- **AI 助手 UI 重构（`@assistant-ui/react`）**：`useExternalStoreRuntime` 桥接既有 Zustand store；流式 Markdown 排版与行内 DITA 标签保护、代码块复制、消息复制 / 重新生成 / 编辑重发、消息内提案与错误卡片；`Enter` 发送 / `Shift+Enter` 换行（IME 保护）；按文件独立会话；滚动跟随与回到底部按钮；配色对齐编辑器与审阅侧栏。
+- **Git 面板按写作场景重组**：我的改动、已检出未改动、他人占用、历史与恢复、发版标签分区，新增放弃草稿 / 取消检出确认、转交与更多操作。
+- **顶栏**：DITAVAL 过滤胶囊移到「可视化 / 分栏 / 源码」模式切换旁。
+
+### Changed
+
+- **版本号**：全仓同步至 `1.17.0`（7 个版本目标 + `sonar-project.properties`）。
+- **文档**：README / README.en 与官网功能导览同步 Phase 25 能力、使用说明与测试计数。
+
+### Fixed
+
+- **无 AI Key 时导入快速失败**：ingest 在缺少 AI 配置时立即返回明确错误，不再等待超时；前端导入失败任务可恢复到可重试状态。
+
+### Verification
+
+- `pnpm -r build` / `pnpm -r typecheck` / `pnpm -r --workspace-concurrency=1 test` 全绿：2630 项通过（1 项跳过；`@dita/core` 715 / `@dita/web` 1340 / `@dita/api` 473 / `@dita/site` 33 / `@dita/desktop` 69）。
+- Phase 25 覆盖：troubleshooting / glossentry 建模与语义索引、Smart Paste 各输入格式与标签外插入、Bookmap 结构校验与无损修复、DITAVAL / reltable 编辑往返、AI 助手会话隔离与快捷键、Git 面板场景分组。
+
 ## [1.16.0] — 2026-12-04
 
 **批注、修订追踪与 SME 审阅闭环（Phase 24）**。研发 / 产品无需检出文件即可在只读 Topic 上批注、`@` 同事并附带建议替换文本；作者在同一份 XML 上开启修订追踪、逐条接受或拒绝、一键应用建议，签入与发布时统一收口。修订以 Oxygen 兼容的 `<?oxy_*?>` 处理指令写回标准 DITA，SME 线程只落 SQLite，共享工作区始终保持干净。官网、README 与功能导览同步新增审阅场景截图与说明。

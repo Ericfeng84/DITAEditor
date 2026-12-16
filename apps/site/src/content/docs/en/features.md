@@ -1,7 +1,7 @@
 ---
 title: Feature tour
-description: Manual workbench and task assignment, dual-mode editing, document outline and reordering, workspace search and safe refactoring, lossless round-trip, CALS tables, keyspaces and conref, DITAVAL projection, map trees, comments and tracked changes, check-out locks, paired translation and bilingual review, DITA-OT publishing, and AI review.
-updated: '2026-12-04'
+description: Manual workbench and task assignment, dual-mode editing, document outline and reordering, workspace search and safe refactoring, lossless round-trip, CALS tables, keyspaces and conref, DITAVAL projection, map trees, troubleshooting and glossentry, Smart Paste, Bookmap, comments and tracked changes, check-out locks, paired translation and bilingual review, DITA-OT publishing, and AI review.
+updated: '2026-12-16'
 ---
 
 DITAEditor's features follow one chain: **distribute → edit → semantics → organization → collaboration → review → translation → publish → AI assistance**. Every link operates on the same standard DITA XML, and both the UI and the docs ship in Chinese and English.
@@ -74,6 +74,13 @@ A `.ditaval` file is parsed into rules and evaluated against profiling attribute
 - Paths use POSIX semantics for cross-platform consistency.
 - The tree shares a multi-tab workbench with topic editing, so state is not lost.
 
+## High-frequency authoring and complete DITA 1.3 IA (Phase 25)
+
+- **`troubleshooting` and `glossentry`**: rules, templates and structure guidance for `trouble` / `condition` / `remedy` / `responsible` and `glossterm` / `glossdef` / `glossBody` / `glossAlt` and friends; a glossary semantic index drives hover definition cards and guided insertion.
+- **Smart Paste**: HTML / Markdown / plain text / images are normalised, converted to tables or wrapped into ordered containers, then placed at a legal target; supports outside-tag insertion, a gap paste button and tag NodeSelection.
+- **Bookmap first-class**: Bookmap content models, templates, a metadata card, guided placement of new keys and one-click lossless `repairBookmapStructure()`; plus New Bookmap, batch mount and header filtering.
+- **`.ditaval` and `<reltable>` visual editors**: `.ditaval` gets dual-mode visual + source editing (default action, rule CRUD and ordering, `flag` / `style-conflict`); `<reltable>` is edited as a matrix of rows, columns and cells.
+
 ## Workspace search, Where-Used and safe refactoring
 
 The sidebar search panel is organised into four layers — mode, scope, match and filters — so query language, matching strategy and file filtering never share one crowded row:
@@ -96,6 +103,7 @@ Shortcuts: `Cmd/Ctrl+Shift+F` focuses search; `Cmd/Ctrl+Shift+H` focuses replace
 - **Merges and rollbacks**: `git merge-tree` preflights, isolated merge commits, per-file conflict resolution in MergeView, tags, single-file restore (draft or commit mode) and commit revert, with protected branches refusing deletion.
 - **Version audit**: `version_audit_logs` records check-out, handoff, cancel, force-unlock, check-in, branch and tag operations, merges, reverts and publishes — SQLite only, never XML or Git metadata.
 - **Admin force-unlock** backs up the draft and current content as patches before releasing the lock.
+- **Git panel regrouped by authoring scenario**: My changes / Checked out, no changes / Held by others / History and restore / Release tags, with discard-draft and cancel-checkout confirmations and handoff.
 
 ## Comments, tracked changes and SME review
 
@@ -137,6 +145,8 @@ AI only proposes fragments:
 4. `spliceAndVerifyAiXml` performs a lossless splice and verification.
 5. The client reviews a diff and chooses apply, check out then apply, or preview only.
 6. Applying is a single ProseMirror transaction (or one CodeMirror replacement), so `Cmd/Ctrl+Z` undoes the entire AI edit.
+
+The AI assistant panel is rebuilt on `@assistant-ui/react`: streaming Markdown layout with inline DITA tags preserved, code-block and message copy, regenerate and edit-and-resend, inline proposal and error cards, `Enter` to send / `Shift+Enter` for a newline, per-file sessions, and a palette matched to the editor and review sidebar.
 
 ## Bilingual UI
 

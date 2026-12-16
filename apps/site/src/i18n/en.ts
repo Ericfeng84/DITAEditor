@@ -43,7 +43,7 @@ export const en: typeof zh = {
     stats: [
       { value: '100%', label: 'Formatting survives every edit' },
       { value: '0', label: 'Clients to install' },
-      { value: '2232', label: 'Automated tests' },
+      { value: '2630', label: 'Automated tests' },
       { value: '2', label: 'Bilingual UI' },
     ],
     showcaseLabel: 'The real workbench',

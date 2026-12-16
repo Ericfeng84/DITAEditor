@@ -1,16 +1,16 @@
 # DITAEditor
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v1.16.0-blue.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v1.17.0-blue.svg)](CHANGELOG.md)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-339933.svg)](package.json)
-[![Download macOS](https://img.shields.io/badge/download-macOS%20arm64-1d4ed8.svg)](https://github.com/Ericfeng84/DITAEditor/releases/latest/download/DITAEditor-1.16.0-mac-arm64.dmg)
-[![Download Windows](https://img.shields.io/badge/download-Windows%20x64-1d4ed8.svg)](https://github.com/Ericfeng84/DITAEditor/releases/latest/download/DITAEditor-1.16.0-win-x64.exe)
+[![Download macOS](https://img.shields.io/badge/download-macOS%20arm64-1d4ed8.svg)](https://github.com/Ericfeng84/DITAEditor/releases/latest/download/DITAEditor-1.17.0-mac-arm64.dmg)
+[![Download Windows](https://img.shields.io/badge/download-Windows%20x64-1d4ed8.svg)](https://github.com/Ericfeng84/DITAEditor/releases/latest/download/DITAEditor-1.17.0-win-x64.exe)
 
 **简体中文** · [English](README.en.md)
 
-面向技术文档团队的 **Web DITA 1.3 结构化写作工作台**：ProseMirror 可视化编辑与 CodeMirror 6 XML 源码双模，可折叠**文档大纲视图**与受 DITA 1.3 内容模型约束的拖拽重排，**全库搜索 / Where-Used 影响分析与安全重构**，**SME 批注、修订追踪与审阅闭环**，可视化 DITA Map 编排，单一信息源语义引擎（Keyspace 键管理 / Conref / DITAVAL），**干净基线 + 个人草稿叠加层**的本地 Git 版本管理、检出锁与可视化 Diff，**成对翻译与双语审校**，DITA-OT 4.x 权威校验与带主题的 HTML5 / 中文 PDF 发布，AI 片段级辅助，以及手册级 Topic 委派 —— 全部以标准 DITA XML 为唯一事实源，100% 无损往返、最小化 Git Diff。
+面向技术文档团队的 **Web DITA 1.3 结构化写作工作台**：ProseMirror 可视化编辑与 CodeMirror 6 XML 源码双模，可折叠**文档大纲视图**与受 DITA 1.3 内容模型约束的拖拽重排，**全库搜索 / Where-Used 影响分析与安全重构**，**SME 批注、修订追踪与审阅闭环**，可视化 DITA Map 编排，单一信息源语义引擎（Keyspace 键管理 / Conref / DITAVAL），**干净基线 + 个人草稿叠加层**的本地 Git 版本管理、检出锁与可视化 Diff，**成对翻译与双语审校**，DITA-OT 4.x 权威校验与带主题的 HTML5 / 中文 PDF 发布，AI 片段级辅助，Phase 25 的 `troubleshooting` / `glossentry` 全链路、Smart Paste 智能粘贴、Bookmap 与 `.ditaval` / `<reltable>` 可视化编辑，以及手册级 Topic 委派 —— 全部以标准 DITA XML 为唯一事实源，100% 无损往返、最小化 Git Diff。
 
-> **v1.16.0**（Phase 0–24）· [更新日志](CHANGELOG.md) · [MIT 许可](LICENSE) · [架构基线与路线图](docs/architecture-and-plan.md) · [工程约定](AGENTS.md)
+> **v1.17.0**（Phase 0–25）· [更新日志](CHANGELOG.md) · [MIT 许可](LICENSE) · [架构基线与路线图](docs/architecture-and-plan.md) · [工程约定](AGENTS.md)
 
 | 在线体验 | 地址 | 说明 |
 | :--- | :--- | :--- |
@@ -330,6 +330,22 @@ AI 只输出被替换区间的 XML，由 `@dita/core` 按源码偏移无损拼�
 
 </details>
 
+### 16. 高频写作与完整 DITA 1.3 信息架构（Phase 25）
+
+补齐 `troubleshooting` 与 `glossentry` 的完整建模、Smart Paste 智能粘贴、Bookmap 一等公民，以及 `.ditaval` / `<reltable>` 双模可视化编辑器；同时用 `@assistant-ui/react` 重构 AI 助手并以写作场景重组 Git 面板。
+
+<details>
+<summary>实现细节</summary>
+
+- **`troubleshooting` 与 `glossentry` 全链路**：`@dita/core` 补齐 `trouble` / `condition` / `remedy` / `responsible` 与 `glossterm` / `glossdef` / `glossBody` / `glossAlt` / `glossAbbreviation` / `glossAcronym` / `glossShortForm` / `glossSynonym` 的 schema、属性文档、期望孩子与规则、模板及结构引导；`semantics/glossary.ts` 提供术语语义索引，驱动编辑区悬停释义卡片与引导插入。
+- **Smart Paste 智能粘贴**：`packages/dita-core/src/paste/` 实现 HTML 规范化、Markdown 启发式识别、CALS 表格构造、ProseMirror fragment 生成与 DITA 有序容器包裹；Web 端粘贴插件处理纯文本 / HTML / Markdown / 图片，支持标签外（GapCursor）插入、间隙粘贴按钮、标签节点选中，并以 Toast 回显粘贴结果。
+- **Bookmap 一等公民**：OASIS bookmap 内容模型 / 规则、map 模板、新键位放置引导、Bookmap 元数据卡片与一键无损修复 `repairBookmapStructure()`（只重写违规子元素顺序与缺失 wrapper，保留 XML 声明、DOCTYPE、注释与 PI）；Web 端新增新建 Bookmap 入口、头部过滤、行内 `keyref` 包裹与批量挂载。
+- **`.ditaval` 与 `<reltable>` 可视化编辑器**：`ditaval-editor.ts` 无损编辑模型（默认动作、`val` 规则增删改、排序、`style-conflict` 与 `flag`）、`NewDitavalDialog`、`DitavalVisualEditor`（可视化 + 源码双模）；`map/reltable.ts` 关系表解析与行列 / 单元格增删改，`ReltableEditorPane` 以矩阵方式编辑 `<reltable>`。
+- **AI 助手 UI 重构**：基于 `@assistant-ui/react`（`useExternalStoreRuntime` 桥接既有 Zustand store）实现流式 Markdown 排版、行内 DITA 标签保护、代码块复制、消息复制 / 重新生成 / 编辑重发、消息内提案与错误卡片；`Enter` 发送 / `Shift+Enter` 换行（IME 保护）、按文件独立会话、滚动跟随与回到底部按钮，配色对齐编辑器与审阅侧栏。
+- **Git 面板与顶栏**：Git 面板按写作场景重组为「我的改动 / 已检出未改动 / 他人占用 / 历史与恢复 / 发版标签」分区，新增放弃草稿与取消检出确认、转交与更多操作；DITAVAL 过滤胶囊移到「可视化 / 分栏 / 源码」模式切换旁。
+
+</details>
+
 ---
 
 ## 系统架构与技术栈
@@ -609,14 +625,14 @@ pnpm -r build && pnpm -r typecheck && pnpm -r test   # 全量
 pnpm build && pnpm typecheck && pnpm test            # 或 Turborepo 快捷脚本
 ```
 
-当前测试覆盖 **2232 项 Vitest 全部通过（另 1 项跳过）**：
+当前测试覆盖 **2630 项 Vitest 全部通过（另 1 项跳过）**：
 
 <details>
 <summary>展开各包测试明细</summary>
 
-- `@dita/core`（527 项）：10 份复杂 DITA 1.3 黄金往返、未知/特化元素透传、OASIS CALS 表格网格计算、XML 解析/XPath 3.1、规则与模板、Phase 9 顺序/基数内容模型校验、DITA Map 无损操作（含 `<keydef>` 增删改与降噪）、DITAVAL 条件求值（多值/分组/Flag/冲突配色）、BFS Keyspace + `keyscope`、Conref/Conkeyref/`conrefend` 展开与 DFS 环路检测、AI 片段定位与无损拼接、Phase 14 Markdown 大纲切片与 Base64 图片剥离、Phase 23 四模式工作区搜索与替换规划、Phase 24 Oxygen PI 编解码 / 三信号锚定 / 发布预处理，以及 Phase 16 段落提取 / `S0 × S1 × T0` 增量对齐 / 术语匹配 / QA 与 Phase 17 Map 结构指纹，以及 Phase 21 ProseMirror 结构路径索引。
-- `@dita/web`（1139 项）：ProseMirror ↔ XML 桥接、表格命令、行内气泡栏、块级手柄与变换、顺序引导与结构装饰、CodeMirror DITA 补全（含 `keyref` / `conkeyref` / 条件属性语义补全）、Map 树工具与 DITAVAL 投影、可视化语义装饰无损往返断言、复用属性值组装、Phase 4 身份/锁只读投影、Phase 8 双语目录对称与源码硬编码中文扫描、Phase 10 手册工作台路由与防丢逻辑、文档大纲模型/拖拽重排、Keyspace 键管理与检入校验门禁、Phase 14 导入进度步骤状态测试、桌面端存储切换与插件引导界面测试，Phase 16 翻译中心、语言血缘、双语审校与术语编辑交互，Phase 17 Map 签出 / 签入状态条、锁徽标与右键菜单，Phase 20 翻译中心快览面板 / 全 Tab 快速阅览，Phase 21–22 审校工作台三栏壳层、3-Tab 检查器与沉浸视图无标签渲染，Phase 23 搜索面板四层结构、可移除筛选 chips、表单持久化与 stale 替换守卫，以及 Phase 24 Track Changes 插件、审阅侧栏与签入 / 发布审阅联动。
-- `@dita/api`（464 项通过 / 1 项跳过）：内置示例项目零错误校验、55 个 Topic + 4 个嵌套子 Map 规模化扫描与安全/上传/断链测试、`/api/semantics/*` Root Map 切换与增量环路诊断、Phase 4 身份/Git/锁/跨分支隔离/强解备份、Phase 5 运行时探测（含 Windows `dita.bat` 调度封装 `resolveDitaSpawn`）、DOTJ/DOTX 日志归一化、严格校验与 HTML5/PDF 发布流水线、Phase 6 AI 配置/掩码/用量/SSE 回归、Phase 8 `x-dita-locale` 双语响应、Phase 10 多手册隔离与任务委派全链路、Phase 13 草稿叠加层/无污染合并/Tag/回滚/审计与检入结构预检、Phase 14 双解析器路由/多角色 Agent/工具化 DITA-OT 修复 Agent 与端到端导入路由测试、Phase 16 配对 / 扫描 / 翻译队列 / 术语库 / 审校应用 / 签入全链路，Phase 17 并发流水线 / 单 JVM 批量校验 / 重命名迁移 / 签入水印对齐与提案作废，Phase 20 快速预览 / 变更洞察接口与 LRU 缓存失效、Map 闭包一次性加载与会话快路径，Phase 23 搜索 / 替换 / Where-Used / 安全重构与删除影响分析、Phase 24 免锁批注 / 签入接受修订 / 发布三种 reviewMode，以及 `/api/runtime/environment` 统一环境探测测试。
+- `@dita/core`（715 项）：10 份复杂 DITA 1.3 黄金往返、未知/特化元素透传、OASIS CALS 表格网格计算、XML 解析/XPath 3.1、规则与模板、Phase 9 顺序/基数内容模型校验、DITA Map 无损操作（含 `<keydef>` 增删改与降噪）、DITAVAL 条件求值（多值/分组/Flag/冲突配色）、BFS Keyspace + `keyscope`、Conref/Conkeyref/`conrefend` 展开与 DFS 环路检测、AI 片段定位与无损拼接、Phase 14 Markdown 大纲切片与 Base64 图片剥离、Phase 23 四模式工作区搜索与替换规划、Phase 24 Oxygen PI 编解码 / 三信号锚定 / 发布预处理，以及 Phase 16 段落提取 / `S0 × S1 × T0` 增量对齐 / 术语匹配 / QA 与 Phase 17 Map 结构指纹，Phase 21 ProseMirror 结构路径索引，以及 Phase 25 `troubleshooting` / `glossentry` 建模、Smart Paste、Bookmap 校验与无损修复、DITAVAL / reltable 编辑。
+- `@dita/web`（1340 项）：ProseMirror ↔ XML 桥接、表格命令、行内气泡栏、块级手柄与变换、顺序引导与结构装饰、CodeMirror DITA 补全（含 `keyref` / `conkeyref` / 条件属性语义补全）、Map 树工具与 DITAVAL 投影、可视化语义装饰无损往返断言、复用属性值组装、Phase 4 身份/锁只读投影、Phase 8 双语目录对称与源码硬编码中文扫描、Phase 10 手册工作台路由与防丢逻辑、文档大纲模型/拖拽重排、Keyspace 键管理与检入校验门禁、Phase 14 导入进度步骤状态测试、桌面端存储切换与插件引导界面测试，Phase 16 翻译中心、语言血缘、双语审校与术语编辑交互，Phase 17 Map 签出 / 签入状态条、锁徽标与右键菜单，Phase 20 翻译中心快览面板 / 全 Tab 快速阅览，Phase 21–22 审校工作台三栏壳层、3-Tab 检查器与沉浸视图无标签渲染，Phase 23 搜索面板四层结构、可移除筛选 chips、表单持久化与 stale 替换守卫，Phase 24 Track Changes 插件、审阅侧栏与签入 / 发布审阅联动，以及 Phase 25 智能粘贴、Bookmap 元数据与引导、DITAVAL / reltable 编辑器、AI 助手会话与快捷键，以及 Git 面板场景分组与顶栏过滤胶囊。
+- `@dita/api`（473 项通过 / 1 项跳过）：内置示例项目零错误校验、55 个 Topic + 4 个嵌套子 Map 规模化扫描与安全/上传/断链测试、`/api/semantics/*` Root Map 切换与增量环路诊断、Phase 4 身份/Git/锁/跨分支隔离/强解备份、Phase 5 运行时探测（含 Windows `dita.bat` 调度封装 `resolveDitaSpawn`）、DOTJ/DOTX 日志归一化、严格校验与 HTML5/PDF 发布流水线、Phase 6 AI 配置/掩码/用量/SSE 回归、Phase 8 `x-dita-locale` 双语响应、Phase 10 多手册隔离与任务委派全链路、Phase 13 草稿叠加层/无污染合并/Tag/回滚/审计与检入结构预检、Phase 14 双解析器路由/多角色 Agent/工具化 DITA-OT 修复 Agent 与端到端导入路由测试、Phase 16 配对 / 扫描 / 翻译队列 / 术语库 / 审校应用 / 签入全链路，Phase 17 并发流水线 / 单 JVM 批量校验 / 重命名迁移 / 签入水印对齐与提案作废，Phase 20 快速预览 / 变更洞察接口与 LRU 缓存失效、Map 闭包一次性加载与会话快路径，Phase 23 搜索 / 替换 / Where-Used / 安全重构与删除影响分析、Phase 24 免锁批注 / 签入接受修订 / 发布三种 reviewMode，Phase 25 Bookmap / DITAVAL / reltable 与校验用例、导入无 AI Key 快速失败与失败任务恢复，以及 `/api/runtime/environment` 统一环境探测测试。
 - `@dita/site`（33 项）：中英双语字典键对称、文档 slug 对称、子路径（`SITE_BASE`）与离线工作台路由辅助，以及 `@dita/core` 预设无损往返。
 - `@dita/desktop`（69 项）：打包态/开发态资源与 `userData` 路径隔离、首次样本拷贝幂等性（跳过 `.git`、不覆盖用户修改）、Release Tag 版本号规范化、GUI `PATH` 增强、目标存储目录预检、`desktop-settings.json` 原子读写、含 `better-sqlite3` 路径重写与 worktree 清理的数据迁移，以及 Windows 安装向导 `installer-options.ini` 解析/一次性消费、组件目录规划、GitHub `releases/latest` 资产解析与固定 URL 回退、下载解压提升单层根目录、字体安装、`uv tool install` 安装 MarkItDown 与「失败不阻断其余组件」的首次启动安装编排。
 

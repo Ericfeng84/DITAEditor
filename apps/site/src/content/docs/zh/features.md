@@ -1,7 +1,7 @@
 ---
 title: 功能导览
-description: 手册工作台与任务委派、双模编辑、文档大纲与结构重排、全库搜索与安全重构、无损往返、CALS 表格、键空间与 conref、DITAVAL 投影、DITA Map、批注与修订追踪、Check-out 锁、成对翻译与双语审校、DITA-OT 发布与 AI 审阅。
-updated: '2026-12-04'
+description: 手册工作台与任务委派、双模编辑、文档大纲与结构重排、全库搜索与安全重构、无损往返、CALS 表格、键空间与 conref、DITAVAL 投影、DITA Map、troubleshooting 与术语表、智能粘贴、Bookmap、批注与修订追踪、Check-out 锁、成对翻译与双语审校、DITA-OT 发布与 AI 审阅。
+updated: '2026-12-16'
 ---
 
 DITAEditor 的功能围绕一条链路组织：**分发 → 编辑 → 语义 → 编排 → 协作 → 审阅 → 翻译 → 发布 → AI 辅助**。每一环都作用于同一份标准 DITA XML，界面与文档站均提供中英双语。
@@ -74,6 +74,13 @@ DITAEditor 的功能围绕一条链路组织：**分发 → 编辑 → 语义 �
 - 路径工具为 POSIX 语义，跨平台一致。
 - 与主题编辑共享多标签工作台，状态不丢失。
 
+## 高频写作与完整 DITA 1.3 信息架构（Phase 25）
+
+- **`troubleshooting` 与 `glossentry`**：补齐 `trouble` / `condition` / `remedy` / `responsible` 与 `glossterm` / `glossdef` / `glossBody` / `glossAlt` 等元素的规则、模板与结构引导；术语语义索引驱动悬停释义卡片与引导插入。
+- **Smart Paste 智能粘贴**：HTML / Markdown / 纯文本 / 图片经内核规范化、表格构造与有序容器包裹后落入合法位置；支持标签外插入、间隙粘贴按钮与标签节点选中。
+- **Bookmap 一等公民**：Bookmap 内容模型、模板、元数据卡片、新键位放置引导与一键无损修复 `repairBookmapStructure()`；支持新建 Bookmap、批量挂载与头部过滤。
+- **`.ditaval` 与 `<reltable>` 可视化编辑器**：`.ditaval` 支持可视化 + 源码双模（默认动作、规则增删改与排序、`flag` / `style-conflict`）；`<reltable>` 以矩阵方式编辑行列与单元格。
+
 ## 全库搜索、Where-Used 与安全重构
 
 左侧搜索面板按「模式 / 范围 / 匹配 / 筛选」四层组织，避免把查询语言、匹配策略与文件过滤混在同一排：
@@ -96,6 +103,7 @@ DITAEditor 的功能围绕一条链路组织：**分发 → 编辑 → 语义 �
 - **合并与回滚**：`git merge-tree` 预检后隔离合成 merge commit，冲突在 MergeView 中逐文件求解；支持 Tag、单文件恢复（草稿 / 提交两种模式）与提交回滚，保护分支拒绝删除。
 - **版本审计**：`version_audit_logs` 记录检出、转派、撤销、强解、检入、分支、标签、合并、回滚与发布，只写 SQLite，不碰 XML 与 Git 元数据。
 - **Admin 强制解锁**：释放前先把草稿与当前内容备份为补丁，避免覆盖他人工作。
+- **Git 面板按写作场景重组**：分为「我的改动 / 已检出未改动 / 他人占用 / 历史与恢复 / 发版标签」，支持放弃草稿、取消检出确认与转交。
 
 ## 批注、修订追踪与 SME 审阅
 
@@ -137,6 +145,8 @@ AI 只做「候选片段」：
 4. `spliceAndVerifyAiXml` 做无损拼接并校验；
 5. 客户端在 Diff 对话框中审阅，选择应用、先 Check-out 再应用，或仅预览；
 6. 应用时可视化是单个 ProseMirror transaction，源码是单次 CodeMirror 替换，`Cmd/Ctrl+Z` 一步撤销。
+
+AI 助手面板基于 `@assistant-ui/react` 重构：流式 Markdown 排版并保护行内 DITA 标签，支持代码块与消息复制、重新生成、编辑重发、消息内提案与错误卡片，`Enter` 发送 / `Shift+Enter` 换行，按文件独立保持会话，配色与编辑器、审阅侧栏一致。
 
 ## 中英双语界面
 

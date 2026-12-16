@@ -1,4 +1,4 @@
-export const DITA_CORE_VERSION = '1.16.0';
+export const DITA_CORE_VERSION = '1.17.0';
 
 // UI locale primitives & bilingual core diagnostics
 // (generic UI strings live in the consuming app; core only owns XML/semantics wording)

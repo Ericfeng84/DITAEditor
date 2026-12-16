@@ -40,7 +40,7 @@ export const zh = {
     stats: [
       { value: '100%', label: '改完格式一字不丢' },
       { value: '0', label: '需要安装的客户端' },
-      { value: '2232', label: '自动化测试守护' },
+      { value: '2630', label: '自动化测试守护' },
       { value: '2', label: '中英双语界面' },
     ],
     showcaseLabel: '工作台实景',
