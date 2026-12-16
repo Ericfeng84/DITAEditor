@@ -176,6 +176,207 @@ export function WorkbenchHeader({
   const familyTargetCount = languageEditions.filter((edition) => !edition.isBase).length;
   const linkCount = Math.max(translationLinkCount, familyTargetCount);
 
+  // Conditional filtering (DITAVAL) is a read-side document projection, not session chrome: it
+  // lives in the mode capsule as its own group (divided from the Visual | Split | Source segments)
+  // because it changes what the author sees, while publish / diagnostics / settings stay right.
+  const filterCapsule = onSelectDitaval ? (
+    <div ref={ditavalRef} className="relative">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={ditavalOpen}
+        aria-label={t('header.filter.aria')}
+        data-testid="header-filter-capsule"
+        data-ditaval-active={activeDitavalPath ? 'true' : 'false'}
+        title={
+          activeDitavalPath
+            ? t('mapTree.ditavalActiveTooltip', { path: activeDitavalPath })
+            : t('mapTree.ditavalIdleTooltip')
+        }
+        onClick={() => setDitavalOpen((open) => !open)}
+        className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
+          ditavalOpen || activeDitavalPath
+            ? 'bg-white text-teal-700 shadow-xs'
+            : 'text-slate-600 hover:bg-white/70 hover:text-slate-900'
+        }`}
+      >
+        <Filter className="h-3.5 w-3.5" aria-hidden="true" />
+        <span className="hidden max-w-[7rem] truncate md:inline">
+          {activeDitaval ? activeDitaval.name : t('header.filter.label')}
+        </span>
+        {activeDitaval ? (
+          <span
+            className={`rounded px-1 text-[10px] font-semibold tabular-nums ${
+              ditavalOpen || activeDitavalPath
+                ? 'bg-teal-50 text-teal-700 ring-1 ring-teal-200'
+                : 'bg-slate-200 text-slate-600'
+            }`}
+          >
+            {t('mapTree.ruleCount', { count: activeDitaval.ruleCount })}
+          </span>
+        ) : null}
+        <ChevronDown
+          className={`h-3 w-3 transition-transform ${ditavalOpen ? 'rotate-180' : ''}`}
+          aria-hidden="true"
+        />
+      </button>
+      {ditavalOpen ? (
+        <div
+          role="menu"
+          data-testid="header-filter-menu"
+          aria-label={t('header.filter.menuAria')}
+          className="absolute right-0 top-full z-50 mt-1 w-72 rounded-lg border border-slate-200 bg-white p-1.5 shadow-lg"
+        >
+          <div className="flex items-center justify-between px-1.5 py-1">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+              {t('header.filter.profiles')}
+            </span>
+            {activeDitaval ? (
+              <span className="text-[10px] tabular-nums text-slate-400">
+                {t('mapTree.ruleCount', { count: activeDitaval.ruleCount })}
+              </span>
+            ) : null}
+          </div>
+
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked={!activeDitavalPath}
+            data-testid="header-filter-off"
+            onClick={() => {
+              onSelectDitaval(null);
+              setDitavalOpen(false);
+            }}
+            className={`flex w-full items-center gap-1.5 rounded px-1.5 py-1.5 text-left transition-colors ${
+              activeDitavalPath ? 'hover:bg-slate-50' : 'bg-teal-50'
+            }`}
+          >
+            <Filter className="h-3 w-3 shrink-0 text-slate-400" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-700">
+              {t('mapTree.ditavalOff')}
+            </span>
+            {!activeDitavalPath ? (
+              <Check className="h-3 w-3 shrink-0 text-teal-600" aria-hidden="true" />
+            ) : null}
+          </button>
+
+          {ditavals.length === 0 ? (
+            <p className="px-1.5 pb-1 text-[11px] leading-snug text-slate-500">
+              {t('header.filter.noProfiles')}
+            </p>
+          ) : (
+            <div className="max-h-56 overflow-y-auto">
+              {ditavals.map((ditaval) => {
+                const active = ditaval.path === activeDitavalPath;
+                return (
+                  <button
+                    key={ditaval.path}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={active}
+                    data-testid={`header-filter-profile-${ditaval.name}`}
+                    title={ditaval.path}
+                    onClick={() => {
+                      onSelectDitaval(ditaval.path);
+                      setDitavalOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-1.5 rounded px-1.5 py-1.5 text-left transition-colors ${
+                      active ? 'bg-teal-50' : 'hover:bg-slate-50'
+                    }`}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[11px] font-medium text-slate-800">
+                        {ditaval.name}
+                      </span>
+                      <span className="block truncate font-mono text-[10px] text-slate-400">
+                        {t('mapTree.ruleCount', { count: ditaval.ruleCount })}
+                      </span>
+                    </span>
+                    {ditaval.parseError ? (
+                      <AlertTriangle className="h-3 w-3 shrink-0 text-amber-500" aria-hidden="true" />
+                    ) : null}
+                    {active ? (
+                      <Check className="h-3 w-3 shrink-0 text-teal-600" aria-hidden="true" />
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="my-1 h-px bg-slate-100" aria-hidden="true" />
+          <p className="px-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+            {t('mapTree.ditavalModeAria')}
+          </p>
+          <div
+            role="group"
+            aria-label={t('mapTree.ditavalModeAria')}
+            className="flex items-center gap-1 px-0.5 pb-1"
+          >
+            {ditavalModes.map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={ditavalDisplayMode === mode.id}
+                disabled={mode.disabled || !onChangeDitavalDisplayMode}
+                title={mode.disabled ? t('mapTree.ditavalPickFirst') : mode.title}
+                data-testid={`header-filter-mode-${mode.id}`}
+                onClick={() => {
+                  onChangeDitavalDisplayMode?.(mode.id);
+                }}
+                className={`flex-1 rounded px-1 py-1 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                  ditavalDisplayMode === mode.id
+                    ? 'bg-teal-600 text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+
+          {(activeDitavalPath && onOpenDitaval) || onNewDitaval ? (
+            <>
+              <div className="my-1 h-px bg-slate-100" aria-hidden="true" />
+              {activeDitavalPath && onOpenDitaval ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="header-filter-edit"
+                  onClick={() => {
+                    setDitavalOpen(false);
+                    onOpenDitaval(activeDitavalPath);
+                  }}
+                  className="flex w-full items-center gap-1.5 rounded px-1.5 py-1.5 text-left text-[11px] font-medium text-slate-700 transition-colors hover:bg-teal-50 hover:text-teal-800"
+                >
+                  <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  {t('header.filter.editActive')}
+                </button>
+              ) : null}
+              {onNewDitaval ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="header-filter-new"
+                  title={t('mapTree.ditavalNewTooltip')}
+                  onClick={() => {
+                    setDitavalOpen(false);
+                    onNewDitaval();
+                  }}
+                  className="flex w-full items-center gap-1.5 rounded px-1.5 py-1.5 text-left text-[11px] font-medium text-slate-700 transition-colors hover:bg-teal-50 hover:text-teal-800"
+                >
+                  <Plus className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  {t('mapTree.ditavalNew')}
+                </button>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  ) : null;
+
   return (
     <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-3">
       {/* Left: Sidebar Toggle + Brand */}
@@ -219,49 +420,55 @@ export function WorkbenchHeader({
         ) : null}
       </div>
 
-      {/* Center: Visual | Split | Source Mode Segmented Switch */}
-      <div
-        role="group"
-        aria-label={t('header.modeGroup')}
-        className="flex shrink-0 items-center rounded-lg border border-slate-200 bg-slate-100/90 p-0.5"
-      >
-        {(
-          [
-            { id: 'visual', label: t('header.mode.visual'), icon: Eye },
-            { id: 'split', label: t('header.mode.split'), icon: Columns2 },
-            { id: 'source', label: t('header.mode.source'), icon: Code2 },
-          ] as const
-        ).map((item) => {
-          const Icon = item.icon;
-          const active = mode === item.id;
-          const blocked = Boolean(xmlError && mode === 'source' && item.id !== 'source');
-          return (
-            <button
-              key={item.id}
-              type="button"
-              data-testid={`header-mode-${item.id}`}
-              data-active={active ? 'true' : 'false'}
-              aria-pressed={active}
-              disabled={!activeTab}
-              onClick={() => onChangeMode(item.id)}
-              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-40 ${
-                active
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : blocked
-                    ? 'text-rose-500 hover:bg-rose-50'
-                    : 'text-slate-600 hover:text-slate-900'
-              }`}
-              title={
-                blocked
-                  ? t('header.mode.blockedTitle')
-                  : t('header.mode.switchTitle', { mode: item.label })
-              }
-            >
-              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">{item.label}</span>
-            </button>
-          );
-        })}
+      {/* Center: editing-mode segments plus the conditional-filter capsule. They share one pill
+          because both change what the document shows, but the filter is its own group divided
+          from the Visual | Split | Source segments — it is a projection, not a fourth mode. */}
+      <div className="flex shrink-0 items-center rounded-lg border border-slate-200 bg-slate-100/90 p-0.5">
+        <div role="group" aria-label={t('header.modeGroup')} className="flex items-center">
+          {(
+            [
+              { id: 'visual', label: t('header.mode.visual'), icon: Eye },
+              { id: 'split', label: t('header.mode.split'), icon: Columns2 },
+              { id: 'source', label: t('header.mode.source'), icon: Code2 },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = mode === item.id;
+            const blocked = Boolean(xmlError && mode === 'source' && item.id !== 'source');
+            return (
+              <button
+                key={item.id}
+                type="button"
+                data-testid={`header-mode-${item.id}`}
+                data-active={active ? 'true' : 'false'}
+                aria-pressed={active}
+                disabled={!activeTab}
+                onClick={() => onChangeMode(item.id)}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-40 ${
+                  active
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : blocked
+                      ? 'text-rose-500 hover:bg-rose-50'
+                      : 'text-slate-600 hover:text-slate-900'
+                }`}
+                title={
+                  blocked
+                    ? t('header.mode.blockedTitle')
+                    : t('header.mode.switchTitle', { mode: item.label })
+                }
+              >
+                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        {filterCapsule ? (
+          <>
+            <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-slate-300/80" />
+            {filterCapsule}
+          </>
+        ) : null}
       </div>
 
       {/* Right: Publish, Diagnostics, Drafts, Desktop settings, Settings, Inspector. Session chrome
@@ -442,206 +649,6 @@ export function WorkbenchHeader({
                     ? t('translation.entry.openCenter')
                     : t('translation.entry.addTargetLanguage')}
                 </button>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-
-        {/* Conditional filtering (DITAVAL) sits next to the translation capsule and before the
-            publish CTA: it changes what the author sees, so it belongs with the read-side chrome. */}
-        {onSelectDitaval ? (
-          <div ref={ditavalRef} className="relative">
-            <button
-              type="button"
-              aria-haspopup="menu"
-              aria-expanded={ditavalOpen}
-              aria-label={t('header.filter.aria')}
-              data-testid="header-filter-capsule"
-              data-ditaval-active={activeDitavalPath ? 'true' : 'false'}
-              title={
-                activeDitavalPath
-                  ? t('mapTree.ditavalActiveTooltip', { path: activeDitavalPath })
-                  : t('mapTree.ditavalIdleTooltip')
-              }
-              onClick={() => setDitavalOpen((open) => !open)}
-              className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-1 text-[11px] font-medium transition-colors ${
-                ditavalOpen
-                  ? 'border-teal-300 bg-teal-50 text-teal-700'
-                  : activeDitavalPath
-                    ? 'border-teal-200 bg-white text-teal-700 hover:bg-teal-50'
-                    : 'border-slate-200 bg-white text-slate-600 hover:border-teal-200 hover:bg-teal-50 hover:text-teal-700'
-              }`}
-            >
-              <Filter className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden max-w-[7rem] truncate md:inline">
-                {activeDitaval ? activeDitaval.name : t('header.filter.label')}
-              </span>
-              {activeDitaval ? (
-                <span
-                  className={`rounded px-1 text-[10px] font-semibold tabular-nums ${
-                    ditavalOpen ? 'bg-white text-teal-700 ring-1 ring-teal-200' : 'bg-slate-100 text-slate-500'
-                  }`}
-                >
-                  {t('mapTree.ruleCount', { count: activeDitaval.ruleCount })}
-                </span>
-              ) : null}
-              <ChevronDown
-                className={`h-3 w-3 transition-transform ${ditavalOpen ? 'rotate-180' : ''}`}
-                aria-hidden="true"
-              />
-            </button>
-            {ditavalOpen ? (
-              <div
-                role="menu"
-                data-testid="header-filter-menu"
-                aria-label={t('header.filter.menuAria')}
-                className="absolute right-0 top-full z-50 mt-1 w-72 rounded-lg border border-slate-200 bg-white p-1.5 shadow-lg"
-              >
-                <div className="flex items-center justify-between px-1.5 py-1">
-                  <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                    {t('header.filter.profiles')}
-                  </span>
-                  {activeDitaval ? (
-                    <span className="text-[10px] tabular-nums text-slate-400">
-                      {t('mapTree.ruleCount', { count: activeDitaval.ruleCount })}
-                    </span>
-                  ) : null}
-                </div>
-
-                <button
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={!activeDitavalPath}
-                  data-testid="header-filter-off"
-                  onClick={() => {
-                    onSelectDitaval(null);
-                    setDitavalOpen(false);
-                  }}
-                  className={`flex w-full items-center gap-1.5 rounded px-1.5 py-1.5 text-left transition-colors ${
-                    activeDitavalPath ? 'hover:bg-slate-50' : 'bg-teal-50'
-                  }`}
-                >
-                  <Filter className="h-3 w-3 shrink-0 text-slate-400" aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-700">
-                    {t('mapTree.ditavalOff')}
-                  </span>
-                  {!activeDitavalPath ? (
-                    <Check className="h-3 w-3 shrink-0 text-teal-600" aria-hidden="true" />
-                  ) : null}
-                </button>
-
-                {ditavals.length === 0 ? (
-                  <p className="px-1.5 pb-1 text-[11px] leading-snug text-slate-500">
-                    {t('header.filter.noProfiles')}
-                  </p>
-                ) : (
-                  <div className="max-h-56 overflow-y-auto">
-                    {ditavals.map((ditaval) => {
-                      const active = ditaval.path === activeDitavalPath;
-                      return (
-                        <button
-                          key={ditaval.path}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={active}
-                          data-testid={`header-filter-profile-${ditaval.name}`}
-                          title={ditaval.path}
-                          onClick={() => {
-                            onSelectDitaval(ditaval.path);
-                            setDitavalOpen(false);
-                          }}
-                          className={`flex w-full items-center gap-1.5 rounded px-1.5 py-1.5 text-left transition-colors ${
-                            active ? 'bg-teal-50' : 'hover:bg-slate-50'
-                          }`}
-                        >
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-[11px] font-medium text-slate-800">
-                              {ditaval.name}
-                            </span>
-                            <span className="block truncate font-mono text-[10px] text-slate-400">
-                              {t('mapTree.ruleCount', { count: ditaval.ruleCount })}
-                            </span>
-                          </span>
-                          {ditaval.parseError ? (
-                            <AlertTriangle className="h-3 w-3 shrink-0 text-amber-500" aria-hidden="true" />
-                          ) : null}
-                          {active ? (
-                            <Check className="h-3 w-3 shrink-0 text-teal-600" aria-hidden="true" />
-                          ) : null}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                <div className="my-1 h-px bg-slate-100" aria-hidden="true" />
-                <p className="px-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                  {t('mapTree.ditavalModeAria')}
-                </p>
-                <div
-                  role="group"
-                  aria-label={t('mapTree.ditavalModeAria')}
-                  className="flex items-center gap-1 px-0.5 pb-1"
-                >
-                  {ditavalModes.map((mode) => (
-                    <button
-                      key={mode.id}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={ditavalDisplayMode === mode.id}
-                      disabled={mode.disabled || !onChangeDitavalDisplayMode}
-                      title={mode.disabled ? t('mapTree.ditavalPickFirst') : mode.title}
-                      data-testid={`header-filter-mode-${mode.id}`}
-                      onClick={() => {
-                        onChangeDitavalDisplayMode?.(mode.id);
-                      }}
-                      className={`flex-1 rounded px-1 py-1 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-                        ditavalDisplayMode === mode.id
-                          ? 'bg-teal-600 text-white'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
-                    >
-                      {mode.label}
-                    </button>
-                  ))}
-                </div>
-
-                {(activeDitavalPath && onOpenDitaval) || onNewDitaval ? (
-                  <>
-                    <div className="my-1 h-px bg-slate-100" aria-hidden="true" />
-                    {activeDitavalPath && onOpenDitaval ? (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        data-testid="header-filter-edit"
-                        onClick={() => {
-                          setDitavalOpen(false);
-                          onOpenDitaval(activeDitavalPath);
-                        }}
-                        className="flex w-full items-center gap-1.5 rounded px-1.5 py-1.5 text-left text-[11px] font-medium text-slate-700 transition-colors hover:bg-teal-50 hover:text-teal-800"
-                      >
-                        <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        {t('header.filter.editActive')}
-                      </button>
-                    ) : null}
-                    {onNewDitaval ? (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        data-testid="header-filter-new"
-                        title={t('mapTree.ditavalNewTooltip')}
-                        onClick={() => {
-                          setDitavalOpen(false);
-                          onNewDitaval();
-                        }}
-                        className="flex w-full items-center gap-1.5 rounded px-1.5 py-1.5 text-left text-[11px] font-medium text-slate-700 transition-colors hover:bg-teal-50 hover:text-teal-800"
-                      >
-                        <Plus className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        {t('mapTree.ditavalNew')}
-                      </button>
-                    ) : null}
-                  </>
-                ) : null}
               </div>
             ) : null}
           </div>
